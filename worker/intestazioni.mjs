@@ -1,9 +1,10 @@
 // Intestazioni di sicurezza del sito, in un posto solo: il build le scrive in dist/_headers (sito vero),
 // il Worker dell'anteprima le aggiunge a ogni pagina.
 //
-// La Content-Security-Policy ammette un solo script in linea: quello di src/parti/telaio.mjs che mette la classe "js"
-// su <html>. Se quello script cambia, il build si ferma e chiede di aggiornare l'impronta qui sotto.
-export const IMPRONTA_SCRIPT_IN_LINEA = 'sha256-Du+OJKJSbdUgz5nrHeWWINvez6XKDDU/tyj/5c2uvwo=';
+// La Content-Security-Policy ammette un solo script in linea: quello di src/parti/telaio.mjs (SCRIPT_IN_LINEA) che
+// mette la classe "js" su <html> e, a promozione finita, toglie la sua barra prima che la pagina si disegni.
+// Se quello script cambia, il build si ferma e chiede di aggiornare l'impronta qui sotto.
+export const IMPRONTA_SCRIPT_IN_LINEA = 'sha256-wrf69jq7V9pUZBw7I+DocW+7nT1FcLTwOxdENkvvGlw=';
 
 export const CSP = [
   "default-src 'self'",

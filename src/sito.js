@@ -6,6 +6,48 @@ import { controlla, suggerisciEmail, testi as avvisi } from './controlli.mjs';
 
 const ridotto = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// ---------------------------------------------------------------- barra della promozione
+// La barra in cima a ogni pagina (src/parti/telaio.mjs, testi in contenuti/it/promo.json). Il CSS le dà già un'altezza
+// di partenza (--promo in sito.css); qui la si misura davvero, e la si rimisura quando cambia (testo più grande,
+// schermo girato), così testata, selettore, film e camicia del configuratore scendono di quanto serve.
+// Finita la promo (data-fine) la barra se ne va e il suo spazio torna a zero: subito se la pagina si apre dopo la
+// fine (lo script in linea di <head> l'ha già nascosta prima di disegnare), oppure allo scoccare della fine se la
+// pagina è aperta in quel momento. `altoPromo` è quanto è alta adesso: 0 se non c'è.
+let altoPromo = 0;
+function promo() {
+  const radice = document.documentElement;
+  const barra = document.querySelector('[data-promo-barra]');
+  if (!barra) return;
+  let osserva = null;
+  const misura = () => {
+    altoPromo = barra.getBoundingClientRect().height;
+    radice.style.setProperty('--promo', `${altoPromo}px`);
+  };
+  const togli = () => {
+    osserva?.disconnect();
+    barra.remove();
+    radice.removeAttribute('data-promo');
+    radice.style.removeProperty('--promo');
+    altoPromo = 0;
+    // chi ha preso le misure della pagina con la barra (film, sezioni ferme, testata) le riprende
+    dispatchEvent(new Event('resize'));
+  };
+  const fine = Date.parse(barra.dataset.fine);
+  if (!radice.hasAttribute('data-promo') || !(Date.now() < fine)) return togli();
+  misura();
+  if ('ResizeObserver' in window) {
+    osserva = new ResizeObserver(() => {
+      const prima = altoPromo;
+      misura();
+      if (Math.abs(altoPromo - prima) > 0.5) dispatchEvent(new Event('resize'));
+    });
+    osserva.observe(barra);
+  }
+  // (un'attesa più lunga di 24 giorni il browser non la sa contare: chi tiene aperta la pagina tanto la ricarica prima)
+  const resto = fine - Date.now();
+  if (resto < 2 ** 31 - 1) setTimeout(togli, resto);
+}
+
 // ---------------------------------------------------------------- scorrimento morbido
 // Lenis ammorbidisce rotella e dito. Con il movimento ridotto resta lo scorrimento del sistema.
 let lenis = null;
@@ -129,15 +171,15 @@ function scorriDi({ di = 0, subito = false } = {}) {
 }
 document.addEventListener('endero:scorri', (e) => scorriDi(e.detail || {}));
 
-/** Porta un elemento in cima allo schermo, rispettando il suo scroll-margin-top. */
+/** Porta un elemento in cima allo schermo (sotto la barra della promozione, se c'è), rispettando il suo scroll-margin-top. */
 function vaiA(el, { subito = false } = {}) {
   let y;
   if (el.classList.contains('eroe')) {
     // il video è attaccato sotto l'apertura: la sua posizione vera è dove l'apertura finisce
     const a = document.querySelector('.apertura');
-    y = a ? a.getBoundingClientRect().bottom + scrollY : 0;
+    y = a ? a.getBoundingClientRect().bottom + scrollY - altoPromo : 0;
   } else {
-    y = el.getBoundingClientRect().top + scrollY - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
+    y = el.getBoundingClientRect().top + scrollY - altoPromo - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
   }
   y = Math.min(Math.max(0, y), Math.max(0, document.documentElement.scrollHeight - innerHeight));
   guidato = true;
@@ -579,13 +621,14 @@ function mestiere() {
       if (ferma) return;
       if (fuori) {
         const r = palco.getBoundingClientRect();
-        if (r.bottom > 0 && r.top < innerHeight) return;
+        if (r.bottom > altoPromo && r.top < innerHeight) return;
         fuori = false;
         clearTimeout(tempoFuori);
       }
       const alto = palco.clientHeight;
       const passo = alto * 0.66;
-      const fatto = -binario.getBoundingClientRect().top - alto * 0.17;   // un attimo fermi prima della prima foto
+      // il palco si ferma sotto la barra della promozione (altoPromo), non in cima allo schermo
+      const fatto = altoPromo - binario.getBoundingClientRect().top - alto * 0.17;   // un attimo fermi prima della prima foto
       let w = 1;
       if (scoperta) {
         w = curva(Math.min(1, (performance.now() - scoperta.inizio) / SCOPERTA));
@@ -605,15 +648,16 @@ function mestiere() {
     addEventListener('scroll', chiedi, { passive: true });
     addEventListener('resize', chiedi, { passive: true });
     aggiorna();
-    // il tratto in cui il palco resta fermo in cima allo schermo, per gli scorrimenti guidati (salta)
-    const inizio = () => binario.getBoundingClientRect().top + scrollY;
+    // il tratto in cui il palco resta fermo in cima allo schermo (sotto la barra della promozione, se c'è), per gli
+    // scorrimenti guidati (salta)
+    const inizio = () => binario.getBoundingClientRect().top + scrollY - altoPromo;
     ferme.push({
       tratto: () => { const y = inizio(); return [y, y + binario.offsetHeight - palco.clientHeight]; },
-      // quanta altezza del palco si vede con la pagina scorsa fino a y
+      // quanta altezza del palco si vede con la pagina scorsa fino a y (la parte sotto la barra non si vede)
       visibile: (y) => {
         const [su, giu] = [inizio(), inizio() + binario.offsetHeight - palco.clientHeight];
-        const cima = Math.min(Math.max(y, su), giu) - y;
-        return Math.max(0, Math.min(innerHeight, cima + palco.clientHeight) - Math.max(0, cima));
+        const cima = Math.min(Math.max(y, su), giu) - y + altoPromo;
+        return Math.max(0, Math.min(innerHeight, cima + palco.clientHeight) - Math.max(altoPromo, cima));
       },
       ferma: () => { ferma++; fuori = false; clearTimeout(tempoFuori); },
       // come ripartire quando nessuno la tiene più ferma: 'subito' (non si vede, nessuno se ne accorge), 'morbido'
@@ -775,8 +819,9 @@ function modulo(form) {
   function vaiAlCampo(el) {
     const bersaglio = el.matches('fieldset') ? el.querySelector('input') : el;
     const r = (el.closest('.campo') || el).getBoundingClientRect();
+    // (la testata ritirata finisce sotto la barra della promozione, se c'è: si conta il più basso dei due)
     const testata = document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0;
-    if (r.top < Math.max(testata, 0) + 16 || r.bottom > innerHeight - 24) vaiA(el.closest('.campo') || el.closest('.consenso__riga') || el);
+    if (r.top < Math.max(testata, altoPromo, 0) + 16 || r.bottom > innerHeight - 24) vaiA(el.closest('.campo') || el.closest('.consenso__riga') || el);
     bersaglio?.focus({ preventScroll: true });
   }
 
@@ -901,7 +946,7 @@ function lookbook() {
     }
     sez.toggleAttribute('data-filtrato', Boolean(vista));
     // la griglia è cambiata sotto il filtro: si torna in cima al lookbook, se si era più giù
-    if (scorri && cambia && barra.getBoundingClientRect().top < 100) vaiA(tipi.find((t) => !t.hidden) || sez);
+    if (scorri && cambia && barra.getBoundingClientRect().top < 100 + altoPromo) vaiA(tipi.find((t) => !t.hidden) || sez);
     lenis?.resize();
     sfuma();
   }
@@ -1040,9 +1085,11 @@ function lookbook() {
       const r = a.getBoundingClientRect();
       // Chi chiude sulla foto da cui era partito ritrova la pagina dov'era, anche se la foto era tagliata dal bordo.
       // Se con le frecce è arrivato a un'altra, o la foto non si vede affatto, la pagina la porta in vista
-      const siVede = r.bottom > 96 && r.top < innerHeight - 20;
-      if (!(a === partenza && siVede) && (r.top < 96 || r.bottom > innerHeight - 20)) {
-        const y = Math.max(0, r.top + scrollY - Math.max(110, (innerHeight - r.height) / 2));
+      // (sotto la testata e la barra della promozione, se c'è)
+      const su = 96 + altoPromo;
+      const siVede = r.bottom > su && r.top < innerHeight - 20;
+      if (!(a === partenza && siVede) && (r.top < su || r.bottom > innerHeight - 20)) {
+        const y = Math.max(0, r.top + scrollY - Math.max(110 + altoPromo, (innerHeight - r.height) / 2));
         if (lenis) lenis.scrollTo(y, { immediate: true, force: true }); else scrollTo(0, y);
       }
       a.focus({ preventScroll: true });
@@ -1226,6 +1273,8 @@ function avvia(nome, fn) {
   }
 }
 
+// la barra per prima: chi viene dopo prende le misure della pagina con la barra già al suo posto (o già tolta)
+avvia('promo', promo);
 avvia('scorrimento', scorrimento);
 avvia('ancore', ancore);
 avvia('testata', testata);

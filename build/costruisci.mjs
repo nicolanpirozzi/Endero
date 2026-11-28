@@ -43,6 +43,11 @@ const testi = {
   legale: leggi('legale.json'),
 };
 const prodotti = leggi('prodotti.json').prodotti;
+// la barra della promozione in cima a ogni pagina (src/parti/telaio.mjs): solo se la promo è «attiva» e la sua «fine»
+// (il primo istante in cui non vale più) non è ancora passata. Costruendo dopo la fine, la barra non c'è proprio.
+const promo = existsSync(join(RADICE, 'contenuti', lingua, 'promo.json')) ? leggi('promo.json') : null;
+if (promo?.attiva && Number.isNaN(Date.parse(promo.fine))) throw new Error(`promo.json: «fine» non è una data valida: "${promo.fine}"`);
+sito.promo = promo?.attiva && promo.barra && Date.now() < Date.parse(promo.fine) ? promo : null;
 
 function scrivi(percorso, contenuto) {
   const file = join(DIST, percorso);
@@ -315,4 +320,5 @@ ${anteprima ? '  X-Robots-Tag: noindex, nofollow\n' : ''}
 `);
 
 console.log(`${pagine.length} pagine generate in dist/ (${anteprima ? 'anteprima, non indicizzabile' : 'pubblico'}) in ${Math.round(performance.now() - inizio)} ms`);
+if (promo) console.log(`  barra «${promo.nome}»: ${sito.promo ? `in cima a ogni pagina fino a ${promo.fine}` : promo.attiva ? 'finita, non c\'è' : 'spenta («attiva»: false)'}`);
 for (const [nome, file] of Object.entries(risorsa)) console.log(`  ${nome.padEnd(9)} ${file}`);

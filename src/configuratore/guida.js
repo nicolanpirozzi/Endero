@@ -501,7 +501,9 @@ export function guida(palco, camicia) {
   function libero() {
     const vv = window.visualViewport;
     const testata = document.querySelector('[data-testata]');
-    const alta = testata ? testata.offsetHeight : 0;
+    // sopra la testata c'è la barra della promozione, se c'è (src/parti/telaio.mjs): anche il suo posto resta libero
+    const promo = document.querySelector('[data-promo-barra]');
+    const alta = (testata ? testata.offsetHeight : 0) + (promo ? promo.offsetHeight : 0);
     // (in basso ci si ferma alla barra con il prezzo e i tasti, che sta sempre in fondo allo schermo)
     const barra = document.querySelector('[data-fondo]');
     const sopraBarra = barra && barra.getClientRects().length ? barra.getBoundingClientRect().top : Infinity;

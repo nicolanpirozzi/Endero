@@ -54,8 +54,8 @@
    Lo script mette .apertura--viva (film) o .apertura--ferma (movimento ridotto, risparmio dati, film non
    raggiungibile). Se lo script non arriva affatto, dopo qualche secondo la versione ferma compare da sola. */
 .js .apertura:not(.apertura--viva):not(.apertura--ferma) {
-  min-height: 100vh;
-  min-height: 100svh;
+  min-height: calc(100vh - var(--promo, 0px));
+  min-height: calc(100svh - var(--promo, 0px));
 }
 
 .js .apertura:not(.apertura--viva):not(.apertura--ferma) > picture,
@@ -83,9 +83,10 @@
 .apertura--viva .apertura__palco {
   display: block;
   position: sticky;
-  top: 0;
-  height: 100vh;
-  height: 100lvh;
+  /* sotto la barra della promozione, se c'è (src/stili/sito.css): il film si vede intero nello spazio che resta */
+  top: var(--promo, 0px);
+  height: calc(100vh - var(--promo, 0px));
+  height: calc(100lvh - var(--promo, 0px));
   overflow: hidden;
   background: var(--blu-notte);
   contain: layout paint;
