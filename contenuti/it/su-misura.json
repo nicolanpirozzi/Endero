@@ -159,7 +159,7 @@
       },
       {
         "domanda": "Quanto costa una camicia su misura?",
-        "risposta": "A partire da [[€ — prezzo da confermare]]."
+        "risposta": "A partire da 80 €."
       },
       {
         "domanda": "In quanto tempo è pronta?",
@@ -181,7 +181,7 @@
     "foto": "Camicia su misura indossata, foto orizzontale",
     "immagine": { "file": "camicia-bianca", "alt": "Uomo con occhiali e camicia bianca, il collo aperto" },
     "a_partire": "A partire da",
-    "cifra": "[[€ —]]",
+    "cifra": "80 €",
     "invito": "Prenota la presa misure"
   },
   "servizio": {

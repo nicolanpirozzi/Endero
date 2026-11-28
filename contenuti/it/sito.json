@@ -13,7 +13,7 @@
   "social": [
     { "nome": "Instagram", "link": "https://www.instagram.com/endero_official/" }
   ],
-  "orari": [],
+  "orari": [{ "giorni": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "apre": "09:00", "chiude": "18:00" }],
   "contatti": {
     "whatsapp": "333 854 8712",
     "whatsapp_internazionale": "+39 333 854 8712",
@@ -129,7 +129,7 @@
         "Viale del Toro 22",
         "80014 Giugliano in Campania (NA)"
       ],
-      "orari": "Orari: [[da confermare]]",
+      "orari": "Orari: lun–ven 9:00–18:00",
       "indicazioni": "Indicazioni"
     }
   },

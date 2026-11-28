@@ -152,8 +152,8 @@
             {
               "id": "personalizzato",
               "nome": "Personalizzato",
-              "avviso": "Ordine minimo: 100 pezzi.",
-              "quantita_minima": 100
+              "avviso": "Ordine minimo: 600 pezzi.",
+              "quantita_minima": 600
             }
           ]
         },
@@ -649,7 +649,7 @@
       "nessuno": "—"
     },
     "prezzi": {
-      "base": 90,
+      "base": 80,
       "scaglioni": [
         {
           "da": 1,
@@ -661,6 +661,8 @@
         }
       ],
       "tutte": 150,
+      "sconti": [{ "da": 3, "sconto": 10 }, { "da": 5, "sconto": 15 }, { "da": 10, "sconto": 20 }],
+      "_sconti": "Sconti per quantità sulle camicie, non sulla spedizione (proprietario, 2026-11-28: «Il prezzo delle camicie si riduce con l'aumentare delle quantità. Applica tu una logica sensata»; ha scelto «3 −10%, 5 −15%, 10 −20%»). Contano tutte le camicie dell'ordine, anche diverse. Durante la Promo Natale (promo.json) da 5 camicie in su vale il suo 30%.",
       "valuta": "EUR",
       "a_camicia": "a camicia",
       "camicie": "{n} camicie",
@@ -675,7 +677,7 @@
       "collo": "Scegli il collo.",
       "taschino_tessuto": "Scegli il tessuto del taschino.",
       "asola_colore": "Scegli il colore dell'asola.",
-      "bottone_minimo": "Il bottone personalizzato si ordina da 100 pezzi in su: aumenta la quantità o scegli un altro bottone.",
+      "bottone_minimo": "Il bottone personalizzato si ordina da 600 pezzi in su: aumenta la quantità o scegli un altro bottone.",
       "iniziali_posizione": "Scegli dove ricamare le iniziali.",
       "iniziali_lettere": "Scrivi da 1 a 3 lettere.",
       "iniziali_colore": "Scegli il colore del filo.",

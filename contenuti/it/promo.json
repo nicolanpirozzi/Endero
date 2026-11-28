@@ -1,0 +1,18 @@
+{
+  "_nota": "Promo Natale (proprietario, 2026-11-28: «Promo Natale ordina 5 camicie ed ottieni il 30% di sconto!», «Fino al 6 gennaio», barra «Sempre visibile» in cima a ogni pagina con un tasto al configuratore). Da 5 camicie in su nello stesso ordine lo sconto è il 30% (al posto degli sconti per quantità di configuratore.json, prezzi.sconti), solo sulle camicie e non sulla spedizione. «fine» è il primo istante in cui la promo non vale più: le 00:00 del 7 gennaio 2027 a Roma (UTC+1). La usano la barra (src/parti/telaio.mjs, src/sito.js) e i conti (src/configuratore/ordine.mjs, uguali nel Worker): finita la data, barra e sconto si spengono da soli. Per spegnerla prima: «attiva»: false.",
+  "attiva": true,
+  "nome": "Promo Natale",
+  "fine": "2027-01-06T23:00:00Z",
+  "fino_al": "6 gennaio",
+  "da": 5,
+  "sconto": 30,
+  "barra": {
+    "etichetta": "Promo Natale",
+    "testo": "Ordina 5 camicie ed ottieni il 30% di sconto!",
+    "breve": "5 camicie, 30% di sconto",
+    "scadenza": "Fino al 6 gennaio",
+    "invito": "Configura le tue camicie",
+    "invito_breve": "Configura",
+    "href": "/camicie-su-misura/configuratore/"
+  }
+}
