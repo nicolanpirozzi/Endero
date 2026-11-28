@@ -1,6 +1,7 @@
 // Controlla le regole dell'ordine del configuratore (src/configuratore/ordine.mjs), le stesse in pagina e nel Worker:
-// prezzo per numero di personalizzazioni, quantità, spedizione, campi che dipendono da una scelta, misure, valori
-// ostili. Solo dati inventati.
+// prezzo per numero di personalizzazioni, quantità, sconti per quantità e Promo Natale (2026-11-28), più camicie in un
+// ordine, spedizione, campi che dipendono da una scelta, misure, valori ostili. Solo dati inventati. I conti sono in
+// centesimi.
 //
 //   node tools/prova-ordine.mjs
 import { build } from 'esbuild';
@@ -14,7 +15,10 @@ const cartella = mkdtempSync(join(tmpdir(), 'prova-ordine-'));
 const uscita = join(cartella, 'ordine.mjs');
 await build({ entryPoints: [join(RADICE, 'src/configuratore/ordine.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: uscita, logLevel: 'silent' });
 const R = await import(pathToFileURL(uscita).href);
-const { controllaOrdine, conti, ordinePulito, personalizzazioni, PERSONALIZZAZIONI } = R;
+const { controllaOrdine, conti, ordinePulito, personalizzazioni, PERSONALIZZAZIONI, sconto, promoAttiva, ordineDiOggi, MASSIMO_CAMICIE, euro } = R;
+// due momenti: durante la Promo Natale e dopo (fine: le 00:00 del 7 gennaio 2027 a Roma)
+const PRIMA = Date.parse('2026-12-01T10:00:00Z'), DOPO = Date.parse('2027-01-07T10:00:00Z');
+const dopo = (d) => conti(d, { adesso: DOPO });
 const catalogo = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/tessuti.json'), 'utf8'));
 const TESSUTI = new Set(catalogo.tessuti.map((t) => t.id));
 const [T1, T2, T3] = catalogo.tessuti.map((t) => t.id);
@@ -50,52 +54,75 @@ controlla('l\'ordine base non ha errori', chiavi(errori(BASE)) === '', JSON.stri
 controlla('nemmeno con tutte le personalizzazioni e la spedizione', chiavi(errori(ordineCon(TUTTE, SPEDIRE))) === '', JSON.stringify(errori(ordineCon(TUTTE, SPEDIRE))));
 controlla('le otto personalizzazioni sono quelle di configuratore.json', PERSONALIZZAZIONI.join() === 'taschino,asola,bottone,filato_bottone,iniziali,interno_collo,interno_polso,polsino', PERSONALIZZAZIONI.join());
 
-console.log('Prezzo per numero di personalizzazioni (90 · 100 · 100 · 120 … 120 · 150)');
+console.log('Prezzo per numero di personalizzazioni (80 · 100 · 100 · 120 … 120 · 150)');
 // le personalizzazioni una alla volta, nell'ordine della pagina
 const UNA = [
   { taschino: 'si', taschino_tessuto: T2 }, { asola: 'si', asola_colore: 'rosso' }, { bottone: 'contrasto' }, { filato_bottone: 'blu' },
   { iniziali: 'si', iniziali_posizione: 'cuore', iniziali_lettere: 'MP', iniziali_colore: 'bianco' }, { interno_collo: 'personalizzato', interno_collo_tessuto: T2 },
   { interno_polso: 'personalizzato', interno_polso_tessuto: T2 }, { polsino: 'personalizzato', polsino_tessuto: T2 },
 ];
-const ATTESI = { 0: 90, 1: 100, 2: 100, 3: 120, 4: 120, 5: 120, 6: 120, 7: 120, 8: 150 };
+const ATTESI = { 0: 80, 1: 100, 2: 100, 3: 120, 4: 120, 5: 120, 6: 120, 7: 120, 8: 150 };
 for (const n of [0, 1, 2, 3, 7, 8]) {
   const d = ordineCon(...UNA.slice(0, n));
   const c = conti(d);
-  controlla(`${n} personalizzazioni → ${ATTESI[n]} €`, c.camicia === ATTESI[n] && c.personalizzazioni.length === n && !chiavi(errori(d)), `${c.camicia} €, ${c.personalizzazioni.length}`);
+  controlla(`${n} personalizzazioni → ${ATTESI[n]} €`, c.righe[0].prezzo === ATTESI[n] && c.righe[0].personalizzazioni.length === n && c.totale === ATTESI[n] * 100 && !chiavi(errori(d)), `${c.righe[0].prezzo} €, ${c.righe[0].personalizzazioni.length}`);
 }
-for (const p of UNA) controlla(`una sola: ${Object.keys(p)[0]} → 100 €`, conti(ordineCon(p)).camicia === 100, String(conti(ordineCon(p)).camicia));
+for (const p of UNA) controlla(`una sola: ${Object.keys(p)[0]} → 100 €`, conti(ordineCon(p)).righe[0].prezzo === 100, String(conti(ordineCon(p)).righe[0].prezzo));
 controlla('bottone «tinta su tinta» non è una personalizzazione', !personalizzazioni(BASE).includes('bottone'));
-controlla('bottone personalizzato sì (con 100 pezzi)', personalizzazioni(ordineCon({ bottone: 'personalizzato', quantita: '100' })).includes('bottone'));
-controlla('un filato fatto di soli spazi non fa salire il prezzo (era un errore: contava come personalizzazione)', conti(ordineCon({ filato_bottone: '  ' })).camicia === 90 && !chiavi(errori(ordineCon({ filato_bottone: '  ' }))), String(conti(ordineCon({ filato_bottone: '  ' })).camicia));
-controlla('un tessuto del taschino con il taschino «no» non conta e sparisce dall\'ordine', conti(ordineCon({ taschino_tessuto: T2 })).camicia === 90 && ordinePulito(ordineCon({ taschino_tessuto: T2 })).taschino === null);
+controlla('bottone personalizzato sì (con 600 pezzi)', personalizzazioni(ordineCon({ bottone: 'personalizzato', quantita: '600' })).includes('bottone'));
+controlla('un filato fatto di soli spazi non fa salire il prezzo (era un errore: contava come personalizzazione)', conti(ordineCon({ filato_bottone: '  ' })).righe[0].prezzo === 80 && !chiavi(errori(ordineCon({ filato_bottone: '  ' }))), String(conti(ordineCon({ filato_bottone: '  ' })).righe[0].prezzo));
+controlla('un tessuto del taschino con il taschino «no» non conta e sparisce dall\'ordine', conti(ordineCon({ taschino_tessuto: T2 })).righe[0].prezzo === 80 && ordinePulito(ordineCon({ taschino_tessuto: T2 })).camicie[0].taschino === null);
 
 console.log('Quantità');
 for (const [q, giusto] of [['1', true], ['2', true], ['999', true], ['007', true], ['0', false], ['1000', false], ['-1', false], ['1.5', false], ['1e2', false], ['', false], ['due', false], [' 3 ', true], ['0x10', false]]) {
   const e = errori(ordineCon({ quantita: q }));
   controlla(`quantità «${q}» ${giusto ? 'va' : 'no'}`, giusto ? !e.quantita : !!e.quantita, JSON.stringify(e));
 }
-controlla('3 camicie con una personalizzazione: 300 €', conti(ordineCon(UNA[0], { quantita: '3' })).capi === 300);
-controlla('il prezzo è a camicia, il totale per la quantità', (() => { const c = conti(ordineCon(UNA[0], { quantita: '2' }, SPEDIRE)); return c.camicia === 100 && c.capi === 200 && c.spedizione === 0 && c.totale === 200; })());
+controlla('2 camicie con una personalizzazione: 200 € (sotto le 3 nessuno sconto)', dopo(ordineCon(UNA[0], { quantita: '2' })).capi === 20000);
+controlla('il prezzo è a camicia, il totale per la quantità', (() => { const c = conti(ordineCon(UNA[0], { quantita: '2' }, SPEDIRE)); return c.righe[0].prezzo === 100 && c.righe[0].unitario === 10000 && c.capi === 20000 && c.spedizione === 0 && c.totale === 20000; })());
 
-console.log('Bottone personalizzato: da 100 pezzi');
-controlla('con 99 si ferma', !!errori(ordineCon({ bottone: 'personalizzato', quantita: '99' })).bottone);
-controlla('con 100 va', !errori(ordineCon({ bottone: 'personalizzato', quantita: '100' })).bottone);
+console.log('Sconti per quantità (3 −10%, 5 −15%, 10 −20%), dopo la Promo Natale');
+for (const [q, pct] of [[1, 0], [2, 0], [3, 10], [4, 10], [5, 15], [9, 15], [10, 20], [50, 20], [999, 20]]) {
+  const c = dopo(ordineCon({ quantita: String(q) }));
+  controlla(`${q} camicie: ${pct}%`, c.sconto.percento === pct && !c.sconto.promo && c.capi === 80 * (100 - pct) * q && c.pieno === 8000 * q && c.risparmio === c.pieno - c.capi, JSON.stringify(c.sconto) + ' ' + c.capi);
+}
+controlla('150 € −15% = 127,50 € a camicia (centesimi esatti)', (() => { const c = dopo(ordineCon(...UNA, { quantita: '5' })); return c.righe[0].unitario === 12750 && euro(12750).replace(/\s/g, ' ') === '127,50 €' && euro(8000).replace(/\s/g, ' ') === '80 €'; })());
+controlla('lo sconto conta tutte le camicie dell\'ordine, anche diverse', (() => { const c = dopo({ ...BASE, camicie: [{ ...BASE, quantita: '2' }, { ...BASE, ...UNA[0], quantita: '1' }] }); return c.quantita === 3 && c.sconto.percento === 10 && c.righe[0].unitario === 7200 && c.righe[1].unitario === 9000 && c.capi === 2 * 7200 + 9000; })());
+controlla('lo sconto non tocca la spedizione', (() => { const c = dopo(ordineCon(SPEDIRE, { quantita: '1' })); return c.sconto.percento === 0 && c.spedizione === 3000; })());
+
+console.log('Promo Natale: da 5 camicie −30%, fino al 6 gennaio 2027 compreso');
+controlla('attiva il primo dicembre, spenta il 7 gennaio', promoAttiva(PRIMA) && !promoAttiva(DOPO));
+controlla('spenta alle 00:00 del 7 gennaio a Roma, accesa un secondo prima', promoAttiva(Date.parse('2027-01-06T22:59:59Z')) && !promoAttiva(Date.parse('2027-01-06T23:00:00Z')));
+for (const [q, pct, promo] of [[3, 10, false], [4, 10, false], [5, 30, true], [10, 30, true], [100, 30, true]]) {
+  const c = conti(ordineCon({ quantita: String(q) }), { adesso: PRIMA });
+  controlla(`durante la promo, ${q} camicie: ${pct}%${promo ? ' (Promo Natale)' : ''}`, c.sconto.percento === pct && c.sconto.promo === promo && c.capi === 80 * (100 - pct) * q, JSON.stringify(c.sconto));
+}
+controlla('5 camicie da 80 € con la promo: 280 €', conti(ordineCon({ quantita: '5' }), { adesso: PRIMA }).totale === 28000);
+controlla('sconto() da solo: 5 camicie dopo la promo 15%, durante 30%', sconto(5, DOPO).percento === 15 && sconto(5, PRIMA).percento === 30 && sconto(5, PRIMA).promo);
+
+console.log('Bottone personalizzato: da 600 pezzi, contando tutte le camicie che lo hanno');
+controlla('con 599 si ferma', !!errori(ordineCon({ bottone: 'personalizzato', quantita: '599' })).bottone);
+controlla('con 600 va', !errori(ordineCon({ bottone: 'personalizzato', quantita: '600' })).bottone);
+const conBottone = (q) => ({ ...BASE, bottone: 'personalizzato', quantita: String(q) });
+controlla('due camicie diverse con 300 + 300: va', !errori({ ...BASE, camicie: [conBottone(300), { ...conBottone(300), collo: 'francese' }] }).bottone);
+controlla('300 + 299: si ferma, e l\'avviso è sul bottone', !!errori({ ...BASE, camicie: [conBottone(300), conBottone(299)] }).bottone);
+controlla('le camicie senza il bottone personalizzato non contano', !!errori({ ...BASE, camicie: [conBottone(599), { ...BASE, quantita: '50' }] }).bottone);
 controlla('con una quantità sbagliata l\'avviso è sulla quantità, non sul bottone', (() => { const e = errori(ordineCon({ bottone: 'personalizzato', quantita: 'x' })); return !!e.quantita && !e.bottone; })());
 
-console.log('Spedizione: gratis da 200 € compresi');
-const sped = (q, p, modo = 'cinque') => conti(ordineCon(...UNA.slice(0, p), SPEDIRE, { spedizione: modo, quantita: String(q) }));
+console.log('Spedizione: gratis da 200 € di camicie compresi, contati dopo lo sconto');
+const sped = (q, p, modo = 'cinque') => dopo(ordineCon(...UNA.slice(0, p), SPEDIRE, { spedizione: modo, quantita: String(q) }));
 let c = sped(2, 1);            // 2 × 100 = 200
-controlla('200 € di camicie esatti: spedizione già gratis', c.capi === 200 && c.spedizione === 0 && c.gratis && c.totale === 200, JSON.stringify(c));
+controlla('200 € di camicie esatti: spedizione già gratis', c.capi === 20000 && c.spedizione === 0 && c.gratis && c.totale === 20000, JSON.stringify(c));
 c = sped(1, 3);                // 1 × 120 = 120
-controlla('120 € di camicie: la spedizione si paga (5 giorni: 30 €)', c.capi === 120 && c.spedizione === 30 && !c.gratis && c.totale === 150, JSON.stringify(c));
-c = sped(3, 0);                // 3 × 90 = 270
-controlla('270 € di camicie: spedizione gratis', c.capi === 270 && c.spedizione === 0 && c.gratis && c.totale === 270, JSON.stringify(c));
+controlla('120 € di camicie: la spedizione si paga (5 giorni: 30 €)', c.capi === 12000 && c.spedizione === 3000 && !c.gratis && c.totale === 15000, JSON.stringify(c));
+c = sped(3, 0);                // 3 × 80 = 240, −10% = 216
+controlla('3 camicie da 80 €, scontate a 216 €: spedizione gratis', c.capi === 21600 && c.spedizione === 0 && c.gratis && c.totale === 21600, JSON.stringify(c));
 c = sped(1, 1, 'sette');
-controlla('7 giorni a 100 €: 15 €', c.spedizione === 15 && c.totale === 115, JSON.stringify(c));
+controlla('7 giorni a 100 €: 15 €', c.spedizione === 1500 && c.totale === 11500, JSON.stringify(c));
 c = sped(2, 3, 'sette');       // 2 × 120 = 240
-controlla('7 giorni a 240 €: gratis', c.spedizione === 0 && c.totale === 240, JSON.stringify(c));
-c = conti(ordineCon({ quantita: '5' }));
-controlla('ritiro: niente spedizione, anche sopra i 200', c.spedizione === 0 && !c.gratis && c.totale === 450, JSON.stringify(c));
+controlla('7 giorni a 240 €: gratis', c.spedizione === 0 && c.totale === 24000, JSON.stringify(c));
+c = dopo(ordineCon({ quantita: '5' }));
+controlla('ritiro: niente spedizione, anche sopra i 200', c.spedizione === 0 && !c.gratis && c.totale === 34000, JSON.stringify(c));
 controlla('senza scelta: spedizione da scegliere', conti(ordineCon({ spedizione: '' })).spedizione === null && !!errori(ordineCon({ spedizione: '' })).spedizione);
 controlla('una spedizione inventata non vale', !!errori(ordineCon({ spedizione: 'gratis' })).spedizione);
 controlla('ritiro: l\'indirizzo non serve e non entra nell\'ordine', !chiavi(errori(ordineCon({ spedizione: 'ritiro', cap: 'x' }))) && !ordinePulito(ordineCon({ cap: '1' })).spedizione.indirizzo);
@@ -133,14 +160,14 @@ controlla('colore dell\'asola inventato: no', !!errori(ordineCon({ asola: 'si', 
 controlla('filato bottone inventato: no; vuoto: sì (è facoltativo)', !!errori(ordineCon({ filato_bottone: 'oro' })).filato_bottone && !errori(ordineCon({ filato_bottone: '' })).filato_bottone);
 controlla('collo inventato: no', !!errori(ordineCon({ collo: 'alla coreana' })).collo);
 controlla('colore del filo delle iniziali inventato: no', !!errori(ordineCon({ iniziali: 'si', iniziali_posizione: 'polso', iniziali_lettere: 'A', iniziali_colore: 'oro' })).iniziali_colore);
-controlla('il colore del filo delle iniziali arriva nell\'ordine pulito', ordinePulito(ordineCon({ iniziali: 'si', iniziali_posizione: 'polso', iniziali_lettere: 'A', iniziali_colore: 'rosso' })).iniziali.colore === 'rosso');
+controlla('il colore del filo delle iniziali arriva nell\'ordine pulito', ordinePulito(ordineCon({ iniziali: 'si', iniziali_posizione: 'polso', iniziali_lettere: 'A', iniziali_colore: 'rosso' })).camicie[0].iniziali.colore === 'rosso');
 controlla('posizione delle iniziali inventata: no', !!errori(ordineCon({ iniziali: 'si', iniziali_posizione: 'schiena', iniziali_lettere: 'A' })).iniziali_posizione);
 
 console.log('Iniziali');
 for (const [l, giusto, salvate] of [['MP', true, 'MP'], ['m.p.', true, 'MP'], ['a b c', true, 'ABC'], ['Ž', true, 'Ž'], ['ABCD', false], ['', false], ['M1', false], ['<b>', false], ['😀', false]]) {
   const d = ordineCon({ iniziali: 'si', iniziali_posizione: 'polso', iniziali_lettere: l, iniziali_colore: 'blu' });
   const e = errori(d);
-  controlla(`iniziali «${l}» ${giusto ? `vanno, salvate «${salvate}»` : 'no'}`, giusto ? !e.iniziali_lettere && ordinePulito(d).iniziali.lettere === salvate : !!e.iniziali_lettere, JSON.stringify(e));
+  controlla(`iniziali «${l}» ${giusto ? `vanno, salvate «${salvate}»` : 'no'}`, giusto ? !e.iniziali_lettere && ordinePulito(d).camicie[0].iniziali.lettere === salvate : !!e.iniziali_lettere, JSON.stringify(e));
 }
 
 console.log('Tessuti');
@@ -179,10 +206,28 @@ const ostili = ordineCon({ collo: '__proto__', bottone: 'constructor', quantita:
 const eo = errori(ostili);
 controlla('nomi di proprietà e codice nei campi: tutti rifiutati', ['collo', 'bottone', 'quantita', 'nome', 'tessuto'].every((k) => eo[k]), chiavi(eo));
 controlla('un oggetto al posto di un testo non rompe nulla', (() => { try { const e = errori(ordineCon({ collo: { toString: () => 'italiano' }, quantita: ['1'] })); return !!e.collo; } catch { return false; } })());
-controlla('il prezzo scritto dal browser non conta', conti(ordineCon({ prezzo: '1', totale: '1', camicia: '1' })).totale === 90);
+controlla('il prezzo scritto dal browser non conta', conti(ordineCon({ prezzo: '1', totale: '1', camicia: '1' })).totale === 8000);
 const p = ordinePulito(ordineCon(TUTTE, SPEDIRE, { prezzo: '1', sconto: '100' }));
-controlla('nell\'ordine pulito entrano solo i campi previsti', !('prezzo' in p) && !('sconto' in p));
-controlla('tutte le personalizzazioni con spedizione in 5 giorni: 150 + 30', p.conti.camicia === 150 && p.conti.spedizione === 30 && p.conti.totale === 180, JSON.stringify(p.conti));
+controlla('nell\'ordine pulito entrano solo i campi previsti', !('prezzo' in p) && !('sconto' in p) && !('prezzo' in p.camicie[0]) && !('sconto' in p.camicie[0]));
+controlla('tutte le personalizzazioni con spedizione in 5 giorni: 150 + 30', p.conti.righe[0].prezzo === 150 && p.conti.spedizione === 3000 && p.conti.totale === 18000, JSON.stringify(p.conti));
+
+console.log('Più camicie in un ordine');
+const A = { ...BASE, quantita: '2' }, B = { ...BASE, ...UNA[0], collo: 'francese', quantita: '1' };
+controlla('due camicie giuste: nessun errore', !chiavi(errori({ ...BASE, camicie: [A, B] })), JSON.stringify(errori({ ...BASE, camicie: [A, B] })));
+controlla('una camicia sbagliata: l\'errore è sotto il suo numero', (() => { const e = errori({ ...BASE, camicie: [A, { ...B, tessuto: '' }] }); return Array.isArray(e.camicie) && !Object.keys(e.camicie[0]).length && !!e.camicie[1].tessuto; })());
+controlla('nessuna camicia o troppe: una frase sola', typeof errori({ ...BASE, camicie: [] }).camicie === 'string' && typeof errori({ ...BASE, camicie: Array(MASSIMO_CAMICIE + 1).fill(A) }).camicie === 'string' && !errori({ ...BASE, camicie: Array(MASSIMO_CAMICIE).fill(A) }).camicie);
+controlla('una camicia che non è un oggetto: errori, non un crollo', (() => { try { const e = errori({ ...BASE, camicie: [A, 'x', null, [1]] }); return Array.isArray(e.camicie) && e.camicie.slice(1).every((x) => x.tessuto); } catch { return false; } })());
+controlla('con le camicie in elenco i campi piatti della camicia non contano', !chiavi(errori({ ...BASE, tessuto: '', collo: 'x', camicie: [A, B] })));
+const pm = ordinePulito({ ...BASE, camicie: [A, B] }, { adesso: DOPO });
+controlla('l\'ordine pulito ha le due camicie, pulite', pm.camicie.length === 2 && pm.camicie[0].quantita === 2 && pm.camicie[1].taschino?.tessuto === T2 && pm.camicie[1].collo === 'francese' && pm.camicie[0].taschino === null);
+controlla('i conti delle due camicie: una riga per camicia, 3 camicie −10%', pm.conti.righe.length === 2 && pm.conti.quantita === 3 && pm.conti.sconto.percento === 10 && pm.conti.capi === 2 * 7200 + 9000, JSON.stringify(pm.conti));
+controlla('senza elenco (modulo senza script): una camicia sola', ordinePulito(BASE).camicie.length === 1 && ordinePulito(BASE).conti.righe.length === 1);
+
+console.log('Ordini salvati prima del 2026-11-28');
+const vecchio = { quantita: 2, tessuto: T1, collo: 'italiano', taschino: null, asola: null, bottone: 'tinta', filato_bottone: null, iniziali: null, interno_collo: null, interno_polso: null, polsino: null, misure: { giro_collo: 41 }, cliente: { nome: 'Mario Prova' }, spedizione: { modo: 'ritiro' }, conti: { personalizzazioni: [], camicia: 90, quantita: 2, capi: 180, spedizione: 0, gratis: false, totale: 180 } };
+const nuovo = ordineDiOggi(vecchio);
+controlla('una camicia sola nei campi in cima diventa l\'elenco, i conti in centesimi', nuovo.camicie.length === 1 && nuovo.camicie[0].quantita === 2 && nuovo.camicie[0].tessuto === T1 && nuovo.conti.totale === 18000 && nuovo.conti.righe[0].prezzo === 90 && nuovo.conti.righe[0].unitario === 9000 && nuovo.misure.giro_collo === 41 && !('tessuto' in nuovo));
+controlla('un ordine di oggi passa com\'è', ordineDiOggi(pm) === pm);
 
 rmSync(cartella, { recursive: true, force: true });
 console.log(`\n${passati} controlli passati, ${falliti.length} falliti`);

@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS ordini (
   ordine     TEXT    NOT NULL,                       -- JSON: l'ordine pulito (src/configuratore/ordine.mjs, ordinePulito)
   email      TEXT    NOT NULL DEFAULT '',            -- l'email scritta nel configuratore
   quantita   INTEGER NOT NULL,
-  camicia_centesimi    INTEGER NOT NULL,             -- prezzo di una camicia, rifatto dal Worker
+  camicia_centesimi    INTEGER NOT NULL,             -- le camicie, sconto compreso, rifatte dal Worker (fino al 2026-11-28: il prezzo di una)
   spedizione_centesimi INTEGER NOT NULL DEFAULT 0,
   totale_centesimi     INTEGER NOT NULL,
   taglia     TEXT    NOT NULL DEFAULT '',            -- JSON: taglia di partenza e variazioni (worker/taglie.mjs); vuoto se non calcolata
@@ -32,8 +32,22 @@ CREATE TABLE IF NOT EXISTS ordini (
   paese      TEXT    NOT NULL DEFAULT '',
   -- la miniatura della camicia per le email (src/configuratore/miniatura.js): JPEG in base64, allegato alle email
   -- dell'ordine e tolto appena partite. Sul database già esistente si aggiunge con db/ordini-miniatura.sql
-  immagine   TEXT    NOT NULL DEFAULT ''
+  immagine   TEXT    NOT NULL DEFAULT '',
+  -- il gettone con cui la pagina manda le miniature delle camicie dopo l'ordine (POST /api/miniatura, una richiesta per
+  -- camicia). Sul database già esistente si aggiunge con db/ordini-camicie.sql
+  gettone    TEXT    NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS ordini_per_data ON ordini (creato DESC);
 CREATE INDEX IF NOT EXISTS ordini_per_stato ON ordini (stato, creato);
+
+-- Le miniature delle camicie di un ordine (src/configuratore/miniatura.js), una per camicia: JPEG in base64, allegate
+-- alle email dell'ordine e tolte appena partite; quelle di un ordine non pagato vanno via dopo un giorno
+-- (worker/conservazione.mjs). Sul database già esistente si aggiunge con db/ordini-camicie.sql
+CREATE TABLE IF NOT EXISTS miniature (
+  ordine     TEXT    NOT NULL,                       -- l'id dell'ordine
+  n          INTEGER NOT NULL,                       -- la camicia: 0 la prima, 1 la seconda…
+  immagine   TEXT    NOT NULL,
+  creato     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (ordine, n)
+);

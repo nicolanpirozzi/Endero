@@ -10,10 +10,14 @@
 // - la camicia che segue le scelte: a ogni cambio l'avviso `endero:camicia` (lo ascolta vesti.js) con il collo, il
 //   taschino, le iniziali con il colore del filo e i tessuti (della camicia, del taschino, dei polsini);
 // - ciò che si scrive resta nella scheda del browser (sessionStorage): ricaricando non si perde, chiudendola sì;
-// - l'invio a /api/ordine, che apre il pagamento di Stripe (o dice che non è ancora attivo).
+// - più camicie nello stesso ordine, anche diverse (2026-11-28): i campi del passo Camicia sono quelli della camicia che
+//   si sta creando; le altre stanno in `elenco`, con l'elenco in cima al passo e «Aggiungi un'altra camicia» in fondo;
+//   misure, dati e spedizione valgono per tutte. Il prezzo tiene conto degli sconti per quantità e della Promo Natale;
+// - l'invio a /api/ordine, che apre il pagamento di Stripe (o dice che non è ancora attivo); subito prima di aprirlo,
+//   la miniatura di ogni camicia va a /api/miniatura, una per richiesta.
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
 import testi from '../../contenuti/it/configuratore.json';
-import { controllaOrdine, conti, lettere as maiuscole, SPEDIZIONI, provincia } from './ordine.mjs';
+import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, sconto as scontoPer, euro, PROMO } from './ordine.mjs';
 import { voce, finestraAperta, finestraChiusa, voceFinestraTolta } from './cronologia.mjs';
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
@@ -22,8 +26,8 @@ const S = testi.scheda;
 const PASSI = S.passi.map((p) => p.id);
 const CHIAVE = 'endero-configuratore';
 const ridotto = matchMedia('(prefers-reduced-motion: reduce)');
-const formato = new Intl.NumberFormat('it-IT', { style: 'currency', currency: S.prezzi.valuta, minimumFractionDigits: 0, maximumFractionDigits: 0 });
-const euro = (n) => formato.format(n);
+const K = S.carrello;
+const riempi = (modello, valori) => String(modello).replace(/\{(\w+)\}/g, (_, k) => valori[k] ?? '');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // come t() del build: ciò che non è confermato, tra [[ ]], si vede evidenziato
 const testo = (v) => esc(v).replace(/\[\[(.+?)\]\]/g, '<span class="da-confermare">$1</span>');
@@ -64,11 +68,39 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const campioni = new Map([...document.querySelectorAll('#finestra-tessuti [data-id]')].map((el) => [el.dataset.id, { nome: el.querySelector('.campione__nome').textContent, foto: el.querySelector('img')?.getAttribute('src') || '' }]));
   const tinte = new Map([...document.querySelectorAll('#finestra-colori [data-id]')].map((el) => [el.dataset.id, { nome: el.querySelector('.tinta__nome').textContent, tinta: el.dataset.tinta }]));
 
-  /** I dati piatti del modulo, come li legge il Worker (ordine.mjs). */
-  function dati() {
+  /** I dati piatti del modulo, come li legge il Worker (ordine.mjs), con le camicie dell'ordine in `camicie` (`solo`:
+   *  senza, solo i campi del modulo). */
+  function dati(solo = false) {
     const d = {};
     for (const [k, v] of new FormData(form)) if (!(k in d) && typeof v === 'string') d[k] = v;
+    if (!solo) d.camicie = camicieOra(d);
     return d;
+  }
+  // ------------------------------------------------------------------ le camicie dell'ordine
+  let elenco = [];               // le camicie dell'ordine, piatte (i campi del passo Camicia)
+  let corrente = 0;              // quella che si sta creando: i campi del passo Camicia sono i suoi
+  let ciclo = null;              // le miniature si stanno facendo mostrando le camicie una dopo l'altra (fotoDiTutte)
+  let rimandata = false;         // intanto una scelta è cambiata: alla fine del giro la camicia in vista si aggiorna
+  const NOMI_CAMICIA = new Set(CAMPI_CAMICIA);
+  /** I campi del passo Camicia, dal modulo: la camicia che si sta creando. */
+  function valoriCamicia(d = dati(true)) {
+    return Object.fromEntries(CAMPI_CAMICIA.filter((n) => n in d).map((n) => [n, d[n]]));
+  }
+  /** Le camicie dell'ordine, con quella che si sta creando com'è adesso nel modulo. */
+  function camicieOra(d) {
+    const ora = valoriCamicia(d || dati(true));
+    if (!elenco.length) return [ora];
+    return elenco.map((c, i) => (i === corrente ? ora : c));
+  }
+  /** Scrive una camicia nei campi del passo Camicia. */
+  function scriviCamicia(v) {
+    for (const el of form.elements) {
+      if (!el.name || !NOMI_CAMICIA.has(el.name) || el.disabled) continue;
+      const x = String(v?.[el.name] ?? '');
+      if (el.type === 'radio') el.checked = el.value === x;
+      else if (el.tagName === 'SELECT') { if ([...el.options].some((o) => o.value === x)) el.value = x; } else if (el.type !== 'checkbox' && el.type !== 'button' && el.type !== 'submit') el.value = x;
+    }
+    for (const n of NOMI_CAMICIA) segna(n, '');
   }
 
   let attivo = PASSI[0];
@@ -94,7 +126,21 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   }
   /** I campi (con l'avviso) di un passo, nell'ordine della pagina, solo quelli in vista. */
   const campiDi = (passo) => [...(sezioni[passo]?.querySelectorAll('[data-campo]') || [])].filter((el) => visibile(el) || el.matches('[aria-invalid]'));
-  const errori = (passo) => controllaOrdine(dati(), { passo });
+  /** Gli avvisi di un passo. Per il passo Camicia, quelli della camicia che si sta creando; ciò che riguarda le altre
+   *  camicie o l'ordine intero sta nelle voci che cominciano per «_» (nessun campo le mostra: le guarda controllaPasso). */
+  function errori(passo) {
+    if (passo !== 'camicia') return controllaOrdine(dati(), { passo });
+    const d = dati();
+    const e = controllaOrdine(d, { passo: 'camicia' });
+    const qui = Array.isArray(e.camicie) ? { ...(e.camicie[corrente] || {}) } : {};
+    if (Array.isArray(e.camicie) && e.camicie.some((x, i) => i !== corrente && x && Object.keys(x).length)) qui._altre = '1';
+    if (typeof e.camicie === 'string') qui._camicie = e.camicie;
+    if (e.bottone) {
+      if (d.bottone === 'personalizzato') qui.bottone = qui.bottone || e.bottone;
+      else qui._bottone = e.bottone;
+    }
+    return qui;
+  }
 
   // l'email con un dominio quasi giusto: «Forse intendevi …@gmail.com?», con il tasto che la corregge (come src/sito.js)
   function forse(el) {
@@ -194,6 +240,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   }
   function camicia(sempre = false) {
     if (!avviata && !sempre) return;
+    // durante il giro delle miniature la camicia in vista è quella da fotografare: alla fine torna questa
+    if (ciclo && !sempre) { rimandata = true; return; }
     avviata = true;
     const detail = dettaglioCamicia(dati());
     const ora = JSON.stringify(detail);
@@ -204,16 +252,23 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
 
   const contoCamicia = form.querySelector('[data-conto-camicia]');
   const contoTotale = form.querySelector('[data-conto-totale]');
+  const contoListino = form.querySelector('[data-conto-listino]');
+  const contoSconto = form.querySelector('[data-conto-sconto]');
+  const scriviSe = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
   function prezzi() {
     const d = dati();
     const c = conti(d);
-    if (contoCamicia.textContent !== euro(c.camicia)) contoCamicia.textContent = euro(c.camicia);
-    if (contoTotale.textContent !== euro(c.totale)) contoTotale.textContent = euro(c.totale);
+    // la camicia che si sta creando: quanto costa una, già scontata, e (con lo sconto) il prezzo pieno barrato
+    const riga = c.righe[elenco.length ? corrente : 0] || c.righe[0];
+    scriviSe(contoCamicia, euro(riga.unitario));
+    if (contoListino) { contoListino.hidden = !c.sconto.percento; scriviSe(contoListino, c.sconto.percento ? euro(riga.prezzo * 100) : ''); }
+    if (contoSconto) { contoSconto.hidden = !c.sconto.percento; scriviSe(contoSconto, c.sconto.percento ? `−${c.sconto.percento}%` : ''); }
+    scriviSe(contoTotale, euro(c.totale));
     // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia)
     for (const el of form.querySelectorAll('[data-prezzo-modo]')) {
       const modo = SPEDIZIONI.find((s) => s.id === el.dataset.prezzoModo);
-      const gratis = !modo.prezzo || c.capi >= S.spedizione.gratis_da;
-      const scritta = gratis ? S.spedizione.gratis : euro(modo.prezzo);
+      const gratis = !modo.prezzo || c.capi >= S.spedizione.gratis_da * 100;
+      const scritta = gratis ? S.spedizione.gratis : euro(modo.prezzo * 100);
       if (el.textContent !== scritta) el.textContent = scritta;
       el.classList.toggle('modo__prezzo--gratis', gratis && !!modo.prezzo);
     }
@@ -283,7 +338,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     }
     return v;
   }
-  const salva = () => { if (!form.dataset.fatto) scrivi({ v: valori(), passo: attivo, fino }); };
+  const salva = () => { if (!form.dataset.fatto) scrivi({ v: valori(), passo: attivo, fino, camicie: camicieOra(), corrente }); };
   function ripristina(v) {
     for (const el of form.elements) {
       if (!el.name || !(el.name in v) || NON.has(el.name)) continue;
@@ -299,10 +354,123 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     condizioni();
     for (const box of scelte) mostraScelta(box);
     if (quantita) tastiQuantita();
-    prezzi();
+    if (elenco.length) elenco[corrente] = valoriCamicia();
+    const c = prezzi();
+    mostraCarrello(c);
     camicia();
     if (attivo === 'pagamento') riepilogo();
   }
+
+  // ------------------------------------------------------------------ l'elenco delle camicie, «Aggiungi»
+  const boxCarrello = form.querySelector('[data-carrello]');
+  const listaCarrello = form.querySelector('[data-carrello-elenco]');
+  const boxAggiungi = form.querySelector('[data-aggiungi-box]');
+  const tastoAggiungi = form.querySelector('[data-aggiungi]');
+  const notaAggiungi = form.querySelector('[data-aggiungi-nota]');
+  const spinta = form.querySelector('[data-spinta]');
+  const annuncio = form.querySelector('[data-annuncio]');
+  const annuncia = (frase) => { if (!annuncio) return; annuncio.textContent = ''; requestAnimationFrame(() => { annuncio.textContent = frase; }); };
+  const nomeCollo = (id) => S.camicia.campi.find((x) => x.nome === 'collo')?.opzioni?.find((o) => o.id === id)?.nome || '';
+  /** Una riga che dice com'è una camicia: tessuto, collo, quante. */
+  const riassunto = (x) => [campioni.get(x.tessuto)?.nome || K.senza_tessuto, nomeCollo(x.collo) && `collo ${nomeCollo(x.collo).toLowerCase()}`, `× ${Number.parseInt(x.quantita, 10) || 1}`].filter(Boolean).join(' · ');
+  /** La riga che dice quanto manca al prossimo sconto, o lo sconto che c'è già. */
+  function fraseSconto(c) {
+    const ora = c.sconto.percento;
+    for (let n = c.quantita + 1; n <= c.quantita + 20; n++) {
+      const s = scontoPer(n);
+      if (s.percento <= ora) continue;
+      const manca = n - c.quantita;
+      const modello = s.promo ? (manca === 1 ? K.spinta_promo_una : K.spinta_promo) : (manca === 1 ? K.spinta_una : K.spinta);
+      return riempi(modello, { n: manca, sconto: s.percento });
+    }
+    return ora ? riempi(c.sconto.promo ? K.con_promo : K.con_sconto, { sconto: ora }) : '';
+  }
+  function mostraCarrello(c) {
+    if (!boxAggiungi) return;
+    const lista = camicieOra();
+    boxAggiungi.hidden = false;
+    const pieno = lista.length >= MASSIMO_CAMICIE;
+    tastoAggiungi.disabled = pieno;
+    scriviSe(notaAggiungi, pieno ? riempi(K.pieno, { n: MASSIMO_CAMICIE }) : K.aggiungi_nota);
+    const frase = fraseSconto(c);
+    spinta.hidden = !frase;
+    scriviSe(spinta, frase);
+    spinta.classList.toggle('carrello__spinta--promo', !!(c.sconto.promo || /Promo/.test(frase)));
+    boxCarrello.hidden = lista.length < 2;
+    if (lista.length < 2) return;
+    const html = lista.map((x, i) => {
+      const foto = campioni.get(x.tessuto)?.foto;
+      const nome = riempi(K.camicia, { n: i + 1 });
+      const azioni = (i === corrente ? `<span class="carrello__stato">${esc(K.corrente)}</span>`
+        : `<button class="carrello__azione" type="button" data-apri-camicia="${i}" aria-label="${esc(riempi(K.modifica_etichetta, { n: i + 1 }))}">${esc(K.modifica)}</button>`)
+        + `<button class="carrello__azione" type="button" data-togli-camicia="${i}" aria-label="${esc(riempi(K.togli_etichetta, { n: i + 1 }))}">${esc(K.togli)}</button>`;
+      return `<li class="carrello__voce${i === corrente ? ' carrello__voce--corrente' : ''}"${i === corrente ? ' aria-current="true"' : ''}>
+        <span class="carrello__campione" aria-hidden="true">${foto ? `<img src="${esc(foto)}" alt="" width="320" height="214" decoding="async" draggable="false">` : ''}</span>
+        <span class="carrello__testo"><span class="carrello__nome">${esc(nome)}</span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
+        <span class="carrello__prezzo">${esc(euro(c.righe[i]?.importo || 0))}</span>
+        <span class="carrello__tasti">${azioni}</span>
+      </li>`;
+    }).join('');
+    if (listaCarrello.dataset.html !== html) { listaCarrello.innerHTML = html; listaCarrello.dataset.html = html; }
+  }
+  /** Passa a un'altra camicia dell'elenco: i suoi campi nel passo Camicia, e la camicia in vista diventa lei. */
+  function apriCamicia(i, { porta = true } = {}) {
+    const lista = camicieOra();
+    if (!lista[i]) return;
+    elenco = lista;
+    if (i !== corrente) {
+      // (quella che si lascia è la camicia in vista: se è finita, se ne prepara la miniatura)
+      if (!Object.keys(controllaCamicia(lista[corrente])).length) preparaMiniatura(dettaglioCamicia(lista[corrente]));
+      corrente = i;
+      scriviCamicia(elenco[i]);
+    }
+    aggiorna(); salva();
+    annuncia(riempi(K.camicia, { n: i + 1 }));
+    if (porta && attivo === 'camicia') { inCima(); sezioni.camicia.querySelector('.passo__titolo')?.focus({ preventScroll: true }); }
+  }
+  function aggiungiCamicia() {
+    const ora = valoriCamicia();
+    const e = controllaCamicia(ora);
+    const nomi = Object.keys(e);
+    if (nomi.length) {
+      for (const el of campiDi('camicia')) segna(el.dataset.campo, visibile(el) ? (e[el.dataset.campo] || '') : '');
+      const primo = campiDi('camicia').map((el) => el.dataset.campo).find((n) => e[n]);
+      if (primo) vaiAlCampo(primo);
+      return;
+    }
+    const lista = camicieOra();
+    if (lista.length >= MASSIMO_CAMICIE) return;
+    preparaMiniatura(dettaglioCamicia(ora));
+    elenco = lista;
+    // la nuova parte da questa (stesso collo, stesse iniziali…): si sceglie il tessuto e si cambia ciò che si vuole
+    elenco.push({ ...ora, tessuto: '', quantita: '1' });
+    corrente = elenco.length - 1;
+    scriviCamicia(elenco[corrente]);
+    aggiorna(); salva();
+    annuncia(riempi(K.aggiunta, { n: corrente + 1 }));
+    inCima();
+    const tasto = campoDi('tessuto')?.closest('[data-scegli]')?.querySelector('.scegli__tasto') || campoDi('tessuto');
+    tasto?.focus({ preventScroll: true });
+  }
+  function togliCamicia(i) {
+    const lista = camicieOra();
+    if (lista.length < 2 || !lista[i]) return;
+    elenco = lista;
+    elenco.splice(i, 1);
+    if (i === corrente) { corrente = Math.min(i, elenco.length - 1); scriviCamicia(elenco[corrente]); } else if (i < corrente) corrente--;
+    aggiorna(); salva();
+    annuncia(K.tolta);
+    // il fuoco va alla camicia dopo (o a «Aggiungi», se l'elenco è sparito)
+    const dopo = listaCarrello.querySelectorAll('.carrello__voce')[Math.min(i, elenco.length - 1)]?.querySelector('button');
+    (boxCarrello.hidden ? tastoAggiungi : dopo || tastoAggiungi)?.focus();
+  }
+  form.addEventListener('click', (e) => {
+    const apri = e.target.closest('[data-apri-camicia]');
+    if (apri) { apriCamicia(Number(apri.dataset.apriCamicia)); return; }
+    const togli = e.target.closest('[data-togli-camicia]');
+    if (togli) { togliCamicia(Number(togli.dataset.togliCamicia)); return; }
+    if (e.target.closest('[data-aggiungi]')) aggiungiCamicia();
+  });
   form.addEventListener('input', (e) => {
     if (e.target.closest('dialog')) return;
     aggiorna(); scopri(); riguarda(); salva();
@@ -353,6 +521,23 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       if (!primo && e[nome] && visibile(el)) primo = nome;
     }
     if (primo && fuoco) vaiAlCampo(primo);
+    if (!primo && passo === 'camicia') {
+      const altro = Object.keys(e).find((k) => k.startsWith('_'));
+      if (!altro) return true;
+      const lista = camicieOra();
+      if (e._altre) {
+        // un'altra camicia dell'elenco non va: si apre lei, con i suoi avvisi
+        const k = lista.findIndex((x, i) => i !== corrente && Object.keys(controllaCamicia(x)).length);
+        if (k >= 0) { apriCamicia(k, { porta: false }); return controllaPasso('camicia', { fuoco }); }
+      }
+      if (e._bottone) {
+        // il minimo del bottone personalizzato: l'avviso sotto il bottone di una camicia che lo ha
+        const k = lista.findIndex((x) => x.bottone === 'personalizzato');
+        if (k >= 0) { apriCamicia(k, { porta: false }); segna('bottone', e._bottone); if (fuoco) vaiAlCampo('bottone'); return false; }
+      }
+      mostraEsito(e._camicie || S.errori.camicie);
+      return false;
+    }
     return !primo;
   }
 
@@ -397,7 +582,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (esito) esito.textContent = '';
     mostraTappe();
     if (id === 'spedizione') destinatario();
-    if (id === 'pagamento') { riepilogo(); antispam(); preparaMiniatura(dettaglioCamicia(dati())); }
+    if (id === 'pagamento') { riepilogo(); antispam(); fotoDiTutte(); }
+    // lasciando il passo Camicia, la camicia in vista è quella appena finita: se ne prepara la miniatura
+    if (prima === 'camicia' && id !== 'camicia' && !Object.keys(controllaCamicia(valoriCamicia())).length) preparaMiniatura(dettaglioCamicia(dati()));
     aggiorna();
     salva();
     scoperti = [];
@@ -461,7 +648,10 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   indietro.addEventListener('click', () => { const i = indice(attivo); if (i > 0) vai(PASSI[i - 1]); });
   form.addEventListener('click', (e) => {
     const m = e.target.closest('[data-modifica]');
-    if (m) vai(m.dataset.modifica);
+    if (!m) return;
+    // «Modifica» di una camicia del riepilogo: si apre lei
+    if (m.dataset.camicia !== undefined) apriCamicia(Number(m.dataset.camicia), { porta: false });
+    vai(m.dataset.modifica);
   });
 
   // «destinatario» si riempie da solo con il nome, se è vuoto
@@ -475,15 +665,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const campi = Object.fromEntries(S.camicia.campi.flatMap((c) => [c, ...(c.se_si || [])]).map((c) => [c.nome, c]));
   const nomeOpzione = (nome, v) => campi[nome]?.opzioni?.find((o) => o.id === v)?.nome || v;
   const conTessuto = (v, t) => [v, campioni.get(t)?.nome].filter(Boolean).join(' · ');
-  function riepilogo() {
-    const d = dati();
-    const P = Object.fromEntries(S.passi.map((p) => [p.id, p]));
-    const V = S.pagamento.voci;
-    const vuoto = S.pagamento.nessuno;
-    // `giallo`: il valore può avere dei [[ ]] (non confermato dal proprietario), che in anteprima restano evidenziati
-    const righe = (r) => r.map(([a, b, giallo]) => `<div class="riepilogo__riga"><dt>${esc(a)}</dt><dd>${b ? (giallo ? testo(b) : esc(b)) : esc(vuoto)}</dd></div>`).join('');
-    const parte = (passo, titolo, dentro, classe = '') => `<section class="riepilogo__parte${classe}"><div class="riepilogo__testa"><h3 class="riepilogo__titolo">${esc(titolo)}</h3><button class="riepilogo__modifica" type="button" data-modifica="${passo}" aria-label="${esc(`${S.modifica}: ${titolo}`)}">${esc(S.modifica)}</button></div><dl class="riepilogo__righe">${dentro}</dl></section>`;
-    const camiciaRighe = [
+  /** Le righe del riepilogo di una camicia. */
+  function righeCamicia(d) {
+    return [
       [campi.quantita.etichetta, d.quantita],
       [campi.tessuto.etichetta, campioni.get(d.tessuto)?.nome],
       [campi.collo.etichetta, nomeOpzione('collo', d.collo)],
@@ -494,6 +678,19 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       [campi.iniziali.etichetta, d.iniziali === 'si' ? [maiuscole(d.iniziali_lettere || ''), nomeOpzione('iniziali_posizione', d.iniziali_posizione), tinte.get(d.iniziali_colore) ? (campi.iniziali_colore.riepilogo || '{colore}').replace('{colore}', tinte.get(d.iniziali_colore).nome.toLowerCase()) : ''].filter(Boolean).join(' · ') : S.no],
       ...['interno_collo', 'interno_polso', 'polsino'].map((n) => [campi[n].etichetta, d[n] === 'personalizzato' ? conTessuto(S.personalizzato, d[`${n}_tessuto`]) : S.standard]),
     ];
+  }
+  function riepilogo() {
+    const d = dati();
+    const P = Object.fromEntries(S.passi.map((p) => [p.id, p]));
+    const V = S.pagamento.voci;
+    const vuoto = S.pagamento.nessuno;
+    // `giallo`: il valore può avere dei [[ ]] (non confermato dal proprietario), che in anteprima restano evidenziati
+    const righe = (r) => r.map(([a, b, giallo]) => `<div class="riepilogo__riga"><dt>${esc(a)}</dt><dd>${b ? (giallo ? testo(b) : esc(b)) : esc(vuoto)}</dd></div>`).join('');
+    const parte = (passo, titolo, dentro, classe = '', { camicia: n = null, foto = '' } = {}) => `<section class="riepilogo__parte${classe}"><div class="riepilogo__testa"><h3 class="riepilogo__titolo">${esc(titolo)}</h3><button class="riepilogo__modifica" type="button" data-modifica="${passo}"${n === null ? '' : ` data-camicia="${n}"`} aria-label="${esc(`${S.modifica}: ${titolo}`)}">${esc(S.modifica)}</button></div>${foto}<dl class="riepilogo__righe">${dentro}</dl></section>`;
+    const lista = d.camicie;
+    // ogni camicia con la sua miniatura, quando è pronta (la stessa che va nelle email)
+    const camicie = lista.map((x, i) => parte('camicia', lista.length > 1 ? riempi(K.camicia, { n: i + 1 }) : V.camicia, righe(righeCamicia(x)), ' riepilogo__parte--camicia',
+      { camicia: i, foto: `<img class="riepilogo__foto" data-foto-camicia="${i}" alt="" width="1200" height="1200" decoding="async" hidden>` })).join('');
     const misure = S.misure.campi.map((m) => [m.etichetta, d[m.nome] ? `${d[m.nome].trim().replace('.', ',')} ${m.unita}` : '']);
     const modo = S.spedizione.opzioni.find((o) => o.id === d.spedizione);
     const sped = modo ? [[modo.nome, modo.dettaglio, true]] : [[P.spedizione.nome, '']];
@@ -506,18 +703,22 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const D = Object.fromEntries(S.dati.campi.map((c) => [c.nome, c.etichetta]));
     const box = form.querySelector('[data-riepilogo]');
     const html = `<h3 class="nascosto">${esc(S.pagamento.riepilogo)}</h3>`
-      + parte('camicia', V.camicia, righe(camiciaRighe))
+      + camicie
       + parte('misure', V.misure, righe(misure), ' riepilogo__parte--misure')
       + parte('dati', V.dati, righe([[D.nome, d.nome], [D.telefono, d.telefono], [D.email, d.email]]))
       + parte('spedizione', V.spedizione, righe(sped));
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+    mostraFoto();
+    // i conti: una riga per camicia a prezzo pieno, lo sconto, la consegna, il totale
     const c = conti(d);
-    const scrivi1 = (sel, v) => { const el = form.querySelector(sel); if (el.textContent !== v) el.textContent = v; };
-    scrivi1('[data-conti-camicia]', euro(c.camicia));
-    scrivi1('[data-conti-quantita]', String(c.quantita));
-    scrivi1('[data-conti-consegna]', modo && !(modo.prezzo > 0 || modo.giorni) ? S.prezzi.ritiro : S.prezzi.spedizione);
-    scrivi1('[data-conti-spedizione]', c.spedizione === null ? vuoto : c.spedizione === 0 ? S.spedizione.gratis : euro(c.spedizione));
-    scrivi1('[data-conti-totale]', euro(c.totale));
+    const PG = S.pagamento;
+    const voci = c.righe.map((r, i) => [riempi(lista.length > 1 ? PG.riga_camicia : PG.riga_una, { n: i + 1, q: r.quantita, prezzo: euro(r.prezzo * 100) }), euro(r.prezzo * 100 * r.quantita)]);
+    if (c.sconto.percento) voci.push([c.sconto.promo ? riempi(PG.promo, { nome: PROMO.nome, percento: c.sconto.percento }) : riempi(PG.sconto, { percento: c.sconto.percento, quante: c.quantita }), `−${euro(c.risparmio)}`, 'sconto']);
+    voci.push([modo && !(modo.prezzo > 0 || modo.giorni) ? S.prezzi.ritiro : S.prezzi.spedizione, c.spedizione === null ? vuoto : c.spedizione === 0 ? S.spedizione.gratis : euro(c.spedizione)]);
+    voci.push([S.prezzi.totale, euro(c.totale), 'totale']);
+    const htmlConti = voci.map(([a, b, tipo]) => `<div class="conti__riga${tipo ? ` conti__riga--${tipo}` : ''}"><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('');
+    const dl = form.querySelector('[data-conti-righe]');
+    if (dl.dataset.html !== htmlConti) { dl.innerHTML = htmlConti; dl.dataset.html = htmlConti; }
     form.querySelector('[data-conti]').hidden = false;
   }
 
@@ -548,18 +749,73 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     });
   }
   // (inviando e partito stanno in cima: li guardano anche i passi)
-  // La miniatura della camicia per le email (miniatura.js) si prepara entrando nel passo Pagamento, mentre si leggono il
-  // riepilogo e il consenso: al clic su «Paga» c'è già (sul telefono lento faceva aspettare secondi: revisione del
-  // 2026-11-27). Vale per quella scelta: se la camicia cambia, si rifà.
-  let pronta = null;
+  // Le miniature delle camicie per le email (miniatura.js), una per camicia: si fotografa la camicia in vista, quindi
+  // ognuna si prepara quando è lei a essere in vista (lasciandola per un'altra, uscendo dal passo Camicia) e, entrando
+  // nel passo Pagamento, quelle che mancano si fanno mostrando le camicie una dopo l'altra (fotoDiTutte). Al clic su
+  // «Paga» ci sono già (sul telefono lento faceva aspettare secondi: revisione del 2026-11-27). Valgono per la scelta
+  // fotografata: se una camicia cambia, la sua si rifà.
+  const foto = new Map();        // scelta (JSON) → { promessa, valore }
   function preparaMiniatura(scelta) {
     const chiave = JSON.stringify(scelta);
-    if (pronta?.chiave === chiave) return pronta.promessa;
-    const promessa = miniatura(scelta).catch(() => null);
-    pronta = { chiave, promessa };
-    // (se non è riuscita, la prossima volta si riprova)
-    promessa.then((foto) => { if (!foto && pronta?.promessa === promessa) pronta = null; });
-    return promessa;
+    if (foto.has(chiave)) return foto.get(chiave).promessa;
+    const voce = { promessa: null, valore: null };
+    voce.promessa = miniatura(scelta).catch(() => null).then((v) => {
+      // (se non è riuscita, la prossima volta si riprova)
+      if (v) voce.valore = v; else if (foto.get(chiave) === voce) foto.delete(chiave);
+      if (v) mostraFoto();
+      return v;
+    });
+    foto.set(chiave, voce);
+    return voce.promessa;
+  }
+  const fotoPronta = (scelta) => foto.get(JSON.stringify(scelta))?.valore || null;
+  /** Le miniature pronte nel riepilogo. */
+  function mostraFoto() {
+    const lista = camicieOra();
+    for (const img of form.querySelectorAll('[data-foto-camicia]')) {
+      const v = lista[Number(img.dataset.fotoCamicia)] && fotoPronta(dettaglioCamicia(lista[Number(img.dataset.fotoCamicia)]));
+      if (v && img.getAttribute('src') !== v) img.src = v;
+      img.hidden = !v;
+    }
+  }
+  /** Le miniature di tutte le camicie: quelle che mancano si fanno mostrando ogni camicia, poi torna quella di prima.
+   *  Intanto la camicia in vista non la cambia nessun altro (camicia() aspetta la fine del giro). */
+  function fotoDiTutte() {
+    if (ciclo) return ciclo;
+    ciclo = (async () => {
+      const lista = camicieOra();
+      // prima la camicia in vista (non c'è niente da cambiare), poi le altre
+      const ordine = [corrente, ...lista.keys()].filter((i, k, a) => i < lista.length && a.indexOf(i) === k);
+      let cambiata = false;
+      for (const i of ordine) {
+        if (Object.keys(controllaCamicia(lista[i])).length) continue;
+        const scelta = dettaglioCamicia(lista[i]);
+        if (fotoPronta(scelta)) continue;
+        if (i !== corrente) {
+          cambiata = true;
+          vestita = JSON.stringify(scelta);
+          document.dispatchEvent(new CustomEvent('endero:camicia', { detail: scelta }));
+        }
+        await preparaMiniatura(scelta);
+      }
+      if (cambiata || rimandata) { rimandata = false; camicia(true); }
+    })().finally(() => { ciclo = null; });
+    return ciclo;
+  }
+  /** Dopo l'ordine, la miniatura di ogni camicia a /api/miniatura (una richiesta per camicia), al più per pochi secondi:
+   *  se non ce la fa, l'ordine è salvato lo stesso e l'email mette la foto di sempre. */
+  async function mandaMiniature({ o, t } = {}, lista = []) {
+    if (!/^[0-9a-f]{32}$/.test(String(o)) || !/^[0-9a-f]{32}$/.test(String(t))) return;
+    const attesa = (ms) => new Promise((fatto) => setTimeout(fatto, ms));
+    const lavoro = (async () => {
+      await Promise.race([fotoDiTutte(), attesa(8000)]);
+      await Promise.allSettled(lista.map(async (c, n) => {
+        const immagine = fotoPronta(dettaglioCamicia(c));
+        if (!immagine) return;
+        await fetch('/api/miniatura', { method: 'POST', body: JSON.stringify({ o, t, n, immagine }), headers: { 'Content-Type': 'application/json', Accept: 'application/json' } });
+      }));
+    })();
+    await Promise.race([lavoro, attesa(14000)]);
   }
   // tornando dal pagamento con il tasto Indietro del browser (la pagina riappare com'era), il tasto si riaccende
   addEventListener('pageshow', (e) => {
@@ -587,20 +843,34 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
         for (let i = 0; i < 40 && !form.elements['cf-turnstile-response']?.value; i++) await new Promise((fatto) => setTimeout(fatto, 200));
         if (!form.elements['cf-turnstile-response']?.value) { mostraEsito(avvisi.antispam); return; }
       }
-      // la miniatura della camicia dell'ordine, per le sue email (miniatura.js): quella preparata, se la scelta è la
-      // stessa; se non arriva in pochi secondi l'ordine parte senza, e l'email mette la sua foto di sempre
+      // (le miniature delle camicie non viaggiano con l'ordine: dopo, una per richiesta, con il gettone della risposta)
       const corpo = dati();
-      const foto = await Promise.race([preparaMiniatura(dettaglioCamicia(corpo)), new Promise((fatto) => setTimeout(() => fatto(null), 6000))]);
-      if (foto) corpo.immagine = foto;
       const r = await fetch(form.getAttribute('action') || '/api/ordine', { method: 'POST', body: JSON.stringify(corpo), headers: { 'Content-Type': 'application/json', Accept: 'application/json' } });
       const risposta = await r.json().catch(() => ({}));
       // (solo la pagina di pagamento di Stripe, o un indirizzo di questo sito)
-      if (r.ok && risposta.ok && typeof risposta.vai === 'string' && /^(https:\/\/checkout\.stripe\.com\/|\/(?!\/))/.test(risposta.vai)) { partito = true; location.assign(risposta.vai); return; }
+      if (r.ok && risposta.ok && typeof risposta.vai === 'string' && /^(https:\/\/checkout\.stripe\.com\/|\/(?!\/))/.test(risposta.vai)) {
+        partito = true;
+        if (risposta.miniature) await mandaMiniature(risposta.miniature, corpo.camicie);
+        location.assign(risposta.vai);
+        return;
+      }
       if ((r.ok && risposta.ok && risposta.pagamento === 'non_attivo') || r.status === 503) { mostraEsito(S.pagamento.non_attivo); return; }
       if (risposta.errori && typeof risposta.errori === 'object' && Object.keys(risposta.errori).length) {
         // il Worker dice quali campi non vanno: si torna al passo del primo, con l'avviso sotto (l'invio è finito: i
         // passi si riaprono)
         inviando = false;
+        // una camicia dell'elenco che non va: si apre lei, con i suoi avvisi
+        const ec = risposta.errori.camicie;
+        const k = Array.isArray(ec) ? ec.findIndex((x) => x && typeof x === 'object' && Object.keys(x).length) : -1;
+        if (k >= 0) {
+          apriCamicia(k, { porta: false });
+          vai('camicia');
+          const nomi = Object.keys(ec[k]).filter((n) => campoDi(n));
+          for (const n of nomi) segna(n, String(ec[k][n]));
+          if (nomi[0]) vaiAlCampo(nomi[0]);
+          return;
+        }
+        if (typeof ec === 'string') { mostraEsito(ec); return; }
         const nomi = Object.keys(risposta.errori).filter((n) => campoDi(n));
         const primo = nomi.sort((a, b) => indice(passoDi(campoDi(a))) - indice(passoDi(campoDi(b))))[0];
         if (primo) {
@@ -661,6 +931,11 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     return Promise.resolve();
   }
   if (ricordato?.v) ripristina(ricordato.v);
+  // le camicie dell'ordine, se ce n'erano più d'una (i campi del passo Camicia sono quelli della camicia `corrente`)
+  if (Array.isArray(ricordato?.camicie) && ricordato.camicie.length > 1) {
+    elenco = ricordato.camicie.slice(0, MASSIMO_CAMICIE).map((c) => (c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(([k, v]) => NOMI_CAMICIA.has(k) && typeof v === 'string')) : {}));
+    corrente = Math.min(elenco.length - 1, Math.max(0, Number(ricordato.corrente) || 0));
+  }
   fino = Math.min(PASSI.length - 1, Math.max(0, Number(ricordato?.fino) || 0));
   let primo = PASSI.includes(cerca.get('passo')) ? cerca.get('passo') : PASSI.includes(ricordato?.passo) ? ricordato.passo : PASSI[0];
   if (esitoOrdine === 'annullato') {

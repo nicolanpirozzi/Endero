@@ -1764,6 +1764,225 @@ html:not(.js) .configura__fondo {
   letter-spacing: -0.01em;
 }
 
+/* lo sconto (per quantità o della Promo Natale): il prezzo pieno barrato accanto a quello scontato, e la percentuale
+   vicino al totale */
+.conto__listino {
+  color: var(--tenue);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.conto__listino[hidden],
+.conto__sconto[hidden] {
+  display: none;
+}
+
+.conto__sconto {
+  align-self: center;
+  padding: 2px 7px;
+  border-radius: var(--raggio-pillola);
+  background: var(--filo);
+  color: var(--blu);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+
+/* ---------------------------------------------------------------- più camicie in un ordine (2026-11-28)
+   In cima al passo Camicia l'elenco (dalla seconda camicia), in fondo «Aggiungi un'altra camicia» con la riga che dice
+   quanto manca allo sconto. */
+.carrello {
+  margin: 16px 0 20px;
+}
+
+.carrello[hidden],
+.carrello__aggiungi[hidden],
+.carrello__spinta[hidden] {
+  display: none;
+}
+
+.carrello__titolo {
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.carrello__elenco {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.carrello__voce {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "campione testo prezzo"
+    "campione tasti tasti";
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(5, 15, 43, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.13);
+}
+
+.carrello__voce--corrente {
+  background: rgba(251, 249, 244, 0.1);
+  box-shadow: inset 0 0 0 1.5px rgba(251, 249, 244, 0.55);
+}
+
+.carrello__campione {
+  position: relative;
+  grid-area: campione;
+  display: block;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgba(251, 249, 244, 0.08);
+}
+
+.carrello__campione::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+.carrello__campione img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.carrello__testo {
+  grid-area: testo;
+  display: grid;
+  min-width: 0;
+}
+
+.carrello__nome {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.carrello__dettagli {
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: var(--tenue);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.carrello__prezzo {
+  grid-area: prezzo;
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.carrello__tasti {
+  grid-area: tasti;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+}
+
+.carrello__stato {
+  font-size: 0.75rem;
+  color: var(--tenue);
+}
+
+.carrello__azione {
+  min-height: 40px;
+  margin: -6px 0 -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.carrello__azione:focus-visible {
+  outline: 2px solid var(--filo);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.carrello__aggiungi {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.carrello__tasto {
+  gap: 8px;
+}
+
+.carrello__tasto .icona {
+  width: 16px;
+  height: 16px;
+}
+
+.carrello__tasto[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.carrello__nota {
+  margin: 0;
+}
+
+.carrello__spinta {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(251, 249, 244, 0.1);
+  box-shadow: inset 3px 0 0 rgba(251, 249, 244, 0.6);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.carrello__spinta--promo {
+  box-shadow: inset 3px 0 0 #f0c46a;
+}
+
+/* nel riepilogo, la miniatura di ogni camicia (la stessa che va nelle email), quando è pronta */
+.riepilogo__foto {
+  display: block;
+  width: 112px;
+  height: 112px;
+  margin: 2px 0 10px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.riepilogo__foto[hidden] {
+  display: none;
+}
+
+.conti__riga--sconto dd {
+  font-weight: 600;
+}
+
 .configura__tasti {
   display: flex;
   gap: 8px;

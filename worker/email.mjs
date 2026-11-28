@@ -19,6 +19,7 @@ import rivenditori from '../contenuti/it/diventa-rivenditore.json';
 import sito from '../contenuti/it/sito.json';
 import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
+import promo from '../contenuti/it/promo.json';
 import { numeroInternazionale, controlla } from '../src/controlli.mjs';
 
 const BLU = '#0f285e', CARTA = '#faf9f7', PANNELLO = '#eceae5', FILO = '#fbf9f4', TENUE = '#5b6b8c';
@@ -384,15 +385,30 @@ export function consegna(o, { note = true } = {}) {
   return out.filter(([, x]) => x);
 }
 
-/** Gli importi, [voce, valore]: camicia, personalizzazioni (`dettagli`), camicie, spedizione, totale. */
+/** Le camicie dell'ordine (un ordine salvato prima del 2026-11-28 ne ha una sola, nei campi in cima). */
+const camicieDi = (o) => (Array.isArray(o?.camicie) && o.camicie.length ? o.camicie : [o || {}]);
+
+/**
+ * Gli importi, [voce, valore]: una riga per camicia («2 × 100 €», con le personalizzazioni se `dettagli`), lo sconto,
+ * la spedizione, il totale. I conti sono in centesimi (src/configuratore/ordine.mjs); quelli di prima, in euro, li porta
+ * in centesimi ordineDiOggi.
+ */
 export function importi(o, { dettagli = true, totaleCentesimi = null } = {}) {
   const v = testi.ordine.a_endero.voci;
   const c = o.conti || {};
-  const out = [[v.camicia, euro(c.camicia)]];
-  if (dettagli) out.push([v.personalizzazioni, String((c.personalizzazioni || []).length)]);
-  out.push([v.camicie, `${c.quantita} × ${euro(c.camicia)}`]);
-  if (o.spedizione?.modo !== 'ritiro') out.push([v.spedizione, c.spedizione ? euro(c.spedizione) : v.gratis]);
-  out.push([v.totale, euro(Number.isInteger(totaleCentesimi) ? totaleCentesimi / 100 : c.totale)]);
+  const righe = Array.isArray(c.righe) ? c.righe : [];
+  const out = [];
+  righe.forEach((r, i) => {
+    const voce = righe.length > 1 ? riempi(v.camicia_riga, { n: i + 1 }) : v.camicie;
+    const pers = dettagli ? ` · ${v.personalizzazioni.toLowerCase()} ${(r.personalizzazioni || []).length}` : '';
+    out.push([voce, `${riempi(v.listino, { q: r.quantita, prezzo: euro(r.prezzo) })}${pers}`]);
+  });
+  if (c.sconto?.percento) {
+    const voce = c.sconto.promo ? riempi(v.promo, { nome: promo.nome, percento: c.sconto.percento }) : riempi(v.sconto, { percento: c.sconto.percento, quante: c.quantita });
+    out.push([voce, `−${euro((c.risparmio || 0) / 100)}`]);
+  }
+  if (o.spedizione?.modo !== 'ritiro') out.push([v.spedizione, c.spedizione ? euro(c.spedizione / 100) : v.gratis]);
+  out.push([v.totale, euro((Number.isInteger(totaleCentesimi) ? totaleCentesimi : c.totale || 0) / 100)]);
   return out;
 }
 
@@ -477,13 +493,17 @@ export function tessutiOrdine(o, veri = {}) {
     .map(([parte, id]) => [parte, id, veri && Object.hasOwn(veri, id) ? veri[id] : null]);
 }
 
-// La miniatura della camicia (src/configuratore/miniatura.js) va allegata all'email e mostrata in linea («cid:»): niente
-// indirizzo sul sito da difendere, niente traccia di chi apre l'email, e si vede anche dove le immagini esterne sono
-// bloccate (revisione del 2026-11-27). `dati.miniatura` è il JPEG in base64.
+// La miniatura di ogni camicia (src/configuratore/miniatura.js) va allegata all'email e mostrata in linea («cid:»):
+// niente indirizzo sul sito da difendere, niente traccia di chi apre l'email, e si vede anche dove le immagini esterne
+// sono bloccate (revisione del 2026-11-27). `dati.miniature` è l'elenco dei JPEG in base64, uno per camicia (con dei
+// buchi dove manca); la prima si chiama come quando c'era una camicia sola.
 const CID = 'camicia-endero';
+const cid = (i) => (i ? `${CID}-${i + 1}` : CID);
 const miniaturaBuona = (m) => typeof m === 'string' && m.length > 100 && /^[A-Za-z0-9+/]+={0,2}$/.test(m);
-/** L'allegato della miniatura per Resend, o nessuno. */
-export const allegatoMiniatura = (m) => (miniaturaBuona(m) ? [{ filename: 'camicia.jpg', content: m, content_id: CID, content_type: 'image/jpeg' }] : []);
+/** Le miniature buone di un ordine: [indice della camicia, JPEG in base64]. */
+const miniatureBuone = (dati) => (Array.isArray(dati.miniature) ? dati.miniature : [dati.miniatura]).map((m, i) => [i, m]).filter(([, m]) => miniaturaBuona(m));
+/** Gli allegati delle miniature per Resend (nessuno se non ce ne sono). */
+export const allegatiMiniature = (dati) => miniatureBuone(dati).map(([i, m]) => ({ filename: `camicia-${i + 1}.jpg`, content: m, content_id: cid(i), content_type: 'image/jpeg' }));
 /** La descrizione della miniatura: il tessuto (nome del sito) e il collo. */
 const descriviCamicia = (modello, o, valori = {}) => riempi(modello, { ...valori, tessuto: tessutoSito(o.tessuto), collo: opzione(campoConf('collo')?.opzioni, o.collo).toLowerCase() });
 
@@ -518,35 +538,38 @@ export function ordinePerEndero(dati) {
     mailto ? tasto(testi.a_endero.tasti.email, `mailto:${mailto}?subject=${encodeURIComponent(`Endero · ordine ${dati.numero}`)}`, { pieno: !numeroTel }) : '',
   ].join('\n');
   const t = dati.taglia;
-  const tessuti = tessutiOrdine(o, dati.tessutiVeri);
+  const camicie = camicieDi(o);
+  const tot = camicie.length;
   const clienti = [[v.nome, cl.nome], [v.telefono, cl.telefono], [v.email, cl.email]];
   if (dati.emailCliente && dati.emailCliente.toLowerCase() !== String(cl.email || '').toLowerCase()) clienti.push([v.email_pagamento, dati.emailCliente]);
-  const totale = Number.isInteger(dati.totaleCentesimi) ? dati.totaleCentesimi : Math.round((o.conti?.totale || 0) * 100);
+  const totale = Number.isInteger(dati.totaleCentesimi) ? dati.totaleCentesimi : Math.round(o.conti?.totale || 0);
   const diverso = Number.isInteger(dati.pagatoCentesimi) && dati.pagatoCentesimi !== totale
     ? riempi(a.attenzione_importo, { pagato: euro(dati.pagatoCentesimi / 100), totale: euro(totale / 100) }) : '';
   const pagato = riempi(a.pagato, { quando: quando(dati.pagato || new Date()) });
   const nota = '';
   const conti = importi(o, { totaleCentesimi: totale }).concat([[v.pagamento, v.pagato_stripe]]);
   const blocco = (html, sotto = 14) => `<tr><td class="dentro" style="padding:0 44px ${sotto}px;">${html}</td></tr>`;
-  // la camicia come l'ha creata il cliente: larga quanto il riquadro, al centro anche in Outlook (align, non margin)
-  const allegati = allegatoMiniatura(dati.miniatura);
-  const miniatura = allegati.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${CARTA}" style="border-collapse:separate;background:${CARTA};border-radius:14px;">
+  const allegati = allegatiMiniature(dati);
+  const conFoto = new Set(allegati.map((x) => x.content_id));
+  // ogni camicia: il titolo («Camicia 2 di 3» se sono più d'una), la camicia come l'ha creata il cliente (larga quanto il
+  // riquadro, al centro anche in Outlook: align, non margin), le scelte e i tessuti con il nome vero
+  const titoloCamicia = (i) => (tot > 1 ? riempi(a.camicia_n, { n: i + 1, tot }) : a.camicia);
+  const fotoCamicia = (c, i) => (conFoto.has(cid(i)) ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${CARTA}" style="border-collapse:separate;background:${CARTA};border-radius:14px;">
       <tr><td style="padding:22px 24px 0;">
-        <div style="padding-bottom:12px;margin-bottom:18px;border-bottom:1px solid ${PANNELLO};font-family:${CARATTERE};font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:${BLU};">${pulisci(a.miniatura)}</div>
+        <div style="padding-bottom:12px;margin-bottom:18px;border-bottom:1px solid ${PANNELLO};font-family:${CARATTERE};font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:${BLU};">${pulisci(tot > 1 ? `${titoloCamicia(i)} · ${a.miniatura}` : a.miniatura)}</div>
       </td></tr>
       <tr><td align="center" style="padding:0 24px 24px;">
-        <img src="cid:${CID}" width="464" alt="${pulisci(descriviCamicia(a.alt_camicia, o, { numero: dati.numero }))}" style="display:block;width:100%;max-width:464px;height:auto;border:0;border-radius:14px;background:${BLU};color:${FILO};font-family:${CARATTERE};font-size:14px;line-height:22px;">
-      </td></tr></table>` : '';
+        <img src="cid:${cid(i)}" width="464" alt="${pulisci(descriviCamicia(a.alt_camicia, c, { numero: dati.numero }))}" style="display:block;width:100%;max-width:464px;height:auto;border:0;border-radius:14px;background:${BLU};color:${FILO};font-family:${CARATTERE};font-size:14px;line-height:22px;">
+      </td></tr></table>` : '');
+  const tessutiCamicia = (c) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${CARTA}" style="border-collapse:separate;background:${CARTA};border-radius:14px;">
+      <tr><td style="padding:22px 24px 8px;">
+        <div style="padding-bottom:12px;border-bottom:1px solid ${PANNELLO};font-family:${CARATTERE};font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:${BLU};">${pulisci(a.tessuti)}</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${tessutiOrdine(c, dati.tessutiVeri).map(([p, id, vero], k) => rigaTessuto(p, id, vero, k === 0)).join('\n')}</table>
+      </td></tr></table>`;
   const corpo = `${apertura(a.etichetta, dati.numero, `${nome} · ${pagato}`)}
     ${blocco(riquadroTaglia(t), 14)}
     ${diverso ? blocco(avvisoRosso(diverso)) : ''}
-    ${miniatura ? blocco(miniatura) : ''}
-    ${blocco(colonne(a.camicia, scelteCamicia(o)))}
-    ${blocco(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${CARTA}" style="border-collapse:separate;background:${CARTA};border-radius:14px;">
-      <tr><td style="padding:22px 24px 8px;">
-        <div style="padding-bottom:12px;border-bottom:1px solid ${PANNELLO};font-family:${CARATTERE};font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:${BLU};">${pulisci(a.tessuti)}</div>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${tessuti.map(([p, id, vero], i) => rigaTessuto(p, id, vero, i === 0)).join('\n')}</table>
-      </td></tr></table>`)}
+    ${camicie.map((c, i) => [fotoCamicia(c, i) && blocco(fotoCamicia(c, i)), blocco(colonne(titoloCamicia(i), scelteCamicia(c))), blocco(tessutiCamicia(c))].filter(Boolean).join('\n    ')).join('\n    ')}
     ${blocco(colonne(a.misure, misureOrdine(o), { nota: a.misure_nota }))}
     ${blocco(riquadro(a.cliente, clienti.filter(([, x]) => x)), 16)}
     ${tasti ? `<tr><td class="dentro" style="padding:0 44px 4px;">${tasti}</td></tr>` : ''}
@@ -563,8 +586,7 @@ export function ordinePerEndero(dati) {
     `${a.taglia.toUpperCase()}: ${t?.riga || a.taglia_assente}`,
     t?.daVerificare ? `${a.verifica.toUpperCase()}: ${(t.motivi || []).join('; ')}` : '',
     diverso, '',
-    ...sezione(a.camicia, scelteCamicia(o)),
-    a.tessuti.toUpperCase(), ...tessuti.map(rigaVera), '',
+    ...camicie.flatMap((c, i) => [...sezione(titoloCamicia(i), scelteCamicia(c)), a.tessuti.toUpperCase(), ...tessutiOrdine(c, dati.tessutiVeri).map(rigaVera), '']),
     `${a.misure.toUpperCase()} · ${a.misure_nota}`, ...misureOrdine(o).map(([e, x]) => `${e}: ${x}`), '',
     ...sezione(a.cliente, clienti.filter(([, x]) => x)), wa ? `WhatsApp: https://wa.me/${wa}` : '', '',
     ...sezione(a.consegna, consegna(o)),
@@ -573,7 +595,7 @@ export function ordinePerEndero(dati) {
   // un ordine pagato con il pagamento di prova (o con le chiavi di prova di Stripe): PROVA in oggetto e in cima
   const P = dati.prova ? testi.ordine.prova : null;
   const oggetto = inRiga(`${P ? `${P.oggetto} ` : ''}${t?.riga ? riempi(a.oggetto, { numero: dati.numero, nome, taglia: t.riga }) : riempi(a.oggetto_senza_taglia, { numero: dati.numero, nome })}`);
-  const anteprima = [P?.a_endero, t?.riga, `${o.quantita || 1} × ${tessutoSito(o.tessuto)}`, euro(totale / 100)].filter(Boolean).join(' · ');
+  const anteprima = [P?.a_endero, t?.riga, tot > 1 ? riempi(a.quante, { n: o.conti?.quantita || tot }) : `${camicie[0].quantita || 1} × ${tessutoSito(camicie[0].tessuto)}`, euro(totale / 100)].filter(Boolean).join(' · ');
   return { oggetto, testo: P ? `${P.a_endero}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima, tipo: 'ordine', corpo, nota: a.piede, avviso: P?.a_endero }), allegati };
 }
 
@@ -585,21 +607,26 @@ export function ordinePerCliente(dati) {
   const whatsapp = `${sito.contatti.whatsapp_link}?text=${encodeURIComponent(riempi(t.whatsapp_testo, { numero: dati.numero }))}`;
   const etichetta = riempi(t.etichetta, { numero: dati.numero });
   // nel riepilogo solo ciò che il sito ha controllato: le note per il corriere (testo libero) restano fuori
-  const scelte = scelteCamicia(o);
+  const camicie = camicieDi(o);
+  const tot = camicie.length;
+  const titoloCamicia = (i) => (tot > 1 ? riempi(testi.ordine.a_endero.camicia_n, { n: i + 1, tot }) : t.riepilogo);
   const dove = consegna(o, { note: false });
   const conti = importi(o, { dettagli: false, totaleCentesimi: Number.isInteger(dati.totaleCentesimi) ? dati.totaleCentesimi : null });
   const misure = misureCliente(o);
-  // in cima, al posto della foto di sempre, la sua camicia com'è l'ha creata (proprietario, 2026-11-27): allegata
-  const allegati = allegatoMiniatura(dati.miniatura);
-  const testata = allegati.length ? { src: `cid:${CID}`, alt: t.alt_camicia } : null;
+  // in cima, al posto della foto di sempre, la sua camicia com'è l'ha creata (proprietario, 2026-11-27): allegata. Con
+  // più camicie, in cima resta la foto di sempre e ogni camicia ha la sua sopra le sue scelte (2026-11-28)
+  const allegati = allegatiMiniature(dati);
+  const conFoto = new Set(allegati.map((x) => x.content_id));
+  const testata = tot === 1 && conFoto.has(cid(0)) ? { src: `cid:${cid(0)}`, alt: t.alt_camicia } : null;
+  const fotoCamicia = (c, i) => (tot > 1 && conFoto.has(cid(i)) ? `<tr><td class="dentro" align="center" style="padding:0 44px 10px;"><img src="cid:${cid(i)}" width="300" alt="${pulisci(descriviCamicia(t.alt_camicia_n, c, { n: i + 1 }))}" style="display:block;width:100%;max-width:300px;height:auto;border:0;border-radius:14px;background:${BLU};color:${FILO};font-family:${CARATTERE};font-size:14px;line-height:22px;"></td></tr>` : '');
   const corpo = `${apertura(etichetta, saluto, t.testo)}
-    <tr><td class="dentro" style="padding:0 44px 14px;">${colonne(t.riepilogo, scelte)}</td></tr>
+    ${camicie.map((c, i) => `${fotoCamicia(c, i)}<tr><td class="dentro" style="padding:0 44px 14px;">${colonne(titoloCamicia(i), scelteCamicia(c))}</td></tr>`).join('\n    ')}
     ${misure.length ? `<tr><td class="dentro" style="padding:0 44px 14px;">${colonne(t.misure, misure)}</td></tr>` : ''}
     <tr><td class="dentro" style="padding:0 44px 14px;">${riquadro(t.consegna, dove)}</td></tr>
     <tr><td class="dentro" style="padding:0 44px 8px;">${colonne(testi.ordine.a_endero.importi, conti, { ultimaForte: true })}</td></tr>
     <tr><td class="dentro" style="padding:22px 44px 12px;">${tasto(t.whatsapp, whatsapp)}\n${tasto(t.rimando.testo, dominio() + t.rimando.href, { pieno: false })}</td></tr>
     <tr><td class="dentro" style="padding:6px 44px 38px;font-family:${CARATTERE};font-size:15px;line-height:22px;color:${BLU};">${pulisci(t.firma)}<br><strong style="letter-spacing:0.12em;text-transform:uppercase;">Endero</strong></td></tr>`;
-  const testo = [saluto, t.testo, '', `${t.riepilogo} · ${dati.numero}`, ...scelte.map(([e, v]) => `${e}: ${v}`), '',
+  const testo = [saluto, t.testo, '', `${t.riepilogo} · ${dati.numero}`, '', ...camicie.flatMap((c, i) => [...(tot > 1 ? [titoloCamicia(i)] : []), ...scelteCamicia(c).map(([e, v]) => `${e}: ${v}`), '']),
     ...(misure.length ? [t.misure, ...misure.map(([e, v]) => `${e}: ${v}`), ''] : []),
     ...dove.map(([e, v]) => `${e}: ${v.replace(/\n/g, ', ')}`), '',
     ...conti.map(([e, v]) => `${e}: ${v}`), '',

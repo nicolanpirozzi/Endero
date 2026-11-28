@@ -155,6 +155,28 @@ function campoTesto(c, { obbligatorio = true } = {}) {
       </div>`;
 }
 
+/** Le camicie dell'ordine (2026-11-28, più camicie anche diverse): l'elenco in cima al passo Camicia, che compare con
+ *  la seconda camicia. Lo riempie lo script (src/configuratore/scheda.js): senza script si ordina una camicia sola. */
+function carrello(S) {
+  const K = S.carrello;
+  return `<div class="carrello" data-carrello hidden>
+      <h3 class="carrello__titolo">${esc(K.titolo)}</h3>
+      <ol class="carrello__elenco" data-carrello-elenco></ol>
+    </div>`;
+}
+
+/** «Aggiungi un'altra camicia», in fondo al passo Camicia, con la riga che dice quanto manca allo sconto. Solo con lo
+ *  script. */
+function aggiungi(S) {
+  const K = S.carrello;
+  return `<div class="carrello__aggiungi" data-aggiungi-box hidden>
+      <p class="carrello__spinta" data-spinta hidden></p>
+      <button class="pillola pillola--vetro carrello__tasto" type="button" data-aggiungi>${ICONA.piu}<span>${esc(K.aggiungi)}</span></button>
+      <p class="voce__aiuto carrello__nota" data-aggiungi-nota>${esc(K.aggiungi_nota)}</p>
+    </div>
+    <p class="nascosto" role="status" data-annuncio></p>`;
+}
+
 /** I cinque passi, in ordine. Senza script si leggono uno sotto l'altro. */
 function passi(S, tessuti, turnstile, prova = false) {
   const P = Object.fromEntries(S.passi.map((p) => [p.id, p]));
@@ -170,9 +192,10 @@ function passi(S, tessuti, turnstile, prova = false) {
   const pr = S.prezzi;
   const passiMisura = g ? `<ol class="passi-misura">${g.passi.map((x) => `<li class="passi-misura__voce">${t(x)}</li>`).join('')}</ol>` : '';
   return [
-    sezione(P.camicia, `<div class="voci">
+    sezione(P.camicia, `${carrello(S)}<div class="voci">
       ${S.camicia.campi.map((c) => voceCamicia(c, S, tessuti)).join('\n      ')}
-    </div>`),
+    </div>
+    ${aggiungi(S)}`),
     sezione(P.misure, `${g ? `<button class="collegamento configura__come" type="button" data-apri-passi aria-haspopup="dialog">${esc(g.riapri)}</button>
     <noscript><div class="configura__senza-script">${passiMisura}</div></noscript>` : ''}
     <fieldset class="configura__gruppo configura__gruppo--misure">
@@ -205,12 +228,7 @@ function passi(S, tessuti, turnstile, prova = false) {
     </fieldset>`),
     sezione(P.pagamento, `<div class="riepilogo" data-riepilogo></div>
     <div class="conti" data-conti hidden>
-      <dl class="conti__righe">
-        <div class="conti__riga"><dt>${esc(pg.prezzo)}</dt><dd data-conti-camicia></dd></div>
-        <div class="conti__riga"><dt>${esc(pg.quantita)}</dt><dd data-conti-quantita></dd></div>
-        <div class="conti__riga"><dt data-conti-consegna>${esc(pr.spedizione)}</dt><dd data-conti-spedizione></dd></div>
-        <div class="conti__riga conti__riga--totale"><dt>${esc(pr.totale)}</dt><dd data-conti-totale></dd></div>
-      </dl>
+      <dl class="conti__righe" data-conti-righe></dl>
     </div>
     <div class="consenso__riga configura__consenso">
       <label class="consenso"><input type="checkbox" name="privacy" value="si" required data-campo="privacy" id="${id('privacy')}"${descritto('privacy')}><span>${tConLink(pg.consenso).replace(/<a href="([^"]+)">/g, '<a href="$1" target="_blank" rel="noopener">')}</span></label>
@@ -358,8 +376,8 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
     </div>
     <div class="configura__fondo" data-fondo>
       <p class="conto" data-conto>
-        <span class="conto__camicia"><span data-conto-camicia>${esc(`${pr.base} €`)}</span> ${esc(pr.a_camicia)}</span>
-        <span class="conto__totale"><span class="conto__etichetta">${esc(pr.totale)}</span> <strong data-conto-totale>${esc(`${pr.base} €`)}</strong></span>
+        <span class="conto__camicia"><s class="conto__listino" data-conto-listino hidden></s> <span data-conto-camicia>${esc(`${pr.base} €`)}</span> ${esc(pr.a_camicia)}</span>
+        <span class="conto__totale"><span class="conto__etichetta">${esc(pr.totale)}</span> <span class="conto__sconto" data-conto-sconto hidden></span> <strong data-conto-totale>${esc(`${pr.base} €`)}</strong></span>
       </p>
       <div class="configura__tasti">
         <button class="pillola pillola--vetro configura__indietro" type="button" data-indietro title="${esc(S.indietro)}" hidden>${ICONA.giu.replace('class="icona"', 'class="icona icona--indietro"')}<span>${esc(S.indietro)}</span></button>

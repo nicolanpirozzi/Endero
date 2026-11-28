@@ -5,6 +5,8 @@
 //                      le stesse regole della pagina (src/configuratore/ordine.mjs), si rifà il prezzo (quello che arriva
 //                      dal browser non conta mai), si calcola la taglia (worker/taglie.mjs), si salva l'ordine «da
 //                      pagare» e si apre la pagina di pagamento di Stripe.
+//   POST /api/miniatura subito dopo l'ordine la pagina manda la miniatura di ogni camicia (una richiesta per camicia,
+//                      con il gettone che le ha dato /api/ordine): finisce allegata alle email dell'ordine.
 //   POST /api/stripe   Stripe avvisa che il pagamento è fatto (webhook firmato): l'ordine diventa «pagato», una volta
 //                      sola, e partono le email a Endero e a Ennio (con il nome vero dei tessuti) e al cliente.
 //
@@ -32,7 +34,7 @@
 
 import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
-import { controllaOrdine, ordinePulito, MISURE } from '../src/configuratore/ordine.mjs';
+import { controllaOrdine, ordinePulito, ordineDiOggi, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO } from '../src/configuratore/ordine.mjs';
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
@@ -67,6 +69,8 @@ for (const c of S.dati.campi) metti(c.nome, c.massimo || 160);
 metti('spedizione');
 for (const c of S.spedizione.indirizzo.campi) metti(c.nome, Math.max(c.massimo || 160, 8));
 metti('privacy', 8);
+// i campi di una camicia, per le camicie dell'elenco `camicie` (più camicie in un ordine, 2026-11-28)
+const CAMPO_CAMICIA = new Map(CAMPI_CAMICIA.map((n) => [n, MASSIMI.get(n) || 64]));
 
 // i nomi dei campi per la pagina d'errore senza script: «Tessuto del taschino: scegli il tessuto del taschino.»
 const ETICHETTE = {
@@ -97,6 +101,21 @@ export function datiPuliti(fonte) {
   for (const [nome, max] of MASSIMI) {
     const v = testo(leggi(nome), max);
     if (v) d[nome] = v;
+  }
+  // con lo script, le camicie dell'ordine: un elenco di camicie piatte, con gli stessi campi e gli stessi limiti (al più
+  // una in più del massimo: il controllo dirà che sono troppe). Senza script c'è la camicia sola dei campi piatti
+  const lista = typeof fonte?.get === 'function' ? null : fonte?.camicie;
+  if (Array.isArray(lista)) {
+    d.camicie = lista.slice(0, MASSIMO_CAMICIE + 1).map((c) => {
+      const x = {};
+      if (c && typeof c === 'object' && !Array.isArray(c)) {
+        for (const [nome, max] of CAMPO_CAMICIA) {
+          const v = testo(Object.hasOwn(c, nome) ? c[nome] : undefined, max);
+          if (v) x[nome] = v;
+        }
+      }
+      return x;
+    });
   }
   return d;
 }
@@ -223,7 +242,6 @@ export async function taglia(env, misure) {
 
 // ---------------------------------------------------------------- Stripe
 
-const centesimi = (euro) => Math.round(euro * 100);
 const stripeBase = (env) => String(env.STRIPE_API || 'https://api.stripe.com').replace(/\/$/, '');
 
 /** Il corpo della richiesta a Stripe per la pagina di pagamento, già in forma di modulo. */
@@ -232,17 +250,23 @@ export function sessioneStripe(ordine, { id, numero, origine }) {
   const p = new URLSearchParams();
   p.set('mode', 'payment');
   p.set('locale', 'it');
-  p.set('line_items[0][price_data][currency]', 'eur');
-  p.set('line_items[0][price_data][unit_amount]', String(centesimi(c.camicia)));
-  p.set('line_items[0][price_data][product_data][name]', 'Camicia su misura Endero');
-  p.set('line_items[0][price_data][product_data][description]', `Ordine ${numero}`);
-  p.set('line_items[0][quantity]', String(c.quantita));
+  // una riga per camicia, al prezzo già scontato (i conti sono in centesimi: src/configuratore/ordine.mjs)
+  const sconto = c.sconto?.percento ? ` · ${c.sconto.promo ? `${PROMO.nome}: ` : ''}sconto ${c.sconto.percento}% compreso` : '';
+  let k = 0;
+  c.righe.forEach((riga, i) => {
+    p.set(`line_items[${k}][price_data][currency]`, 'eur');
+    p.set(`line_items[${k}][price_data][unit_amount]`, String(riga.unitario));
+    p.set(`line_items[${k}][price_data][product_data][name]`, c.righe.length > 1 ? `Camicia su misura Endero ${i + 1}` : 'Camicia su misura Endero');
+    p.set(`line_items[${k}][price_data][product_data][description]`, `Ordine ${numero}${sconto}`);
+    p.set(`line_items[${k}][quantity]`, String(riga.quantita));
+    k++;
+  });
   if (c.spedizione > 0) {
     const modo = S.spedizione.opzioni.find((s) => s.id === ordine.spedizione.modo);
-    p.set('line_items[1][price_data][currency]', 'eur');
-    p.set('line_items[1][price_data][unit_amount]', String(centesimi(c.spedizione)));
-    p.set('line_items[1][price_data][product_data][name]', `Spedizione${modo?.dettaglio ? ` · ${modo.dettaglio}` : ''}`);
-    p.set('line_items[1][quantity]', '1');
+    p.set(`line_items[${k}][price_data][currency]`, 'eur');
+    p.set(`line_items[${k}][price_data][unit_amount]`, String(c.spedizione));
+    p.set(`line_items[${k}][price_data][product_data][name]`, `Spedizione${modo?.dettaglio ? ` · ${modo.dettaglio}` : ''}`);
+    p.set(`line_items[${k}][quantity]`, '1');
   }
   p.set('customer_email', ordine.cliente.email);
   p.set('client_reference_id', id);
@@ -319,7 +343,7 @@ export async function ordine(request, env, ctx) {
   const errori = controllaOrdine(d, { tessuti: TESSUTI });
   if (Object.keys(errori).length) {
     if (vuoleJson) return json({ ok: false, errori }, 422);
-    return paginaSemplice('Ordine non inviato', Object.entries(errori).map(([c, f]) => `${ETICHETTE[c] || c}: ${f.charAt(0).toLowerCase()}${f.slice(1)}`), 422);
+    return paginaSemplice('Ordine non inviato', Object.entries(errori).map(([c, f]) => (typeof f === 'string' ? `${ETICHETTE[c] || c}: ${f.charAt(0).toLowerCase()}${f.slice(1)}` : S.errori.camicie)), 422);
   }
 
   // pagamento spento (manca la chiave di Stripe, o il database come nell'anteprima): l'ordine è giusto, ma non parte.
@@ -355,7 +379,7 @@ export async function ordine(request, env, ctx) {
     const riga = await env.DB.prepare(
       `INSERT INTO ordini (id, ordine, email, quantita, camicia_centesimi, spedizione_centesimi, totale_centesimi, taglia, paese)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING n, creato`
-    ).bind(id, JSON.stringify(o), o.cliente.email, c.quantita, centesimi(c.camicia), centesimi(c.spedizione || 0), centesimi(c.totale),
+    ).bind(id, JSON.stringify(o), o.cliente.email, c.quantita, c.capi, c.spedizione || 0, c.totale,
       t ? JSON.stringify({ taglia: t.taglia, riga: t.riga, variazioni: t.variazioni, daVerificare: t.daVerificare, motivi: t.motivi }) : '',
       request.cf?.country || '').first();
     // il numero leggibile, che il cliente e Endero si dicono al telefono: E-2026-000123
@@ -365,7 +389,20 @@ export async function ordine(request, env, ctx) {
     console.error('ordine non salvato', errore);
     return sbaglio(500, senzaSegnaposto(T.errore));
   }
-  // la miniatura, a parte: se non c'è o non si salva, l'ordine va avanti lo stesso (e l'email mette la foto di sempre).
+  // il gettone con cui la pagina manda, subito dopo, la miniatura di ogni camicia (POST /api/miniatura): se non si
+  // salva (un database senza la colonna) l'ordine va avanti lo stesso, senza miniature
+  let miniature = null;
+  if (inJson) {
+    const gettone = casuale();
+    try {
+      await env.DB.prepare('UPDATE ordini SET gettone = ? WHERE id = ?').bind(gettone, id).run();
+      miniature = { o: id, t: gettone };
+    } catch (errore) {
+      console.error('gettone delle miniature non salvato', numero, String(errore));
+    }
+  }
+  // la miniatura mandata con l'ordine stesso (la pagina di prima del 2026-11-28, una camicia sola): se non c'è o non si
+  // salva, l'ordine va avanti lo stesso (e l'email mette la foto di sempre).
   // Resta nella riga solo finché servono le email: partite quelle, si toglie (miniaturaUsata); un ordine mai pagato la
   // perde nella pulizia della notte dopo un giorno (worker/conservazione.mjs)
   const foto = inJson ? miniaturaValida(fonte.immagine) : '';
@@ -388,7 +425,7 @@ export async function ordine(request, env, ctx) {
     }
     // (un indirizzo di questo sito, senza dominio: la pagina accetta solo Stripe o il sito stesso)
     const vai = `${PROVA}?o=${id}&t=${gettone}`;
-    if (vuoleJson) return json({ ok: true, vai });
+    if (vuoleJson) return json({ ok: true, vai, ...(miniature ? { miniature } : {}) });
     return new Response(null, { status: 303, headers: { ...BASE, Location: vai } });
   }
 
@@ -402,7 +439,7 @@ export async function ordine(request, env, ctx) {
   }
   await env.DB.prepare("UPDATE ordini SET sessione = ?, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(sessione.id, id).run()
     .catch((errore) => console.error('sessione non salvata', numero, errore));
-  if (vuoleJson) return json({ ok: true, vai: sessione.url });
+  if (vuoleJson) return json({ ok: true, vai: sessione.url, ...(miniature ? { miniature } : {}) });
   return new Response(null, { status: 303, headers: { ...BASE, Location: sessione.url } });
 }
 
@@ -499,6 +536,60 @@ async function miniaturaUsata(env, id) {
   try {
     await env.DB.prepare("UPDATE ordini SET immagine = '' WHERE id = ? AND immagine <> ''").bind(id).run();
   } catch { /* un database senza la colonna: niente da togliere */ }
+  try {
+    await env.DB.prepare('DELETE FROM miniature WHERE ordine = ?').bind(id).run();
+  } catch { /* un database senza la tabella: niente da togliere */ }
+}
+
+// ---------------------------------------------------------------- POST /api/miniatura
+
+// una miniatura alla volta: il JPEG (al più MINIATURA.peso) in base64, più l'ordine, il gettone e il numero della camicia
+const PESO_UNA_MINIATURA = Math.ceil((400 * 1024) / 3) * 4 + 512;
+// la pagina le manda appena l'ordine è salvato: dopo un'ora il gettone non vale più
+const MINIATURE_MINUTI = 60;
+
+/**
+ * POST /api/miniatura { o, t, n, immagine }: la miniatura della camicia n (0 la prima) dell'ordine o, con il gettone t
+ * che /api/ordine ha dato alla pagina. Solo per un ordine da pagare, nella prima ora, e solo un JPEG vero di 1200 × 1200
+ * (miniaturaValida). Una richiesta per camicia: così ogni immagine si controlla da sola, nel tempo di una richiesta.
+ */
+export async function miniaturaCamicia(request, env) {
+  const no = (stato, frase) => json({ ok: false, errore: frase }, stato);
+  if (request.method !== 'POST') return new Response('Metodo non consentito', { status: 405, headers: { ...BASE, Allow: 'POST' } });
+  if (!env.DB) return no(503, 'Non attivo.');
+  const origine = request.headers.get('Origin');
+  if (origine && origine !== new URL(request.url).origin) return no(403, 'Richiesta non valida.');
+  if (Number(request.headers.get('Content-Length') || 0) > PESO_UNA_MINIATURA) return no(413, 'Richiesta troppo grande.');
+  let f;
+  try {
+    const grezzo = await request.text();
+    if (grezzo.length > PESO_UNA_MINIATURA) return no(413, 'Richiesta troppo grande.');
+    f = JSON.parse(grezzo);
+  } catch {
+    return no(400, 'Richiesta non valida.');
+  }
+  const o = typeof f?.o === 'string' ? f.o : '', t = typeof f?.t === 'string' ? f.t : '', n = f?.n;
+  if (!/^[0-9a-f]{32}$/.test(o) || !/^[0-9a-f]{32}$/.test(t) || !Number.isInteger(n) || n < 0 || n >= MASSIMO_CAMICIE) return no(400, 'Richiesta non valida.');
+  let riga = null;
+  try {
+    riga = await env.DB.prepare('SELECT ordine, stato, gettone, creato FROM ordini WHERE id = ?').bind(o).first();
+  } catch (errore) {
+    console.error('ordine della miniatura non letto', String(errore));
+  }
+  if (!riga || !riga.gettone || riga.gettone !== t || riga.stato !== 'da_pagare') return no(404, 'Ordine non trovato.');
+  if (!(Date.now() - Date.parse(riga.creato) <= MINIATURE_MINUTI * 60000)) return no(410, 'Troppo tardi.');
+  let quante = 0;
+  try { quante = ordineDiOggi(JSON.parse(riga.ordine))?.camicie?.length || 0; } catch { quante = 0; }
+  if (n >= quante) return no(400, 'Richiesta non valida.');
+  const foto = miniaturaValida(f.immagine);
+  if (!foto) return no(422, 'Immagine non valida.');
+  try {
+    await env.DB.prepare('INSERT OR REPLACE INTO miniature (ordine, n, immagine) VALUES (?, ?, ?)').bind(o, n, foto).run();
+  } catch (errore) {
+    console.error('miniatura non salvata', o, n, String(errore));
+    return no(500, 'Miniatura non salvata.');
+  }
+  return json({ ok: true });
 }
 
 // ---------------------------------------------------------------- /api/pagamento-prova
@@ -587,7 +678,7 @@ export async function pagamentoProva(request, env) {
 /** Dalla riga salvata a ciò che serve alle email: l'ordine, il numero, la taglia, gli importi, i nomi veri dei tessuti. */
 export async function comeEmail(env, riga) {
   let o = {}, t = null;
-  try { o = JSON.parse(riga.ordine); } catch { o = {}; }
+  try { o = ordineDiOggi(JSON.parse(riga.ordine)) || {}; } catch { o = {}; }
   try { t = riga.taglia ? JSON.parse(riga.taglia) : null; } catch { t = null; }
   const veri = (await riservato(env, 'riservato/tessuti')) || {};
   return {
@@ -602,7 +693,20 @@ export async function comeEmail(env, riga) {
     tessutiVeri: veri && typeof veri === 'object' ? veri : {},
     // pagato con il pagamento di prova: le email lo dicono in oggetto e in cima
     prova: riga.pagamento === 'prova',
-    // la miniatura della camicia (src/configuratore/miniatura.js), se c'è: il JPEG in base64, che va allegato alle email
-    miniatura: typeof riga.immagine === 'string' && riga.immagine ? riga.immagine : null,
+    // le miniature delle camicie (src/configuratore/miniatura.js), dove ci sono: il JPEG in base64 di ogni camicia, nello
+    // stesso ordine delle camicie, che va allegato alle email
+    miniature: await miniatureDi(env, riga),
   };
+}
+
+/** Le miniature di un ordine, per camicia (un elenco con dei buchi dove manca). Quella mandata con l'ordine stesso
+ *  (prima del 2026-11-28, nella colonna `immagine`) vale per la prima camicia. */
+async function miniatureDi(env, riga) {
+  const lista = [];
+  try {
+    const r = await env.DB.prepare('SELECT n, immagine FROM miniature WHERE ordine = ? ORDER BY n').bind(riga.id).all();
+    for (const x of r.results || []) if (Number.isInteger(x.n) && x.n >= 0 && x.n < MASSIMO_CAMICIE && typeof x.immagine === 'string' && x.immagine) lista[x.n] = x.immagine;
+  } catch { /* un database senza la tabella: nessuna miniatura */ }
+  if (!lista[0] && typeof riga.immagine === 'string' && riga.immagine) lista[0] = riga.immagine;
+  return lista;
 }

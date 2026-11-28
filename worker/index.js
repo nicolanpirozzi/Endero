@@ -17,6 +17,7 @@ export default {
       if (request.method !== 'POST') return new Response('Metodo non consentito', { status: 405, headers: { Allow: 'POST' } });
       return url.pathname === '/api/ordine' ? ordine(request, env, ctx) : stripe(request, env, ctx);
     }
+    if (url.pathname === '/api/miniatura') return miniaturaCamicia(request, env);
     if (url.pathname === '/api/pagamento-prova') return pagamentoProva(request, env);
     return env.ASSETS.fetch(request);
   },
@@ -32,7 +33,7 @@ const GIORNO = /^\d{4}-\d{2}-\d{2}$/;
 import rivenditori from '../contenuti/it/diventa-rivenditore.json';
 import { dimentica, pulisciOrdini, chiaveTelefono, chiaveEmail } from './conservazione.mjs';
 import { avvisa } from './email.mjs';
-import { ordine, stripe, pagamentoProva } from './ordine.mjs';
+import { ordine, stripe, pagamentoProva, miniaturaCamicia } from './ordine.mjs';
 import { controlla, senzaInvisibili, testi as avvisi } from '../src/controlli.mjs';
 
 const TIPI = ['presa-misure', 'contatto', 'rivenditore'];

@@ -5,7 +5,7 @@
 import { getAssetFromKV, mapRequestToAsset, NotFoundError, MethodNotAllowedError } from '@cloudflare/kv-asset-handler';
 import manifestJSON from '__STATIC_CONTENT_MANIFEST';
 import { contatto } from './index.js';
-import { ordine, stripe, pagamentoProva } from './ordine.mjs';
+import { ordine, stripe, pagamentoProva, miniaturaCamicia } from './ordine.mjs';
 import { dimentica, pulisciOrdini } from './conservazione.mjs';
 import { INTESTAZIONI } from './intestazioni.mjs';
 import { destinazione } from './reindirizzamenti.mjs';
@@ -77,9 +77,11 @@ export default {
     // l'ordine del configuratore e l'avviso di pagamento di Stripe (worker/ordine.mjs). Nell'anteprima non ci sono né
     // il database né la chiave di Stripe: l'ordine si controlla tutto e la risposta è «pagamento non attivo», senza
     // salvare né mandare nulla. Su endero.men lo stesso, finché le chiavi di Stripe non ci sono.
-    if (url.pathname === '/api/ordine' || url.pathname === '/api/stripe') {
+    // (e le miniature delle camicie, che la pagina manda subito dopo l'ordine)
+    if (url.pathname === '/api/ordine' || url.pathname === '/api/stripe' || url.pathname === '/api/miniatura') {
       if (request.method !== 'POST') return new Response('Metodo non consentito', { status: 405, headers: { Allow: 'POST' } });
-      const risposta = url.pathname === '/api/ordine' ? await ordine(request, env, ctx) : await stripe(request, env, ctx);
+      const risposta = url.pathname === '/api/ordine' ? await ordine(request, env, ctx)
+        : url.pathname === '/api/miniatura' ? await miniaturaCamicia(request, env) : await stripe(request, env, ctx);
       // le risposte del modulo non passano dalle pagine: almeno queste due intestazioni le portano sempre
       const r = new Response(risposta.body, risposta);
       r.headers.set('X-Robots-Tag', 'noindex, nofollow');

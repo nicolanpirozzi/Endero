@@ -58,6 +58,12 @@ export const PULISCI_ORDINI = `DELETE FROM ordini
 export const MINIATURE_ORE = 24;
 export const PULISCI_MINIATURE = `UPDATE ordini SET immagine = ''
   WHERE immagine <> '' AND stato <> 'pagato' AND creato < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${MINIATURE_ORE} hours')`;
+// Le miniature delle camicie (una per camicia, tabella `miniature`, dal 2026-11-28): le stesse regole. In più vanno via
+// quelle di un ordine che non c'è più, e comunque dopo una settimana (un ordine pagato le perde appena partono le email)
+export const PULISCI_MINIATURE_CAMICIE = `DELETE FROM miniature
+  WHERE ordine NOT IN (SELECT id FROM ordini)
+     OR ordine IN (SELECT id FROM ordini WHERE stato <> 'pagato' AND creato < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${MINIATURE_ORE} hours'))
+     OR creato < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')`;
 
 /** Cancella gli ordini non pagati, annullati o di prova più vecchi di 30 giorni, e toglie la miniatura a quelli non
  *  pagati più vecchi di un giorno. Restituisce quanti ordini ha cancellato. */
@@ -66,6 +72,8 @@ export async function pulisciOrdini(db) {
     // (un database di prima, senza la colonna della miniatura: la sua pulizia si salta, quella degli ordini no)
     await db.prepare(PULISCI_MINIATURE).run().catch((errore) => { if (!/no such column/i.test(String(errore?.message || errore))) throw errore; });
     const esito = await db.prepare(PULISCI_ORDINI).run();
+    // (un database senza la tabella delle miniature: si salta)
+    await db.prepare(PULISCI_MINIATURE_CAMICIE).run().catch((errore) => { if (!/no such table/i.test(String(errore?.message || errore))) throw errore; });
     const quanti = esito.meta?.changes ?? 0;
     console.log('ordini non pagati o di prova cancellati perché più vecchi di', ORDINI_GIORNI, 'giorni:', quanti);
     return quanti;

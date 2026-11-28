@@ -12,13 +12,22 @@
 //   spedizione (ritiro|cinque|sette) + destinatario, indirizzo, cap, citta, provincia, note_consegna, privacy.
 //
 // Prezzo (parole sue): «prezzo base 90 euro, con 1 personalizzazione 100 euro, con 3 personalizzazioni 120 euro, con
-// tutte le personalizzazioni 150 euro». Le personalizzazioni sono le otto voci segnate in configuratore.json:
-// taschino, asola colorata, bottone non tinta su tinta, filato bottone, iniziali, interno collo, interno polso,
-// polsino. Interpretazione nostra, da confermare: con due si paga come con una, da tre a sette come con tre.
+// tutte le personalizzazioni 150 euro»; dal 2026-11-28 la base è 80 euro («Prezzo di partenza camicia 80 euro»), il
+// resto non cambia. Le personalizzazioni sono le otto voci segnate in configuratore.json: taschino, asola colorata,
+// bottone non tinta su tinta, filato bottone, iniziali, interno collo, interno polso, polsino; con due si paga come con
+// una, da tre a sette come con tre (confermato il 2026-11-26).
+// Più camicie in un ordine, anche diverse (2026-11-28, «Anche diverse»): con lo script arrivano in `camicie`, un elenco
+// di camicie piatte; senza script c'è una camicia sola, nei campi piatti. Misure, dati e spedizione valgono per tutte.
+// Sconti per quantità (2026-11-28, «Applica tu una logica sensata»; sua scelta): da 3 camicie −10%, da 5 −15%, da 10
+// −20%, contando tutte le camicie dell'ordine; durante la Promo Natale (contenuti/it/promo.json) da 5 camicie −30%.
+// Lo sconto vale sulle camicie, non sulla spedizione, e si applica al prezzo di ogni camicia: con prezzi in euro interi
+// e percentuali intere i centesimi tornano esatti (80 € −15% = 68 €; 150 € −15% = 127,50 €). I conti sono in centesimi.
 // Spedizione: «5 gg lavorativi 15 euro… oppure 7 gg lavorativi 30 euro (spedizione gratis sopra 200 euro di spesa)»:
-// gratis da 200 euro di camicie compresi (confermato dal proprietario il 2026-11-26).
+// gratis da 200 euro di camicie compresi (confermato dal proprietario il 2026-11-26), contati dopo lo sconto (quello
+// che il cliente spende davvero: interpretazione nostra).
 
 import testi from '../../contenuti/it/configuratore.json';
+import promo from '../../contenuti/it/promo.json';
 import { controlla, senzaInvisibili } from '../controlli.mjs';
 
 const S = testi.scheda;
@@ -32,6 +41,11 @@ export const PERSONALIZZAZIONI = CAMPI.filter((c) => c.personalizzazione).map((c
 export const MISURE = S.misure.campi;
 export const COLORI = S.colori_filo;
 export const SPEDIZIONI = S.spedizione.opzioni;
+/** I campi di una camicia (il passo Camicia, con i sotto-campi), nell'ordine della pagina. */
+export const CAMPI_CAMICIA = CAMPI.flatMap((c) => [c.nome, ...(c.se_si || []).map((f) => f.nome)]);
+/** Quante camicie diverse al più in un ordine. */
+export const MASSIMO_CAMICIE = S.carrello.massimo;
+export const PROMO = promo;
 // Le province italiane, sigla e nome (per il campo «Provincia»). Il nome serve a chi scrive «Roma» al posto di «RM»:
 // con il campo fermo a due lettere restava «RO», che è Rovigo, e l'ordine partiva così (revisione del 2026-11-26).
 const PROVINCE_NOMI = {
@@ -91,28 +105,124 @@ export function prezzoCamicia(n) {
   return prezzo;
 }
 
+/** Le camicie dell'ordine: l'elenco `camicie` (con lo script) o la camicia dei campi piatti (senza). */
+export function camicieDi(d) {
+  return Array.isArray(d?.camicie) && d.camicie.length ? d.camicie : [d || {}];
+}
+
+/** Quante camicie di una voce: la quantità scritta, o 1 se non è un numero giusto. */
+const quanteDi = (c) => {
+  const q = Number.parseInt(c?.quantita, 10);
+  return Number.isFinite(q) && q >= 1 ? q : 1;
+};
+
+/** La Promo Natale vale in questo momento (`adesso` in millisecondi; di serie, ora). */
+export function promoAttiva(adesso = Date.now()) {
+  return promo.attiva !== false && adesso < Date.parse(promo.fine);
+}
+
 /**
- * I conti dell'ordine, in euro interi. `spedizione` è null finché non si è scelto tra ritiro e spedizione.
- * @returns {{ personalizzazioni: string[], camicia: number, quantita: number, capi: number, spedizione: number|null, gratis: boolean, totale: number }}
+ * Lo sconto per `n` camicie nell'ordine: { percento, promo } (percento 0 se non c'è sconto; promo vero se è quello
+ * della Promo Natale).
  */
-export function conti(o) {
-  const quante = personalizzazioni(o);
-  const camicia = prezzoCamicia(quante.length);
-  const q = Number.parseInt(o.quantita, 10);
-  const quantita = Number.isFinite(q) && q >= 1 ? q : 1;
-  const capi = camicia * quantita;
-  const modo = SPEDIZIONI.find((s) => s.id === o.spedizione);
-  const gratis = !!modo && modo.prezzo > 0 && capi >= S.spedizione.gratis_da;
-  const spedizione = modo ? (gratis ? 0 : modo.prezzo) : null;
-  return { personalizzazioni: quante, camicia, quantita, capi, spedizione, gratis, totale: capi + (spedizione || 0) };
+export function sconto(n, adesso = Date.now()) {
+  let percento = 0;
+  for (const x of S.prezzi.sconti || []) if (n >= x.da && x.sconto > percento) percento = x.sconto;
+  const conPromo = promoAttiva(adesso) && n >= promo.da && promo.sconto > percento;
+  return { percento: conPromo ? promo.sconto : percento, promo: conPromo };
+}
+
+/**
+ * I conti dell'ordine, in centesimi. `spedizione` è null finché non si è scelto tra ritiro e spedizione.
+ *   righe       una per camicia: { personalizzazioni, prezzo (euro, a listino), unitario (centesimi, scontato), quantita, importo }
+ *   quantita    tutte le camicie dell'ordine
+ *   sconto      { percento, promo }
+ *   pieno       le camicie a listino; capi: le camicie scontate; risparmio: la differenza
+ *   spedizione, gratis, totale
+ */
+export function conti(d, { adesso = Date.now() } = {}) {
+  const lista = camicieDi(d);
+  const quantita = lista.reduce((n, c) => n + quanteDi(c), 0);
+  const sc = sconto(quantita, adesso);
+  const righe = lista.map((c) => {
+    const quante = personalizzazioni(c);
+    const prezzo = prezzoCamicia(quante.length);
+    const q = quanteDi(c);
+    const unitario = prezzo * (100 - sc.percento);
+    return { personalizzazioni: quante, prezzo, unitario, quantita: q, importo: unitario * q };
+  });
+  const pieno = righe.reduce((t, r) => t + r.prezzo * 100 * r.quantita, 0);
+  const capi = righe.reduce((t, r) => t + r.importo, 0);
+  const modo = SPEDIZIONI.find((x) => x.id === d?.spedizione);
+  const gratis = !!modo && modo.prezzo > 0 && capi >= S.spedizione.gratis_da * 100;
+  const spedizione = modo ? (gratis ? 0 : modo.prezzo * 100) : null;
+  return { righe, quantita, sconto: sc, pieno, capi, risparmio: pieno - capi, spedizione, gratis, totale: capi + (spedizione || 0) };
+}
+
+const scritturaEuro = new Map();
+/** Un importo in centesimi come si scrive: «80 €», «127,50 €». */
+export function euro(centesimi) {
+  const n = Math.round(Number(centesimi) || 0);
+  const decimali = n % 100 ? 2 : 0;
+  if (!scritturaEuro.has(decimali)) scritturaEuro.set(decimali, new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', minimumFractionDigits: decimali, maximumFractionDigits: decimali }));
+  return scritturaEuro.get(decimali).format(n / 100);
 }
 
 /** Le lettere delle iniziali: maiuscole, senza spazi né punti. */
 export const lettere = (v) => pulito(v).toUpperCase().replace(/[\s.]/g, '');
 
 /**
+ * Controlla una camicia: i campi del passo Camicia. Restituisce { campo: frase } (vuoto se va bene). Il minimo del
+ * bottone personalizzato si conta sull'ordine intero (minimoBottoni), non qui: con più camicie ci si arriva sommandole.
+ * @param {object} d   la camicia, piatta (i campi della pagina)
+ * @param {object} [quali]  { tessuti: un Set con gli id dei tessuti che esistono (solo il Worker lo passa) }
+ */
+export function controllaCamicia(d, { tessuti = null } = {}) {
+  const e = {};
+  const E = S.errori;
+  const tessuto = (nome) => {
+    const v = pulito(d[nome]);
+    if (!v || !ID.test(v) || (tessuti && !tessuti.has(v))) e[nome] = E[nome] || E.tessuto;
+  };
+  const tra = (nome, opzioni) => { if (!opzioni.some((x) => x.id === d[nome])) e[nome] = E[nome] || E.scelta; };
+  const c = campo('quantita');
+  const q = pulito(d.quantita);
+  if (!/^\d{1,3}$/.test(q) || Number(q) < c.min || Number(q) > c.max) e.quantita = E.quantita;
+  tessuto('tessuto');
+  tra('collo', campo('collo').opzioni);
+  if (d.taschino === 'si') tessuto('taschino_tessuto'); else if (d.taschino !== 'no') e.taschino = E.scelta;
+  if (d.asola === 'si') tra('asola_colore', COLORI); else if (d.asola !== 'no') e.asola = E.scelta;
+  tra('bottone', campo('bottone').opzioni);
+  if (pulito(d.filato_bottone)) tra('filato_bottone', COLORI);
+  if (d.iniziali === 'si') {
+    tra('iniziali_posizione', campo('iniziali').se_si[0].opzioni);
+    if (!/^\p{L}{1,3}$/u.test(lettere(d.iniziali_lettere))) e.iniziali_lettere = E.iniziali_lettere;
+    tra('iniziali_colore', COLORI);
+  } else if (d.iniziali !== 'no') e.iniziali = E.scelta;
+  for (const nome of ['interno_collo', 'interno_polso', 'polsino']) {
+    if (d[nome] === 'personalizzato') tessuto(`${nome}_tessuto`); else if (d[nome] !== 'standard') e[nome] = E.scelta;
+  }
+  return e;
+}
+
+/**
+ * Il bottone con un ordine minimo (il personalizzato: «Ordine minimo 600 pz», 2026-11-28): si contano tutte le camicie
+ * dell'ordine che lo hanno, anche diverse tra loro. La frase dell'avviso se sono meno del minimo, '' se va bene.
+ */
+export function minimoBottoni(lista) {
+  for (const o of campo('bottone').opzioni) {
+    if (!o.quantita_minima) continue;
+    const n = lista.filter((c) => c?.bottone === o.id).reduce((t, c) => t + quanteDi(c), 0);
+    if (n > 0 && n < o.quantita_minima) return S.errori.bottone_minimo;
+  }
+  return '';
+}
+
+/**
  * Controlla un passo, o tutto l'ordine. Restituisce { campo: frase } per ciò che non va (vuoto se va tutto bene).
- * @param {object} d        i dati piatti del modulo
+ * Con più camicie (`d.camicie`), quelle che non vanno sono in `camicie`: un elenco con, per ogni camicia, i suoi
+ * { campo: frase } (o, se le camicie sono zero o troppe, una frase sola); il minimo dei bottoni è in `bottone`.
+ * @param {object} d        i dati piatti del modulo (e `camicie`, se ce ne sono più d'una)
  * @param {object} [quali]  { passo: 'camicia'|'misure'|'dati'|'spedizione'|'pagamento' (niente: tutti),
  *                           tessuti: un Set con gli id dei tessuti che esistono (solo il Worker lo passa) }
  */
@@ -120,31 +230,21 @@ export function controllaOrdine(d, { passo = '', tessuti = null } = {}) {
   const e = {};
   const E = S.errori;
   const tutto = !passo;
-  const tessuto = (nome) => {
-    const v = pulito(d[nome]);
-    if (!v || !ID.test(v) || (tessuti && !tessuti.has(v))) e[nome] = E[nome] || E.tessuto;
-  };
-  const tra = (nome, opzioni) => { if (!opzioni.some((x) => x.id === d[nome])) e[nome] = E[nome] || E.scelta; };
 
   if (tutto || passo === 'camicia') {
-    const c = campo('quantita');
-    const q = pulito(d.quantita);
-    if (!/^\d{1,3}$/.test(q) || Number(q) < c.min || Number(q) > c.max) e.quantita = E.quantita;
-    tessuto('tessuto');
-    tra('collo', campo('collo').opzioni);
-    if (d.taschino === 'si') tessuto('taschino_tessuto'); else if (d.taschino !== 'no') e.taschino = E.scelta;
-    if (d.asola === 'si') tra('asola_colore', COLORI); else if (d.asola !== 'no') e.asola = E.scelta;
-    tra('bottone', campo('bottone').opzioni);
-    const minimo = campo('bottone').opzioni.find((x) => x.id === d.bottone)?.quantita_minima;
-    if (minimo && !e.quantita && Number(q) < minimo) e.bottone = E.bottone_minimo;
-    if (pulito(d.filato_bottone)) tra('filato_bottone', COLORI);
-    if (d.iniziali === 'si') {
-      tra('iniziali_posizione', campo('iniziali').se_si[0].opzioni);
-      if (!/^\p{L}{1,3}$/u.test(lettere(d.iniziali_lettere))) e.iniziali_lettere = E.iniziali_lettere;
-      tra('iniziali_colore', COLORI);
-    } else if (d.iniziali !== 'no') e.iniziali = E.scelta;
-    for (const nome of ['interno_collo', 'interno_polso', 'polsino']) {
-      if (d[nome] === 'personalizzato') tessuto(`${nome}_tessuto`); else if (d[nome] !== 'standard') e[nome] = E.scelta;
+    if (Array.isArray(d.camicie)) {
+      const lista = d.camicie.map((c) => (c && typeof c === 'object' && !Array.isArray(c) ? c : {}));
+      if (!lista.length || lista.length > MASSIMO_CAMICIE) e.camicie = E.camicie_troppe.replace('{n}', MASSIMO_CAMICIE);
+      else {
+        const per = lista.map((c) => controllaCamicia(c, { tessuti }));
+        if (per.some((x) => Object.keys(x).length)) e.camicie = per;
+        const b = minimoBottoni(lista);
+        if (b) e.bottone = b;
+      }
+    } else {
+      Object.assign(e, controllaCamicia(d, { tessuti }));
+      const b = !e.quantita && !e.bottone ? minimoBottoni([d]) : '';
+      if (b) e.bottone = b;
     }
   }
   if (tutto || passo === 'misure') {
@@ -182,13 +282,11 @@ export function controllaOrdine(d, { passo = '', tessuti = null } = {}) {
   return e;
 }
 
-/**
- * L'ordine ripulito, come lo salva e lo manda il Worker: solo i campi che contano per le scelte fatte (il tessuto del
- * taschino sparisce se il taschino è «no»), numeri al posto dei testi. Da chiamare dopo `controllaOrdine` senza errori.
- */
-export function ordinePulito(d) {
-  const o = {
-    quantita: Number.parseInt(pulito(d.quantita), 10),
+/** Una camicia ripulita: solo i campi che contano per le scelte fatte (il tessuto del taschino sparisce se il taschino
+ *  è «no»), numeri al posto dei testi. */
+export function camiciaPulita(d) {
+  return {
+    quantita: quanteDi(d),
     tessuto: pulito(d.tessuto),
     collo: d.collo,
     taschino: d.taschino === 'si' ? { tessuto: pulito(d.taschino_tessuto) } : null,
@@ -199,6 +297,16 @@ export function ordinePulito(d) {
     interno_collo: d.interno_collo === 'personalizzato' ? { tessuto: pulito(d.interno_collo_tessuto) } : null,
     interno_polso: d.interno_polso === 'personalizzato' ? { tessuto: pulito(d.interno_polso_tessuto) } : null,
     polsino: d.polsino === 'personalizzato' ? { tessuto: pulito(d.polsino_tessuto) } : null,
+  };
+}
+
+/**
+ * L'ordine ripulito, come lo salva e lo manda il Worker: le camicie (camiciaPulita), le misure, il cliente, la
+ * spedizione e i conti (in centesimi). Da chiamare dopo `controllaOrdine` senza errori.
+ */
+export function ordinePulito(d, { adesso = Date.now() } = {}) {
+  const o = {
+    camicie: camicieDi(d).map(camiciaPulita),
     misure: Object.fromEntries(MISURE.map((m) => [m.nome, numero(d[m.nome])])),
     cliente: { nome: pulito(d.nome), telefono: pulito(d.telefono), email: pulito(d.email) },
     spedizione: { modo: d.spedizione },
@@ -210,6 +318,27 @@ export function ordinePulito(d) {
       provincia: provincia(d.provincia), note: pulito(d.note_consegna),
     };
   }
-  o.conti = conti(d);
+  o.conti = conti(d, { adesso });
   return o;
+}
+
+/**
+ * Un ordine salvato prima del 2026-11-28 (una camicia sola nei campi in cima, conti in euro) nella forma di oggi
+ * (`camicie`, conti in centesimi). Quelli nuovi passano come sono.
+ */
+export function ordineDiOggi(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o.camicie)) return o;
+  const { quantita, tessuto, collo, taschino, asola, bottone, filato_bottone, iniziali, interno_collo, interno_polso, polsino, conti: c = {}, ...resto } = o;
+  const q = Number(quantita) || 1;
+  const prezzo = Number(c.camicia) || 0;
+  return {
+    ...resto,
+    camicie: [{ quantita: q, tessuto, collo, taschino, asola, bottone, filato_bottone, iniziali, interno_collo, interno_polso, polsino }],
+    conti: {
+      righe: [{ personalizzazioni: c.personalizzazioni || [], prezzo, unitario: prezzo * 100, quantita: q, importo: prezzo * 100 * q }],
+      quantita: q, sconto: { percento: 0, promo: false }, pieno: prezzo * 100 * q, capi: prezzo * 100 * q, risparmio: 0,
+      spedizione: c.spedizione === null || c.spedizione === undefined ? null : Number(c.spedizione) * 100, gratis: !!c.gratis,
+      totale: Math.round((Number(c.totale) || 0) * 100),
+    },
+  };
 }
