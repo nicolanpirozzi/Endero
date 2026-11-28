@@ -19,7 +19,7 @@
   },
   "introduzione": {
     "titolo": "Il mestiere",
-    "testo": "Fare le cose su misura è una scelta: chiede tempo, strumenti di qualità e persone che conoscono il mestiere. È la tradizione della moda italiana, ed è il nostro modo di lavorare."
+    "testo": "Lavorare con cura ed artigianalità è una scelta: chiede tempo, strumenti di qualità e persone qualificate. È la tradizione della moda italiana ed è la nostra storia."
   },
   "capitoli": [
     {
@@ -53,7 +53,7 @@
     },
     {
       "titolo": "La cura del dettaglio",
-      "testo": "È nei particolari più piccoli che le mani lasciano il loro segno: lì un capo smette di essere uno fra tanti.",
+      "testo": "È nei particolari più piccoli che si vede la cura: lì un capo smette di essere uno fra tanti.",
       "foto": "Bottoni in fondo alla manica",
       "immagine": {
         "file": "bottoni-polso",
@@ -72,7 +72,7 @@
     },
     {
       "titolo": "Il valore dell'artigianato",
-      "testo": "Nessuna etichetta lo dice meglio delle mani: ciò che è fatto con cura si sente, e a farlo sono le persone.",
+      "testo": "Nessuna etichetta lo dice meglio di chi lo indossa: ciò che è fatto con cura si sente e resta!",
       "foto": "Maglia blu con la E ricamata",
       "immagine": {
         "file": "maglia",
