@@ -29,6 +29,38 @@ export function testata(sito) {
 </header>`;
 }
 
+/**
+ * La barra della promozione, fissa in cima a ogni pagina sopra la testata (Promo Natale, proprietario 2026-11-28:
+ * «sempre visibile», non si chiude, fino al 6 gennaio compreso). Testi e scadenza in contenuti/it/promo.json: il build
+ * la mette solo se la promo è «attiva» e la sua «fine» non è passata (build/costruisci.mjs, `sito.promo`).
+ * Se la pagina si apre dopo la fine, lo script in linea di <head> toglie `data-promo` da <html> prima di disegnare
+ * (niente lampo né spostamento) e src/sito.js la toglie del tutto.
+ * Sul computer: etichetta, frase intera, scadenza e tasto; sul telefono una riga sola con la frase breve e il tasto
+ * breve. La frase intera e la scadenza restano per i lettori di schermo; il nome del tasto contiene sempre ciò che
+ * si vede. Nella pagina del configuratore il tasto non c'è: porterebbe alla pagina in cui si è già.
+ */
+export function barraPromo(promo, percorso = '') {
+  const b = promo?.barra;
+  if (!b) return '';
+  const qui = b.href === percorso;
+  // il tasto: sul telefono si vede solo l'inizio («Configura»), il resto resta per i lettori di schermo. Le due parti
+  // stanno in un solo pezzo: nella pillola (flex) sarebbero due pezzi, staccati dalla sua distanza e non da uno spazio
+  const intero = b.invito || '', breve = b.invito_breve || '';
+  const taglio = breve && intero.toLowerCase().startsWith(breve.toLowerCase()) && intero.length > breve.length ? breve.length : 0;
+  const scritta = taglio
+    ? `<span>${esc(intero.slice(0, taglio))}<span class="promo__resto">${esc(intero.slice(taglio))}</span></span>`
+    : `<span class="promo__resto promo__resto--tutto">${esc(intero)}</span>${breve ? `<span class="promo__breve" aria-hidden="true">${esc(breve)}</span>` : ''}`;
+  const tasto = qui || !intero ? '' : `
+  <a class="pillola pillola--chiara promo__tasto" href="${esc(b.href)}">${scritta}${icona.destra}</a>`;
+  return `<section class="promo${qui ? ' promo--senza-tasto' : ''}" aria-label="${esc(b.regione)}" data-promo-barra data-fine="${esc(promo.fine)}">
+  <p class="promo__testo">
+    <span class="promo__etichetta">${esc(b.etichetta)}</span>
+    <span class="promo__frase">${esc(b.testo)}</span>${b.breve ? `<span class="promo__frase-breve" aria-hidden="true">${esc(b.breve)}</span>` : ''}
+    <span class="promo__scadenza">${esc(b.scadenza)}</span>
+  </p>${tasto}
+</section>`;
+}
+
 /** La finestra "La tua camicia": due strade, configuratore online o presa misure in sede. Si apre solo con lo script. */
 export function finestraCamicia(sito) {
   const c = sito.camicia;
@@ -151,6 +183,12 @@ function datiDiPagina(dati, { sito, meta, url, briciole }) {
   return tutti;
 }
 
+// L'unico script in linea delle pagine: la Content-Security-Policy ammette solo lui, con la sua impronta
+// (worker/intestazioni.mjs; se cambia, il build si ferma e dice quella nuova). Mette la classe "js" su <html> e, se la
+// promozione è già finita (data-promo porta la sua fine), toglie data-promo prima che la pagina si disegni: la barra
+// non compare nemmeno per un attimo e il suo spazio non c'è. Niente «<» qui dentro: il build lo legge fino al primo.
+const SCRIPT_IN_LINEA = "(function(h){h.classList.add('js');var f=h.getAttribute('data-promo');if(f&&!(Date.parse(f)>Date.now()))h.removeAttribute('data-promo')})(document.documentElement)";
+
 /**
  * La pagina intera.
  * @param {object} o
@@ -167,6 +205,9 @@ function datiDiPagina(dati, { sito, meta, url, briciole }) {
  */
 export function pagina({ sito, meta, percorso, corpo, risorse, dati = [], anteprima = true, classe = '', servizio = false, briciole = [] }) {
   const url = sito.dominio + percorso;
+  // la barra della promozione (sito.promo la mette il build solo se la promo vale ancora): la sua fine sta anche su
+  // <html>, dove la legge lo script in linea qui sotto per toglierla prima di disegnare la pagina, se è già passata
+  const promo = barraPromo(sito.promo, percorso);
   dati = datiDiPagina(dati, { sito, meta, url, briciole });
   // le misure dell'immagine di anteprima le legge il build dal file: i social la mostrano grande solo se le conoscono
   const misure = (meta.immagine && risorse.misure?.(meta.immagine)) || null;
@@ -177,11 +218,11 @@ export function pagina({ sito, meta, percorso, corpo, risorse, dati = [], antepr
     ? `<script type="application/ld+json">${JSON.stringify(dati.length === 1 ? dati[0] : { '@context': 'https://schema.org', '@graph': dati.map(({ '@context': _, ...d }) => d) }).replace(/</g, '\\u003c')}</script>`
     : '';
   return `<!doctype html>
-<html lang="${esc(sito.lingua)}">
+<html lang="${esc(sito.lingua)}"${promo ? ` data-promo="${esc(sito.promo.fine)}"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<script>document.documentElement.classList.add('js')</script>
+<script>${SCRIPT_IN_LINEA}</script>
 <title>${esc(piano(meta.titolo))}</title>
 <meta name="description" content="${esc(piano(meta.descrizione))}">
 ${anteprima ? '<meta name="robots" content="noindex, nofollow">\n' : '<meta name="robots" content="max-image-preview:large, max-snippet:-1">\n'}${servizio ? '' : `<link rel="canonical" href="${esc(url)}">
@@ -209,7 +250,7 @@ ${ld}
 </head>
 <body class="${esc(classe)}">
 <a class="salta-al-contenuto" href="#contenuto">Vai al contenuto</a>
-${testata(sito)}
+${promo}${promo ? '\n' : ''}${testata(sito)}
 ${corpo}
 ${piede(sito, percorso)}
 ${pillolaFissa(sito)}

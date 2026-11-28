@@ -341,7 +341,9 @@ export async function avviaApertura(radice) {
 
   function passoCiclo(ora) {
     richiesta = 0;
-    const y = limita(-radice.getBoundingClientRect().top, 0, L);
+    // quanto il palco è sceso dentro l'apertura: è lo scorrimento del film. Il palco si attacca sotto la barra della
+    // promozione, se c'è (non in cima allo schermo): contare dal palco e non dall'apertura tiene conto anche di lei
+    const y = limita(palco.getBoundingClientRect().top - radice.getBoundingClientRect().top, 0, L);
     const dt = Math.min(0.1, (ora - prima) / 1000 || 0.016);
     prima = ora;
     // con lo scorrimento morbido del sito (Lenis) la posizione arriva già ammorbidita: niente secondo filtro

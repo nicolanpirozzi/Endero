@@ -13,7 +13,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
   gap: 0 36px;
   padding: 0 36px 0 0;
-  min-height: 100svh;
+  min-height: calc(100svh - var(--promo, 0px));
   color: var(--filo);
   background: var(--parete-in-ombra);  /* dove l'immagine finisce, a destra e in basso, sfuma in questo colore */
   overflow: clip;
@@ -26,14 +26,15 @@
      --alto e --largo: quanto è grande il fotogramma sullo schermo; --su: di quanto sale oltre il bordo;
      --camicia: dove sta la camicia nel fotogramma, in frazione della larghezza (lo stesso numero di
      camicia/film/monta.py); --posto: dove deve cadere nella colonna. */
-  --alto: calc(max(100svh, 420px) / 0.9);
+  --alto: calc(max(100svh - var(--promo, 0px), 420px) / 0.9);
   --largo: calc(var(--alto) * 1.8);
   --su: calc(var(--alto) * -0.08);
   --camicia: 0.395;
   --posto: 54%;
   position: sticky;
-  top: 0;
-  height: 100svh;
+  /* sotto la barra della promozione, se c'è (src/stili/sito.css): la camicia sta intera nello spazio che resta */
+  top: var(--promo, 0px);
+  height: calc(100svh - var(--promo, 0px));
   min-height: 420px;
   /* col dito: di lato si tocca la camicia, in verticale scorre la pagina, con due dita si ingrandisce */
   touch-action: pan-y pinch-zoom;
@@ -284,6 +285,8 @@
     --su: 0px;
     --posto: 50%;
     position: relative;
+    /* qui non sta attaccato: la distanza dalla barra della promozione della regola di base non vale */
+    top: 0;
     height: var(--alto);
     min-height: 0;
     overflow: clip;

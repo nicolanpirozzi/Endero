@@ -43,6 +43,22 @@
   --spazio-sezione: 100px;    /* tra una sezione e l'altra */
   --morbido: cubic-bezier(0.23, 1, 0.32, 1);          /* uscita decisa: comparse, pressioni */
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);     /* movimento sullo schermo: tende, indicatore */
+  /* l'altezza della barra della promozione in cima alla pagina (vedi «barra della promozione»): 0 quando non c'è.
+     Tutto ciò che sta fisso o attaccato in cima (testata, selettore, film dell'apertura, camicia del configuratore…)
+     scende di tanto, e ciò che è alto quanto lo schermo si accorcia di tanto */
+  --promo: 0px;
+}
+
+/* il valore di partenza giusto già senza script (lo script poi lo misura: src/sito.js, `promo`); lo script in linea
+   di <head> toglie data-promo se la promo è finita, e con lui lo spazio */
+:root[data-promo] {
+  --promo: 44px;
+}
+
+@media (max-width: 809px) {
+  :root[data-promo] {
+    --promo: 40px;
+  }
 }
 
 /* ------------------------------------------------------------------ base */
@@ -56,6 +72,9 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* i salti a un punto della pagina (ancore, campi che prendono il fuoco) si fermano sotto la barra della
+     promozione, non dietro */
+  scroll-padding-top: var(--promo);
 }
 
 body {
@@ -452,7 +471,8 @@ button {
 .testata {
   position: absolute;
   z-index: 30;
-  top: 0;
+  /* sotto la barra della promozione, se c'è */
+  top: var(--promo);
   left: 0;
   right: 0;
   display: flex;
@@ -492,6 +512,212 @@ button {
 
 .testata__menu {
   display: none;
+}
+
+/* ------------------------------------------------------------------ barra della promozione */
+/* Promo Natale (contenuti/it/promo.json, src/parti/telaio.mjs): una barra sottile sul blu del logo, attaccata in cima
+   a ogni pagina sopra la testata, che non si chiude. È piena, non di vetro: la testata, ritirandosi, le passa sotto.
+   In fondo un punto filza, la stessa cucitura a tratti della scheda del su misura. Sul computer etichetta, frase,
+   scadenza e tasto in una riga al centro; sul telefono la frase breve a sinistra e il tasto breve a destra.
+   Niente movimento: compare con la pagina e resta ferma. --promo (in :root) dice quanto è alta. */
+
+.promo {
+  position: sticky;
+  z-index: 40;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 22px;
+  min-height: 44px;
+  padding: max(5px, env(safe-area-inset-top)) var(--margine) 6px;
+  padding-left: max(var(--margine), env(safe-area-inset-left));
+  padding-right: max(var(--margine), env(safe-area-inset-right));
+  background:
+    linear-gradient(90deg, rgba(251, 249, 244, 0.32) 0 7px, transparent 7px) 0 calc(100% - 3px) / 12px 1px round no-repeat,
+    var(--blu);
+  color: var(--filo);
+  font-size: 13px;
+  line-height: 1.25;
+  /* resta ferma anche passando da una pagina all'altra: la dissolvenza tocca solo il resto */
+  view-transition-name: promo;
+}
+
+:root:not([data-promo]) .promo {
+  display: none;
+}
+
+.promo__testo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  min-width: 0;
+}
+
+.promo__etichetta {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: var(--raggio-pillola);
+  background: var(--vetro-chiaro);
+  box-shadow: inset 0 0 0 1px var(--bordo-vetro);
+  font-size: 10px;
+  font-weight: 500;
+  font-stretch: 125%;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.promo__frase {
+  font-weight: 400;
+  text-wrap: balance;
+}
+
+.promo__frase-breve {
+  display: none;
+}
+
+/* la scadenza, staccata dalla frase da un trattino sottile */
+.promo__scadenza {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  font-weight: 500;
+  font-stretch: 125%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgba(251, 249, 244, 0.78);
+}
+
+.promo__scadenza::before {
+  content: "";
+  width: 1px;
+  height: 14px;
+  background: rgba(251, 249, 244, 0.32);
+}
+
+/* il tasto: la pillola chiara del sito, più bassa per stare nella barra (con la barra davanti, perché la regola
+   delle pillole del telefono, più avanti, non la riporti a 44 punti) */
+.promo .promo__tasto {
+  flex: none;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 16px;
+  font-size: 11px;
+}
+
+.promo__tasto .icona {
+  width: 12px;
+  height: 12px;
+}
+
+.promo__tasto:focus-visible {
+  outline-color: var(--filo);
+}
+
+.promo__breve {
+  display: none;
+}
+
+/* sul telefono: una riga sola. La frase intera e la scadenza restano per i lettori di schermo */
+@media (max-width: 809px) {
+  .promo {
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 40px;
+    padding-top: max(4px, env(safe-area-inset-top));
+    padding-bottom: 5px;
+    font-size: 12px;
+  }
+
+  .promo--senza-tasto,
+  .promo--senza-tasto .promo__testo {
+    justify-content: center;
+  }
+
+  .promo__testo {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .promo__frase,
+  .promo__scadenza,
+  .promo__resto {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .promo__frase-breve {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 400;
+  }
+
+  .promo__breve {
+    display: inline;
+  }
+
+  .promo__etichetta {
+    height: 20px;
+    padding: 0 8px;
+    font-size: 9px;
+  }
+
+  .promo .promo__tasto {
+    position: relative;
+    height: 28px;
+    padding: 0 10px 0 14px;
+    font-size: 10px;
+  }
+
+  /* la zona da toccare è alta 44 punti anche se la pillola ne misura 28 */
+  .promo__tasto::after {
+    content: "";
+    position: absolute;
+    inset: -8px -6px;
+  }
+}
+
+/* sotto i 430 punti (quasi tutti i telefoni) l'etichetta non ci sta accanto alla frase breve e al tasto: la riga
+   resta frase e tasto, e l'etichetta resta per i lettori di schermo. Dove il tasto non c'è, ci sta */
+@media (max-width: 429px) {
+  .promo:not(.promo--senza-tasto) .promo__etichetta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    box-shadow: none;
+    white-space: nowrap;
+  }
+}
+
+/* sui computer stretti (da 810 a 959 punti) la scadenza manderebbe la riga a capo: resta per i lettori di schermo */
+@media (min-width: 810px) and (max-width: 959px) {
+  .promo:not(.promo--senza-tasto) .promo__scadenza {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* ------------------------------------------------------------------ menu del telefono */
@@ -598,6 +824,13 @@ html.menu-aperto {
   transform: translateY(-110%);
 }
 
+/* con la barra della promozione la testata si ritira fin sotto la barra e non oltre: il suo bordo basso resta dove
+   la barra finisce, così chi misura la testata per non finirle sotto (il riquadro del configuratore) non finisce
+   sotto la barra */
+.js[data-promo] .testata[data-stato="via"] {
+  transform: translateY(-100%);
+}
+
 .js .testata[data-stato="via"]:focus-within {
   transform: none;
 }
@@ -640,8 +873,9 @@ body:has([data-modulo]:focus-within) .pillola-fissa,
   position: sticky;
   bottom: 0;
   z-index: 0;
-  height: 100vh;
-  height: 100svh;
+  /* alto quanto lo schermo sotto la barra della promozione, se c'è */
+  height: calc(100vh - var(--promo));
+  height: calc(100svh - var(--promo));
   min-height: 520px;
   overflow: hidden;
   color: var(--filo);
@@ -745,7 +979,7 @@ body:has([data-modulo]:focus-within) .pillola-fissa,
 .selettore {
   position: sticky;
   z-index: 20;
-  top: 20px;
+  top: calc(20px + var(--promo));
   width: fit-content;
   margin: 6px auto 0;
   padding: 6px;
@@ -759,7 +993,7 @@ body:has([data-modulo]:focus-within) .pillola-fissa,
 }
 
 body[data-barra] .selettore {
-  top: 74px;
+  top: calc(74px + var(--promo));
 }
 
 .selettore__voci {
@@ -1293,6 +1527,16 @@ body[data-barra] .selettore {
   }
 }
 
+/* con la barra della promozione, sui portatili bassi (1366 x 625) sotto il selettore restano 44 punti in meno: la
+   scheda stringe un poco gli spazi tra le sue parti, così si vede ancora intera. Finita la promo torna com'era */
+@media (min-width: 810px) and (max-height: 680px) {
+  :root[data-promo] .scheda-misure--camicia.personalizza {
+    gap: 10px;
+    padding-top: 18px;
+    padding-bottom: 20px;
+  }
+}
+
 /* sugli schermi grandi e alti la scheda cresce un poco (la foto si ferma a 1600 punti e 889 di altezza) */
 @media (min-width: 1600px) and (min-height: 820px) {
   .scheda-misure--camicia.personalizza {
@@ -1420,7 +1664,7 @@ body[data-barra] .selettore {
   display: grid;
   gap: 10px;
   position: sticky;
-  top: 110px;
+  top: calc(110px + var(--promo));
 }
 
 .funziona__testo > .testo {
@@ -2299,15 +2543,17 @@ body[data-barra] .selettore {
 /* con lo script: la sezione resta ferma sullo schermo e ogni foto nuova si scopre dal basso sopra la precedente */
 .mestiere--vivo .mestiere__binario {
   margin: 0;
-  height: calc(100svh + (var(--n) - 1) * 66svh + 34svh);
+  /* il palco è alto quanto lo schermo sotto la barra della promozione (se c'è): il binario è un palco e un terzo,
+     più due terzi di palco per ogni foto dopo la prima */
+  height: calc((100svh - var(--promo)) * 1.34 + (var(--n) - 1) * (100svh - var(--promo)) * 0.66);
 }
 
 .mestiere--vivo .mestiere__palco {
   position: sticky;
-  top: 0;
+  top: var(--promo);
   display: block;
-  height: 100vh;
-  height: 100svh;
+  height: calc(100vh - var(--promo));
+  height: calc(100svh - var(--promo));
   overflow: hidden;
 }
 
@@ -2751,7 +2997,7 @@ body[data-barra] .selettore {
 
 .prodotto__testo {
   position: sticky;
-  top: 96px;
+  top: calc(96px + var(--promo));
   align-self: start;
   display: grid;
   justify-items: start;
@@ -3820,7 +4066,7 @@ html.dialogo-aperto {
 
   /* il selettore diventa una barra a tutta larghezza con il nome della sezione e una freccia */
   .selettore {
-    top: 0;
+    top: var(--promo);
     width: 100%;
     margin: 0;
     padding: 0;
@@ -3829,7 +4075,7 @@ html.dialogo-aperto {
   }
 
   body[data-barra] .selettore {
-    top: 64px;
+    top: calc(64px + var(--promo));
   }
 
   .selettore--indicatore .selettore__indicatore {
@@ -4795,7 +5041,7 @@ html.dialogo-aperto {
 .lookbook__filtro {
   position: sticky;
   z-index: 20;
-  top: 20px;
+  top: calc(20px + var(--promo));
   width: fit-content;
   max-width: calc(100% - 2 * var(--margine));
   margin: 0 auto 44px;
@@ -4810,7 +5056,7 @@ html.dialogo-aperto {
 }
 
 body[data-barra] .lookbook__filtro {
-  top: 74px;
+  top: calc(74px + var(--promo));
 }
 
 .lookbook__filtro ul {
@@ -4986,11 +5232,11 @@ body[data-barra] .lookbook__filtro {
     margin-bottom: 28px;
     padding: 6px var(--margine);
     border-radius: 0;
-    top: 0;
+    top: var(--promo);
   }
 
   body[data-barra] .lookbook__filtro {
-    top: 64px;
+    top: calc(64px + var(--promo));
   }
 
   .lookbook__filtro ul {
