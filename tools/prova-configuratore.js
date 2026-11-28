@@ -51,6 +51,11 @@ const avviso = async (page, nome) => { await page.waitForTimeout(60); return pag
   return { testo: riga.textContent, invalido: el.getAttribute('aria-invalid') === 'true', sotto: r.height > 0 && r.top >= a.top, dentro: r.right <= innerWidth + 1 };
 }, nome); };
 const euro = (n) => `${n.toLocaleString('it-IT')} €`;
+// sconti per quantità (2026-11-28) e Promo Natale (fino al 6 gennaio 2027): le stesse regole di src/configuratore/ordine.mjs
+const PROMO = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contenuti/it/promo.json'), 'utf8'));
+const promoOra = () => PROMO.attiva !== false && Date.now() < Date.parse(PROMO.fine);
+const scontoPer = (n) => Math.max(n >= 10 ? 20 : n >= 5 ? 15 : n >= 3 ? 10 : 0, promoOra() && n >= PROMO.da ? PROMO.sconto : 0);
+const scontato = (prezzo, n) => prezzo * (100 - scontoPer(n)) / 100;
 const valore = (page, nome) => page.evaluate((n) => document.querySelector(`form[data-configuratore] [name="${n}"]:is([type=radio]:checked, :not([type=radio]))`)?.value ?? '', nome);
 // si tocca la scritta della scelta, come una persona (il fondo con i tasti, che resta in vista, può coprire la riga: Playwright scorre finché la trova libera)
 const sceglieRadio = async (page, nome, v) => {
@@ -113,12 +118,15 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       return r.fulfill({ status: risposta.status, contentType: 'application/json', body: JSON.stringify(risposta.body) });
     });
     await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+    // le miniature delle camicie, mandate dopo l'ordine con il gettone della risposta (una per richiesta)
+    const miniature = [];
+    await page.route('**/api/miniatura', async (r) => { miniature.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
     await page.goto(PAGINA + '?senza-passi', { waitUntil: 'networkidle' });
 
     // ------------------------------------------------ all'apertura
     let s = await stato(page);
     controlla(`${formato}: si apre sul passo Camicia, «Passo 1 di 5», un solo H1, niente scorrimento di lato`, s.passi.join() === 'camicia' && /1 di 5/.test(s.conta) && s.corrente === 'camicia' && s.h1 === 1 && s.largo, JSON.stringify(s));
-    controlla(`${formato}: prezzo in vista, 90 € a camicia`, s.camicia === euro(90) && s.totale === euro(90), JSON.stringify(s));
+    controlla(`${formato}: prezzo in vista, 80 € a camicia`, s.camicia === euro(80) && s.totale === euro(80), JSON.stringify(s));
     let a = await page.evaluate(() => ({
       parti: [...document.querySelectorAll('form [data-parte]')].map((x) => x.dataset.parte),
       iniziali: document.querySelector('[data-campo="iniziali"]').dataset.parte || '',
@@ -238,7 +246,7 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
 
     // ------------------------------------------------ sotto-campi e prezzo
     const prezzo = async () => (await stato(page)).camicia;
-    controlla(`${formato}: 0 personalizzazioni → 90 €`, (await prezzo()) === euro(90));
+    controlla(`${formato}: 0 personalizzazioni → 80 €`, (await prezzo()) === euro(80));
     a = await page.evaluate(() => document.querySelector('[data-se="taschino"]').hidden);
     await sceglieRadio(page, 'taschino', 'si');
     const visto = await page.evaluate(() => !document.querySelector('[data-se="taschino"]').hidden);
@@ -300,22 +308,22 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     a = await page.evaluate(() => document.getElementById('finestra-tessuti').querySelector('[data-per]').textContent);
     await colore(page, 'asola_colore', 5);
     controlla(`${formato}: 3 personalizzazioni (taschino, asola, iniziali) + bottone contrasto → 120 €`, (await prezzo()) === euro(120), await prezzo());
-    // bottone personalizzato sotto i 100 pezzi
+    // bottone personalizzato sotto i 600 pezzi
     await sceglieRadio(page, 'bottone', 'personalizzato');
     a = await page.evaluate(() => [...document.querySelectorAll('.voce__avviso')].filter((x) => !x.hidden).map((x) => x.textContent).join());
-    controlla(`${formato}: «Personalizzato» mostra «Ordine minimo: 100 pezzi.»`, a === 'Ordine minimo: 100 pezzi.', a);
+    controlla(`${formato}: «Personalizzato» mostra «Ordine minimo: 600 pezzi.»`, a === 'Ordine minimo: 600 pezzi.', a);
     await avanti(page);
     v = await avviso(page, 'bottone');
-    controlla(`${formato}: con 1 camicia «Continua» si ferma: «${v.testo}»`, /100 pezzi/.test(v.testo) && v.invalido && (await stato(page)).passi.join() === 'camicia', JSON.stringify(v));
-    await page.fill('#campo-quantita', '100');
+    controlla(`${formato}: con 1 camicia «Continua» si ferma: «${v.testo}»`, /600 pezzi/.test(v.testo) && v.invalido && (await stato(page)).passi.join() === 'camicia', JSON.stringify(v));
+    await page.fill('#campo-quantita', '600');
     v = await avviso(page, 'bottone');
-    controlla(`${formato}: scrivendo 100 camicie l'avviso del bottone sparisce subito`, !v.testo && !v.invalido, JSON.stringify(v));
+    controlla(`${formato}: scrivendo 600 camicie l'avviso del bottone sparisce subito`, !v.testo && !v.invalido, JSON.stringify(v));
     s = await stato(page);
-    controlla(`${formato}: 100 camicie × 120 € = ${euro(12000)} nel totale`, s.totale === euro(12000), s.totale);
+    controlla(`${formato}: 600 camicie × 120 € con lo sconto del ${scontoPer(600)}% = ${euro(600 * scontato(120, 600))} nel totale`, s.totale === euro(600 * scontato(120, 600)), s.totale);
     // 999 e oltre
     await page.fill('#campo-quantita', '999');
     a = await page.evaluate(() => ({ piu: document.querySelector('[data-quanti="1"]').disabled, totale: document.querySelector('[data-conto-totale]').textContent, largo: document.documentElement.scrollWidth <= innerWidth }));
-    controlla(`${formato}: 999 camicie: «+» spento, totale ${a.totale} senza uscire dallo schermo`, a.piu && a.totale.replace(/\s/g, ' ') === euro(999 * 120) && a.largo, JSON.stringify(a));
+    controlla(`${formato}: 999 camicie: «+» spento, totale ${a.totale} senza uscire dallo schermo`, a.piu && a.totale.replace(/\s/g, ' ') === euro(999 * scontato(120, 999)) && a.largo, JSON.stringify(a));
     await page.fill('#campo-quantita', '3 camicie');
     a = await valore(page, 'quantita');
     controlla(`${formato}: nella quantità restano solo le cifre`, a === '3', a);
@@ -387,15 +395,15 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.fill('#campo-quantita', '1');
     for (const n of ['taschino', 'asola', 'iniziali']) await sceglieRadio(page, n, 'no');
     s = await stato(page);
-    controlla(`${formato}: tornando indietro nulla si perde; 1 camicia base: ${s.totale}`, s.totale === euro(90) && (await valore(page, 'tessuto')) && (await valore(page, 'giro_collo')) === MISURE.giro_collo, JSON.stringify(s));
+    controlla(`${formato}: tornando indietro nulla si perde; 1 camicia base: ${s.totale}`, s.totale === euro(80) && (await valore(page, 'tessuto')) && (await valore(page, 'giro_collo')) === MISURE.giro_collo, JSON.stringify(s));
     await page.click('[data-vai="spedizione"]');
     s = await stato(page);
     controlla(`${formato}: dal nome in cima si torna al passo Spedizione (i passi di mezzo vanno bene)`, s.passi.join() === 'spedizione', JSON.stringify(s));
     a = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-prezzo-modo]')].map((x) => [x.dataset.prezzoModo, x.textContent.replace(/\s/g, ' ')])));
-    controlla(`${formato}: con 90 € le spedizioni costano 30 € (5 giorni) e 15 € (7 giorni)`, a.cinque === euro(30) && a.sette === euro(15), JSON.stringify(a));
+    controlla(`${formato}: con 80 € le spedizioni costano 30 € (5 giorni) e 15 € (7 giorni)`, a.cinque === euro(30) && a.sette === euro(15), JSON.stringify(a));
     await sceglieRadio(page, 'spedizione', 'cinque');
     a = await page.evaluate(() => ({ indirizzo: !document.querySelector('.indirizzo').hidden, chi: document.querySelector('[name="destinatario"]').value, totale: document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' ') }));
-    controlla(`${formato}: con la spedizione compare l'indirizzo, «destinatario» già «${a.chi}», totale ${a.totale}`, a.indirizzo && a.chi === 'Mario Rossi' && a.totale === euro(120), JSON.stringify(a));
+    controlla(`${formato}: con la spedizione compare l'indirizzo, «destinatario» già «${a.chi}», totale ${a.totale}`, a.indirizzo && a.chi === 'Mario Rossi' && a.totale === euro(110), JSON.stringify(a));
     await avanti(page);
     a = await page.evaluate(() => ['indirizzo', 'cap', 'citta', 'provincia'].map((n) => document.getElementById(`campo-${n}-errore`).textContent));
     controlla(`${formato}: indirizzo vuoto → avvisi su via, CAP, città, provincia`, a.every(Boolean), JSON.stringify(a));
@@ -412,8 +420,8 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
 
     // ------------------------------------------------ Pagamento
     s = await stato(page);
-    a = await page.evaluate(() => ({ testo: document.querySelector('[data-riepilogo]').innerText, totale: document.querySelector('[data-conti-totale]').textContent.replace(/\s/g, ' '), tasto: document.querySelector('[data-avanti]').textContent }));
-    controlla(`${formato}: passo Pagamento: riepilogo con tessuto, collo, misure, dati e indirizzo; totale ${a.totale}; il tasto dice «${a.tasto}»`, s.passi.join() === 'pagamento' && /Francese/.test(a.testo) && /41 cm/.test(a.testo) && /Mario Rossi/.test(a.testo) && /80014 Giugliano/.test(a.testo) && a.totale === euro(120) && /pagamento/i.test(a.tasto), JSON.stringify({ s, ...a }).slice(0, 400));
+    a = await page.evaluate(() => ({ testo: document.querySelector('[data-riepilogo]').innerText, totale: document.querySelector('[data-conti-righe] .conti__riga--totale dd')?.textContent.replace(/\s/g, ' '), tasto: document.querySelector('[data-avanti]').textContent }));
+    controlla(`${formato}: passo Pagamento: riepilogo con tessuto, collo, misure, dati e indirizzo; totale ${a.totale}; il tasto dice «${a.tasto}»`, s.passi.join() === 'pagamento' && /Francese/.test(a.testo) && /41 cm/.test(a.testo) && /Mario Rossi/.test(a.testo) && /80014 Giugliano/.test(a.testo) && a.totale === euro(110) && /pagamento/i.test(a.tasto), JSON.stringify({ s, ...a }).slice(0, 400));
     if (formato === 'computer' || formato === 'telefono') await foto(page, `configuratore-pagamento-${formato}`);
     // ricarica a metà: resta tutto, sullo stesso passo
     await page.reload({ waitUntil: 'networkidle' });
@@ -439,28 +447,8 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 3000 }).catch(() => {});
     await page.waitForTimeout(200);
     a = await page.evaluate(() => document.querySelector('[data-esito]').textContent);
-    controlla(`${formato}: invia i dati in JSON (tessuto, misure, spedizione, consenso)`, inviato && inviato.tessuto && inviato.giro_collo === '41' && inviato.spedizione === 'cinque' && inviato.privacy === 'si', JSON.stringify(inviato).slice(0, 200));
+    controlla(`${formato}: invia i dati in JSON (tessuto, misure, spedizione, consenso), con la camicia nell'elenco e senza miniatura dentro`, inviato && inviato.tessuto && inviato.giro_collo === '41' && inviato.spedizione === 'cinque' && inviato.privacy === 'si' && Array.isArray(inviato.camicie) && inviato.camicie.length === 1 && inviato.camicie[0].collo === 'francese' && !('immagine' in inviato), JSON.stringify(inviato).slice(0, 200));
     controlla(`${formato}: { pagamento: 'non_attivo' } → «${a}»`, /non è ancora attivo/.test(a), a);
-    // la miniatura della camicia per le email (src/configuratore/miniatura.js): un JPEG quadrato di 1200 punti, con la
-    // scheda di vetro (blu agli angoli) e la camicia tinta al centro (non il blu della parete)
-    {
-      const foto = inviato?.immagine || '';
-      const m = foto.startsWith('data:image/jpeg;base64,') ? await page.evaluate(async (src) => {
-        const im = new Image();
-        im.src = src;
-        await im.decode();
-        const c = document.createElement('canvas');
-        c.width = im.naturalWidth; c.height = im.naturalHeight;
-        const g = c.getContext('2d');
-        g.drawImage(im, 0, 0);
-        const px = (x, y) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3);
-        return { lato: [im.naturalWidth, im.naturalHeight], angolo: px(20, 20), centro: px(600, 640) };
-      }, foto) : null;
-      const blu = (p) => p && p[2] > p[0] + 30 && p[2] > p[1];
-      controlla(`${formato}: con l'ordine parte la miniatura della camicia (JPEG 1200 × 1200, vetro blu, camicia al centro)`,
-        m && m.lato.join() === '1200,1200' && blu(m.angolo) && m.centro.some((v, i) => Math.abs(v - m.angolo[i]) > 40) && foto.length < 410000,
-        JSON.stringify(m) + ' ' + foto.length);
-    }
     // 503 del server locale
     risposta = { status: 503, body: { ok: false, errore: 'x' } };
     await avanti(page);
@@ -505,9 +493,36 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.click('[data-vai="pagamento"]');
     await page.waitForTimeout(250);
     // pagamento aperto: si va a Stripe
-    risposta = { status: 200, body: { ok: true, vai: '/stripe-finto/sessione' } };
-    await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 5000 }).catch(() => {}), avanti(page)]);
+    risposta = { status: 200, body: { ok: true, vai: '/stripe-finto/sessione', miniature: { o: 'a'.repeat(32), t: 'b'.repeat(32) } } };
+    await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 15000 }).catch(() => {}), avanti(page)]);
     controlla(`${formato}: { ok, vai } → si apre il pagamento`, /stripe-finto/.test(page.url()), page.url());
+    // la miniatura della camicia per le email (src/configuratore/miniatura.js): prima di aprire il pagamento, a
+    // /api/miniatura con il gettone; un JPEG quadrato di 1200 punti, con la scheda di vetro (blu agli angoli) e la
+    // camicia al centro (non il blu della parete)
+    {
+      const una = miniature.find((x) => x.n === 0);
+      const foto = una?.immagine || '';
+      const m = foto.startsWith('data:image/jpeg;base64,') ? await (async () => {
+        const p2 = await contesto.newPage();
+        const r2 = await p2.evaluate(async (src) => {
+          const im = new Image();
+          im.src = src;
+          await im.decode();
+          const c = document.createElement('canvas');
+          c.width = im.naturalWidth; c.height = im.naturalHeight;
+          const g = c.getContext('2d');
+          g.drawImage(im, 0, 0);
+          const px = (x, y) => [...g.getImageData(x, y, 1, 1).data].slice(0, 3);
+          return { lato: [im.naturalWidth, im.naturalHeight], angolo: px(20, 20), centro: px(600, 640) };
+        }, foto);
+        await p2.close();
+        return r2;
+      })() : null;
+      const blu = (p) => p && p[2] > p[0] + 30 && p[2] > p[1];
+      controlla(`${formato}: prima del pagamento parte la miniatura della camicia, con il gettone (JPEG 1200 × 1200, vetro blu, camicia al centro)`,
+        miniature.length === 1 && una?.o === 'a'.repeat(32) && una?.t === 'b'.repeat(32) && m && m.lato.join() === '1200,1200' && blu(m.angolo) && m.centro.some((v, i) => Math.abs(v - m.angolo[i]) > 40) && foto.length < 410000,
+        JSON.stringify(m) + ' ' + foto.length + ' ' + miniature.length);
+    }
     // si torna senza pagare
     await page.goto(PAGINA + '?ordine=annullato&senza-passi', { waitUntil: 'networkidle' });
     s = await stato(page);
@@ -690,6 +705,84 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await contesto.close();
   }
 
+  // ------------------------------------------------ più camicie nello stesso ordine (2026-11-28)
+  console.log('\nPiù camicie, sconti e Promo Natale');
+  for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
+    const { contesto, page, errori } = await nuovo(opzioni);
+    const mandate = [];
+    let corpo = null;
+    await page.route('**/api/ordine', async (r) => { corpo = JSON.parse(r.request().postData() || '{}'); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: '/stripe-finto/sessione', miniature: { o: 'c'.repeat(32), t: 'd'.repeat(32) } }) }); });
+    await page.route('**/api/miniatura', async (r) => { mandate.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+    await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+    await page.goto(PAGINA + '?senza-passi', { waitUntil: 'networkidle' });
+    const vede = () => page.evaluate(() => ({
+      voci: [...document.querySelectorAll('.carrello__voce')].map((x) => ({ nome: x.querySelector('.carrello__nome').textContent, corrente: x.classList.contains('carrello__voce--corrente'), prezzo: x.querySelector('.carrello__prezzo').textContent.replace(/\s/g, ' ') })),
+      elenco: !document.querySelector('[data-carrello]').hidden, spinta: document.querySelector('[data-spinta]').hidden ? '' : document.querySelector('[data-spinta]').textContent,
+      sconto: document.querySelector('[data-conto-sconto]').hidden ? '' : document.querySelector('[data-conto-sconto]').textContent,
+      totale: document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' '), quantita: document.querySelector('#campo-quantita').value,
+      tessuto: document.querySelector('form[data-configuratore] [name="tessuto"]:not(select)')?.value ?? '', largo: document.documentElement.scrollWidth <= innerWidth,
+    }));
+    let v = await vede();
+    controlla(`${formato}: con una camicia l'elenco non c'è; «Aggiungi un'altra camicia» sì, con quanto manca allo sconto`, !v.elenco && /Ancora 2 e hai il 10%/.test(v.spinta), JSON.stringify(v));
+    // «Aggiungi» con la camicia da finire: si ferma sul tessuto
+    await page.click('[data-aggiungi]');
+    v = await vede();
+    let w = await avviso(page, 'tessuto');
+    controlla(`${formato}: «Aggiungi» con la camicia senza tessuto si ferma con l'avviso sul tessuto`, !v.elenco && w.invalido && !!w.testo, JSON.stringify(w));
+    await tessuto(page, 'tessuto', 0);
+    await page.selectOption('#campo-collo', 'francese');
+    await page.click('[data-aggiungi]');
+    await page.waitForTimeout(250);
+    v = await vede();
+    controlla(`${formato}: «Aggiungi»: due camicie in elenco, la seconda si sta creando, parte dalla prima senza tessuto e con 1 pezzo`, v.elenco && v.voci.length === 2 && v.voci[1].corrente && !v.voci[0].corrente && v.tessuto === '' && v.quantita === '1' && (await valore(page, 'collo')) === 'francese', JSON.stringify(v));
+    await tessuto(page, 'tessuto', 3);
+    await page.fill('#campo-quantita', '4');
+    await page.waitForTimeout(150);
+    v = await vede();
+    const p5 = scontato(80, 5);
+    controlla(`${formato}: 1 + 4 camicie: sconto del ${scontoPer(5)}% su tutte, ${euro(5 * p5)} in totale`, v.sconto === `−${scontoPer(5)}%` && v.totale === euro(5 * p5) && v.voci[1].prezzo === euro(4 * p5) && v.largo, JSON.stringify(v));
+    // «Modifica» della prima: i suoi campi tornano
+    await page.click('[data-apri-camicia="0"]');
+    await page.waitForTimeout(250);
+    v = await vede();
+    controlla(`${formato}: «Modifica» della prima: i suoi campi tornano (1 pezzo), la seconda resta in elenco`, v.voci[0].corrente && v.quantita === '1' && !!v.tessuto && v.voci.length === 2, JSON.stringify(v));
+    // una terza e poi via: «Togli»
+    await page.click('[data-aggiungi]');
+    await page.waitForTimeout(200);
+    await page.click('[data-togli-camicia="2"]');
+    await page.waitForTimeout(200);
+    v = await vede();
+    controlla(`${formato}: «Togli» la camicia appena aggiunta: ne restano due`, v.voci.length === 2, JSON.stringify(v));
+    // ricarica: le camicie restano
+    await page.reload({ waitUntil: 'networkidle' });
+    v = await vede();
+    controlla(`${formato}: ricaricando la pagina le due camicie restano`, v.voci.length === 2 && v.totale === euro(5 * p5), JSON.stringify(v));
+    // fino al pagamento: un riepilogo per camicia, lo sconto nei conti, una miniatura per camicia
+    await avanti(page);
+    for (const [k, x] of Object.entries(MISURE)) await page.fill(`#campo-${k}`, x);
+    await avanti(page);
+    await page.fill('#campo-nome', 'Mario Rossi');
+    await page.fill('#campo-telefono', '333 123 4567');
+    await page.fill('#campo-email', 'mario.rossi@gmail.com');
+    await avanti(page);
+    await sceglieRadio(page, 'spedizione', 'ritiro');
+    await avanti(page);
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-foto-camicia]')].every((x) => !x.hidden), null, { timeout: 20000 }).catch(() => {});
+    const rp = await page.evaluate(() => ({
+      parti: [...document.querySelectorAll('.riepilogo__parte--camicia .riepilogo__titolo')].map((x) => x.textContent),
+      foto: [...document.querySelectorAll('[data-foto-camicia]')].map((x) => !x.hidden),
+      conti: [...document.querySelectorAll('[data-conti-righe] .conti__riga')].map((x) => x.textContent.replace(/\s+/g, ' ').trim()),
+    }));
+    controlla(`${formato}: riepilogo con «Camicia 1» e «Camicia 2», ognuna con la sua miniatura`, rp.parti.join() === 'Camicia 1,Camicia 2' && rp.foto.every(Boolean) && rp.foto.length === 2, JSON.stringify(rp));
+    controlla(`${formato}: nei conti una riga per camicia a prezzo pieno, lo sconto e il totale`, rp.conti.length === 5 && /^Camicia 1 · 1 × 80/.test(rp.conti[0]) && /^Camicia 2 · 4 × 80/.test(rp.conti[1]) && new RegExp(scontoPer(5) === 30 ? 'Promo Natale: sconto 30%' : 'Sconto 15% per 5 camicie').test(rp.conti[2]) && rp.conti[4].includes(euro(5 * p5).replace(/\s/g, ' ')), JSON.stringify(rp.conti));
+    await page.locator('.configura__consenso label').click({ position: { x: 10, y: 10 } });
+    await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 20000 }).catch(() => {}), avanti(page)]);
+    controlla(`${formato}: l'ordine parte con le due camicie in elenco`, corpo && corpo.camicie?.length === 2 && corpo.camicie[1].quantita === '4' && corpo.camicie[0].collo === 'francese', JSON.stringify(corpo?.camicie)?.slice(0, 200));
+    controlla(`${formato}: prima del pagamento, una miniatura per camicia con il gettone (n 0 e 1, due immagini diverse)`, mandate.length === 2 && mandate.map((x) => x.n).sort().join() === '0,1' && mandate.every((x) => x.o === 'c'.repeat(32) && x.t === 'd'.repeat(32) && /^data:image\/jpeg;base64,/.test(x.immagine)) && mandate[0].immagine !== mandate[1].immagine && /stripe-finto/.test(page.url()), `${mandate.length} ${page.url()}`);
+    controlla(`${formato}: nessun errore nella console`, !errori.length, errori.join(' | ').slice(0, 300));
+    await contesto.close();
+  }
+
   // ------------------------------------------------ senza JavaScript
   console.log('\nSenza JavaScript');
   {
@@ -705,12 +798,14 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         colore: !!f.querySelector('select[name="asola_colore"] option[value="rosso"]'), nascosti: [...f.querySelectorAll('[data-valore]')].every((x) => x.disabled),
         sotto: [...f.querySelectorAll('.voce__sotto, .indirizzo')].every((x) => x.getBoundingClientRect().height > 0),
         invia: !!f.querySelector('.passo__invia button[type="submit"]') && f.querySelector('.passo__invia').getBoundingClientRect().height > 0,
+        carrello: [...f.querySelectorAll('[data-carrello], [data-aggiungi-box]')].every((x) => x.getBoundingClientRect().height === 0),
         largo: document.documentElement.scrollWidth <= innerWidth,
       };
     });
     controlla('senza script: un modulo solo verso /api/ordine (post) con i cinque passi uno sotto l\'altro', a.azione === '/api/ordine' && a.metodo === 'post' && a.passi === 5 && a.largo, JSON.stringify(a));
     controlla('senza script: il tessuto è un menu con un gruppo per tipo; tessuti e colori dei sotto-campi ci sono; i campi nascosti dello script sono spenti', a.tessuto >= 2 && a.taschino && a.colore && a.nascosti, JSON.stringify(a));
     controlla('senza script: i sotto-campi e l\'indirizzo sono in vista, e c\'è il tasto per inviare', a.sotto && a.invia, JSON.stringify(a));
+    controlla('senza script: una camicia sola (l\'elenco e «Aggiungi» non ci sono)', a.carrello, JSON.stringify(a));
     await contesto.close();
   }
 

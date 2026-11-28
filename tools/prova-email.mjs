@@ -158,6 +158,29 @@ console.log('Ordine del configuratore (dati inventati)');
     controlla('al cliente: «Le tue misure» con le misure scritte, in centimetri, senza giro né taglia', /Le tue misure/.test(b.html) && /56 cm/.test(b.html) && /80,5 cm/.test(b.html) && !/giro 112/.test(b.html) && /Le tue misure\n(.+\n){1,}/.test(b.testo));
   }
 
+  {
+    // l'ordine di prima del 2026-11-28 (una camicia nei campi in cima, conti in euro): gli importi ci sono lo stesso
+    controlla('ordine di prima: la riga delle camicie e il totale', /2 × 120\s€/.test(a.html) && /2 × 120\s€/.test(b.html) && /240\s€/.test(b.html));
+    // più camicie (2026-11-28): ognuna con le sue scelte, i suoi tessuti e la sua miniatura; lo sconto in una riga
+    const M = readFileSync(join(RADICE, 'tools/dati-prova/miniatura-1200.jpg')).toString('base64');
+    const camicia1 = { quantita: 2, tessuto: 't0501', collo: 'francese', taschino: null, asola: null, bottone: 'tinta', filato_bottone: null, iniziali: null, interno_collo: null, interno_polso: null, polsino: null };
+    const camicia2 = { ...camicia1, quantita: 1, tessuto: 't0201', collo: 'italiano', taschino: { tessuto: 't0502' } };
+    const o2 = { camicie: [camicia1, camicia2], misure: o.misure, cliente: o.cliente, spedizione: { modo: 'ritiro' },
+      conti: { righe: [{ personalizzazioni: [], prezzo: 80, unitario: 7200, quantita: 2, importo: 14400 }, { personalizzazioni: ['taschino'], prezzo: 100, unitario: 9000, quantita: 1, importo: 9000 }],
+        quantita: 3, sconto: { percento: 10, promo: false }, pieno: 26000, capi: 23400, risparmio: 2600, spedizione: 0, gratis: false, totale: 23400 } };
+    const d2 = { ...dati, ordine: o2, pagatoCentesimi: 23400, totaleCentesimi: 23400, miniature: [M, M] };
+    const e2 = ordinePerEndero(d2), c2 = ordinePerCliente(d2);
+    controlla('più camicie, a Endero: «Camicia 1 di 2» e «Camicia 2 di 2», ognuna con la sua foto e i suoi tessuti', /Camicia 1 di 2/.test(e2.html) && /Camicia 2 di 2/.test(e2.html) && e2.html.includes('src="cid:camicia-endero"') && e2.html.includes('src="cid:camicia-endero-2"') && /t0201\.webp/.test(e2.html) && /t0502\.webp/.test(e2.html));
+    controlla('più camicie: due allegati in linea, uno per camicia', e2.allegati.length === 2 && e2.allegati.map((x) => `${x.filename}:${x.content_id}`).join() === 'camicia-1.jpg:camicia-endero,camicia-2.jpg:camicia-endero-2' && c2.allegati.length === 2);
+    controlla('più camicie, al cliente: in cima la foto di sempre, ogni camicia con la sua sopra le sue scelte', /testata-ordine-\d+\.jpg/.test(c2.html) && c2.html.includes('src="cid:camicia-endero"') && c2.html.includes('src="cid:camicia-endero-2"') && /Camicia 2 di 2/.test(c2.html) && c2.html.indexOf('cid:camicia-endero-2') < c2.html.lastIndexOf('Camicia 2 di 2'));
+    controlla('più camicie: importi per camicia, lo sconto, il totale', /Camicia 1/.test(c2.html) && /2 × 80\s€/.test(c2.html) && /1 × 100\s€/.test(c2.html) && /Sconto 10% per 3 camicie/.test(c2.html) && /−26\s€/.test(c2.html) && /234\s€/.test(c2.html));
+    controlla('più camicie: anche nel testo semplice', /Camicia 2 di 2/.test(c2.testo) && /Sconto 10% per 3 camicie/.test(c2.testo) && /CAMICIA 2 DI 2/.test(e2.testo));
+    controlla('più camicie: in anteprima a Endero «3 camicie»', /3 camicie/.test(e2.html.slice(0, 4000)));
+    const promo2 = ordinePerCliente({ ...d2, ordine: { ...o2, conti: { ...o2.conti, sconto: { percento: 30, promo: true } } } });
+    controlla('la Promo Natale ha il suo nome nella riga dello sconto', /Promo Natale: sconto 30%/.test(promo2.html));
+    controlla('una miniatura che manca: la camicia resta, senza foto', (() => { const x = ordinePerEndero({ ...d2, miniature: [undefined, M] }); return x.allegati.length === 1 && x.allegati[0].content_id === 'camicia-endero-2' && /Camicia 1 di 2/.test(x.html) && !x.html.includes('src="cid:camicia-endero"'); })());
+  }
+
   const spedite2 = [];
   globalThis.fetch = async (url, opzioni) => { spedite2.push(JSON.parse(opzioni.body)); return new Response('{}', { status: 200 }); };
   let es = await avvisaOrdine({ RESEND_API_KEY: 'finta', EMAIL_DESTINATARIO: 'tutti@esempio.it' }, dati);

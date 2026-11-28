@@ -21,6 +21,7 @@ import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
 import promo from '../contenuti/it/promo.json';
 import { numeroInternazionale, controlla } from '../src/controlli.mjs';
+import { ordineDiOggi } from '../src/configuratore/ordine.mjs';
 
 const BLU = '#0f285e', CARTA = '#faf9f7', PANNELLO = '#eceae5', FILO = '#fbf9f4', TENUE = '#5b6b8c';
 const CARATTERE = `'Archivo', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
@@ -525,7 +526,8 @@ export function misureOrdine(o) {
  */
 export function ordinePerEndero(dati) {
   const a = testi.ordine.a_endero, v = a.voci;
-  const o = dati.ordine || {};
+  // (un ordine salvato prima del 2026-11-28, con una camicia sola nei campi in cima, nella forma di oggi)
+  const o = ordineDiOggi(dati.ordine || {});
   const cl = o.cliente || {};
   const nome = inRiga(cl.nome);
   const numeroTel = numeroInternazionale(cl.telefono);
@@ -602,7 +604,7 @@ export function ordinePerEndero(dati) {
 /** La conferma dell'ordine per il cliente: nomi dei tessuti del sito (mai quelli veri), consegna, totale, WhatsApp. */
 export function ordinePerCliente(dati) {
   const t = testi.ordine.al_cliente;
-  const o = dati.ordine || {};
+  const o = ordineDiOggi(dati.ordine || {});
   const saluto = riempi(t.saluto, { nome: inRiga(o.cliente?.nome).split(' ')[0] || '' });
   const whatsapp = `${sito.contatti.whatsapp_link}?text=${encodeURIComponent(riempi(t.whatsapp_testo, { numero: dati.numero }))}`;
   const etichetta = riempi(t.etichetta, { numero: dati.numero });

@@ -218,10 +218,10 @@ console.log('L\'ordine del configuratore');
   controlla('con la chiave: si apre il pagamento e la pagina riceve l\'indirizzo di Stripe', r.status === 200 && j.ok && /^https:\/\/checkout\.stripe\.com\//.test(j.vai || ''), JSON.stringify(j));
   let riga = db.prepare('SELECT * FROM ordini ORDER BY n DESC').get();
   controlla('salvato «da pagare», con numero leggibile e id non indovinabile', riga?.stato === 'da_pagare' && /^E-\d{4}-000001$/.test(riga.numero) && /^[0-9a-f]{32}$/.test(riga.id), JSON.stringify({ stato: riga?.stato, numero: riga?.numero, id: riga?.id }));
-  controlla('prezzo rifatto dal Worker (150 € × 2, spedizione gratis sopra 200): quello del browser non conta', riga.camicia_centesimi === 15000 && riga.quantita === 2 && riga.spedizione_centesimi === 0 && riga.totale_centesimi === 30000, `${riga.camicia_centesimi} × ${riga.quantita} + ${riga.spedizione_centesimi} = ${riga.totale_centesimi}`);
+  controlla('prezzo rifatto dal Worker (150 € × 2, spedizione gratis sopra 200): quello del browser non conta', riga.camicia_centesimi === 30000 && riga.quantita === 2 && riga.spedizione_centesimi === 0 && riga.totale_centesimi === 30000, `${riga.camicia_centesimi} (${riga.quantita} camicie) + ${riga.spedizione_centesimi} = ${riga.totale_centesimi}`);
   controlla('la sessione di Stripe è salvata sull\'ordine', riga.sessione === 'cs_test_1', riga.sessione);
   const pulito = JSON.parse(riga.ordine);
-  controlla('nell\'ordine salvato non ci sono campi inventati dal browser', !('prezzo' in pulito) && pulito.conti.totale === 300 && pulito.iniziali.lettere === 'MP');
+  controlla('nell\'ordine salvato non ci sono campi inventati dal browser', !('prezzo' in pulito) && pulito.conti.totale === 30000 && pulito.camicie[0].iniziali.lettere === 'MP');
   const t = JSON.parse(riga.taglia || '{}');
   controlla('taglia calcolata con la tabella riservata (le larghezze raddoppiate): «Taglia 41 · manica −6 cm»', t.riga === 'Taglia 41 · manica −6 cm' && t.daVerificare === false, JSON.stringify(t));
   let s = aStripe[0];
@@ -236,8 +236,33 @@ console.log('L\'ordine del configuratore');
   // un ordine con la spedizione che si paga: due righe a Stripe
   r = await manda(env, { ...ORDINE, ...SPEDIRE, quantita: '1' });
   s = aStripe[1];
-  controlla('spedizione in 5 giorni a 90 €: 9000 + una riga di spedizione da 3000', (await r.json()).ok && s.corpo.get('line_items[0][price_data][unit_amount]') === '9000' && s.corpo.get('line_items[1][price_data][unit_amount]') === '3000' && s.corpo.get('line_items[1][quantity]') === '1', s && [...s.corpo].filter(([k]) => k.startsWith('line_items')).map((x) => x.join('=')).join('&'));
+  controlla('spedizione in 5 giorni a 80 €: 8000 + una riga di spedizione da 3000', (await r.json()).ok && s.corpo.get('line_items[0][price_data][unit_amount]') === '8000' && s.corpo.get('line_items[1][price_data][unit_amount]') === '3000' && s.corpo.get('line_items[1][quantity]') === '1', s && [...s.corpo].filter(([k]) => k.startsWith('line_items')).map((x) => x.join('=')).join('&'));
   controlla('numeri d\'ordine in fila', db.prepare('SELECT numero FROM ordini ORDER BY n DESC').get().numero.endsWith('000002'));
+
+  // più camicie (2026-11-28): una riga a Stripe per camicia, al prezzo scontato (3 camicie: −10%)
+  const CAMICIA_A = { ...ORDINE, quantita: '2' }, CAMICIA_B = { ...ORDINE, quantita: '1', collo: 'italiano', taschino: 'si', taschino_tessuto: T2 };
+  r = await manda(env, { ...ORDINE, ...SPEDIRE, camicie: [CAMICIA_A, CAMICIA_B] });
+  j = await r.json();
+  s = aStripe.at(-1);
+  riga = db.prepare('SELECT * FROM ordini ORDER BY n DESC').get();
+  controlla('più camicie: una riga a Stripe per camicia, prezzo già scontato, spedizione gratis', j.ok && s.corpo.get('line_items[0][price_data][unit_amount]') === '7200' && s.corpo.get('line_items[0][quantity]') === '2' && s.corpo.get('line_items[1][price_data][unit_amount]') === '9000' && s.corpo.get('line_items[1][quantity]') === '1' && s.corpo.get('line_items[0][price_data][product_data][name]') === 'Camicia su misura Endero 1' && /sconto 10% compreso/.test(s.corpo.get('line_items[0][price_data][product_data][description]')) && !s.corpo.has('line_items[2][price_data][unit_amount]'), [...s.corpo].filter(([k]) => k.startsWith('line_items')).map((x) => x.join('=')).join('&'));
+  controlla('più camicie: salvate con i loro conti (3 camicie, 234 €)', riga.quantita === 3 && riga.totale_centesimi === 23400 && JSON.parse(riga.ordine).camicie.length === 2 && JSON.parse(riga.ordine).camicie[1].taschino.tessuto === T2, `${riga.quantita} ${riga.totale_centesimi}`);
+  controlla('più camicie: la pagina riceve il gettone per mandare le miniature', j.miniature?.o === riga.id && /^[0-9a-f]{32}$/.test(j.miniature?.t || '') && riga.gettone === j.miniature.t);
+  {
+    // 5 camicie: Promo Natale (fino al 6 gennaio 2027) o, dopo, lo sconto del 15%
+    const promo = Date.now() < Date.parse(JSON.parse(readFileSync(join(RADICE, 'contenuti/it/promo.json'), 'utf8')).fine);
+    j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: '5' }] })).json();
+    controlla(`5 camicie: sconto del ${promo ? '30% (Promo Natale)' : '15%'}`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === (promo ? '5600' : '6800'), aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]'));
+  }
+  j = await (await manda(env, { ...ORDINE, camicie: Array(11).fill(CAMICIA_A) })).json();
+  controlla('più di 10 camicie diverse: rifiutato con una frase', j.ok === false && typeof j.errori?.camicie === 'string', JSON.stringify(j.errori));
+  j = await (await manda(env, { ...ORDINE, camicie: [CAMICIA_A, { ...CAMICIA_B, tessuto: 'z999' }] })).json();
+  controlla('una camicia sbagliata nell\'elenco: l\'errore sotto il suo numero', j.ok === false && Array.isArray(j.errori?.camicie) && !!j.errori.camicie[1]?.tessuto && !Object.keys(j.errori.camicie[0]).length, JSON.stringify(j.errori));
+  j = await (await manda(env, { ...ORDINE, camicie: [{ ...CAMICIA_A, bottone: 'personalizzato', quantita: '300' }, { ...CAMICIA_B, bottone: 'personalizzato', quantita: '299' }] })).json();
+  controlla('bottone personalizzato: 300 + 299 camicie non bastano (minimo 600 sull\'ordine)', j.ok === false && !!j.errori?.bottone, JSON.stringify(j.errori));
+  j = await (await manda(env, { ...ORDINE, camicie: [{ ...CAMICIA_A, bottone: 'personalizzato', quantita: '300', prezzo: '1', sconto: '99' }, { ...CAMICIA_B, bottone: 'personalizzato', quantita: '300' }] })).json();
+  riga = db.prepare('SELECT * FROM ordini ORDER BY n DESC').get();
+  controlla('bottone personalizzato: 300 + 300 vanno; i campi inventati dentro una camicia si buttano', j.ok && !('prezzo' in JSON.parse(riga.ordine).camicie[0]) && riga.quantita === 600, JSON.stringify(j).slice(0, 200));
 
   // ordini sbagliati: niente salvato, niente Stripe
   const primaS = aStripe.length, primaO = quanti(db);
@@ -361,14 +386,14 @@ console.log('L\'ordine del configuratore');
     const paga = (dati, origine = SITO) => vai(`${SITO}/api/pagamento-prova`, { method: 'POST', body: new URLSearchParams(dati), headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: origine } });
     rp = await vai(u.toString());
     const html = await rp.text();
-    controlla('la pagina di prova dice chiaro che non si addebita nulla, con numero e totale', rp.status === 200 && /Pagamento di prova/.test(html) && /non ti addebitiamo nulla/.test(html) && html.includes(rigaP.numero) && /90,00\s€/.test(html), html.slice(0, 160));
+    controlla('la pagina di prova dice chiaro che non si addebita nulla, con numero e totale', rp.status === 200 && /Pagamento di prova/.test(html) && /non ti addebitiamo nulla/.test(html) && html.includes(rigaP.numero) && /80,00\s€/.test(html), html.slice(0, 160));
     rp = await vai(`${SITO}/api/pagamento-prova?o=${rigaP.id}&t=${'0'.repeat(32)}`);
     controlla('con un gettone sbagliato: «non trovato», e l\'ordine resta da pagare', rp.status === 404 && dbP.prepare('SELECT stato FROM ordini').get().stato === 'da_pagare');
     rp = await paga({ o: u.searchParams.get('o'), t: u.searchParams.get('t') }, 'https://altro.example');
     controlla('da un altro sito: rifiutato', rp.status === 403 && dbP.prepare('SELECT stato FROM ordini').get().stato === 'da_pagare');
     rp = await paga({ o: u.searchParams.get('o'), t: u.searchParams.get('t') });
     const dopoP = dbP.prepare('SELECT stato, pagamento, pagato_centesimi, email_inviate FROM ordini').get();
-    controlla('«Completa il pagamento di prova»: pagato (pagamento «prova»), e si torna al grazie', rp.status === 303 && rp.headers.get('Location') === '/camicie-su-misura/configuratore/?ordine=fatto' && dopoP.stato === 'pagato' && dopoP.pagamento === 'prova' && dopoP.pagato_centesimi === 9000 && dopoP.email_inviate === 1, JSON.stringify(dopoP));
+    controlla('«Completa il pagamento di prova»: pagato (pagamento «prova»), e si torna al grazie', rp.status === 303 && rp.headers.get('Location') === '/camicie-su-misura/configuratore/?ordine=fatto' && dopoP.stato === 'pagato' && dopoP.pagamento === 'prova' && dopoP.pagato_centesimi === 8000 && dopoP.email_inviate === 1, JSON.stringify(dopoP));
     const nuove = email.slice(primaE);
     controlla('… due email (a Endero e al cliente), PROVA in oggetto e la fascia in cima', nuove.length === 2 && nuove.every((x) => x.subject.startsWith('[PROVA] ') && /fff3c4/.test(x.html) && /di prova|DI PROVA/.test(x.text)) && JSON.stringify(nuove[0].to) === '["reparto@esempio.it"]', JSON.stringify(nuove.map((x) => [x.to, x.subject])));
     rp = await paga({ o: u.searchParams.get('o'), t: u.searchParams.get('t') });
@@ -457,14 +482,62 @@ console.log('L\'ordine del configuratore');
     await conservazione.pulisciOrdini(d1M);
     const dopo = (id) => dbM.prepare('SELECT immagine FROM ordini WHERE id = ?').get(id);
     controlla(`${nomeW} · pulizia: la miniatura di un ordine mai pagato va via dopo un giorno, l'ordine resta`, dopo(vecchio.id)?.immagine === '' && dopo(giovane.id)?.immagine === giovane.immagine);
+
+    // più camicie (2026-11-28): le miniature arrivano dopo l'ordine, una per richiesta, con il gettone della risposta
+    const A = { ...ORDINE, quantita: '2' }, B = { ...ORDINE, quantita: '1', collo: 'italiano', tessuto: T2 };
+    rm = await ordina({ ...ORDINE, camicie: [A, B] });
+    const jm = await rm.json();
+    const mini = (corpo, origine = SITO) => vai(`${SITO}/api/miniatura`, { method: 'POST', body: typeof corpo === 'string' ? corpo : JSON.stringify(corpo), headers: { 'Content-Type': 'application/json', Origin: origine } });
+    const righeM = (id) => dbM.prepare('SELECT n FROM miniature WHERE ordine = ? ORDER BY n').all(id).map((x) => x.n).join(',');
+    controlla(`${nomeW} · più camicie: la risposta dà il gettone delle miniature`, rm.status === 200 && /^[0-9a-f]{32}$/.test(jm.miniature?.o || '') && /^[0-9a-f]{32}$/.test(jm.miniature?.t || ''), JSON.stringify(jm));
+    const { o: oM, t: tM } = jm.miniature || {};
+    let x = await mini({ o: oM, t: tM, n: 0, immagine: buona });
+    let y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
+    controlla(`${nomeW} · una miniatura per camicia, salvate a parte`, x.status === 200 && y.status === 200 && righeM(oM) === '0,1', `${x.status} ${y.status} ${righeM(oM)}`);
+    const rifiuti = [
+      ['gettone sbagliato', { o: oM, t: '0'.repeat(32), n: 0, immagine: buona }, 404],
+      ['camicia che non c\'è (la terza di due)', { o: oM, t: tM, n: 2, immagine: buona }, 400],
+      ['numero non intero', { o: oM, t: tM, n: '0', immagine: buona }, 400],
+      ['immagine di un\'altra misura', { o: oM, t: tM, n: 0, immagine: dataUrl(file('miniatura-1000.jpg')) }, 422],
+      ['non un JPEG', { o: oM, t: tM, n: 0, immagine: buona.replace('image/jpeg', 'image/png') }, 422],
+      ['ordine inventato', { o: 'a'.repeat(32), t: tM, n: 0, immagine: buona }, 404],
+      ['JSON rotto', '{', 400],
+    ];
+    for (const [nome, corpo, atteso] of rifiuti) {
+      const z = await mini(corpo);
+      controlla(`${nomeW} · /api/miniatura, ${nome}: ${atteso}`, z.status === atteso, String(z.status));
+    }
+    controlla(`${nomeW} · /api/miniatura da un altro sito: 403`, (await mini({ o: oM, t: tM, n: 0, immagine: buona }, 'https://altro.example')).status === 403);
+    controlla(`${nomeW} · /api/miniatura troppo grande: 413`, (await mini({ o: oM, t: tM, n: 0, immagine: 'data:image/jpeg;base64,' + 'A'.repeat(600000) })).status === 413);
+    controlla(`${nomeW} · /api/miniatura solo POST`, (await vai(`${SITO}/api/miniatura`)).status === 405);
+    // dopo un'ora il gettone non vale più
+    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE id = ?").run(oM);
+    controlla(`${nomeW} · /api/miniatura dopo un'ora: troppo tardi`, (await mini({ o: oM, t: tM, n: 0, immagine: buona })).status === 410);
+    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(oM);
+    // pagato: in tutte e due le email le due camicie, ognuna con la sua miniatura; poi le miniature si tolgono
+    const primaM = email.length;
+    await paga(dbM.prepare('SELECT id, sessione FROM ordini WHERE id = ?').get(oM));
+    const [endM, cliM] = email.slice(primaM);
+    const cids = (z) => (z?.attachments || []).map((a) => a.content_id).join(',');
+    controlla(`${nomeW} · più camicie pagate: due miniature allegate a ciascuna email, ognuna al suo posto`, cids(endM) === 'camicia-endero,camicia-endero-2' && cids(cliM) === 'camicia-endero,camicia-endero-2' && /Camicia 2 di 2/.test(endM.html) && endM.html.includes('src="cid:camicia-endero-2"') && cliM.html.includes('src="cid:camicia-endero-2"'), `${cids(endM)} | ${cids(cliM)}`);
+    controlla(`${nomeW} · partite le email, le miniature delle camicie si tolgono`, righeM(oM) === '');
+    controlla(`${nomeW} · pagato l'ordine, il gettone non vale più`, (await mini({ o: oM, t: tM, n: 0, immagine: buona })).status === 404);
+    // la pulizia della notte: le miniature di un ordine mai pagato vanno via dopo un giorno
+    rm = await ordina({ ...ORDINE, camicie: [A, B] });
+    const jv = await rm.json();
+    await mini({ ...jv.miniature, n: 0, immagine: buona });
+    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 days') WHERE id = ?").run(jv.miniature.o);
+    await conservazione.pulisciOrdini(d1M);
+    controlla(`${nomeW} · pulizia: le miniature delle camicie di un ordine mai pagato vanno via dopo un giorno`, righeM(jv.miniature.o) === '');
   }
   // un database di prima, senza la colonna della miniatura: l'ordine parte lo stesso (si salva senza), la pulizia regge
   {
     const { db: dbV, d1: d1V } = nuovoDb();
-    dbV.exec('ALTER TABLE ordini DROP COLUMN immagine;');
+    dbV.exec('ALTER TABLE ordini DROP COLUMN immagine; ALTER TABLE ordini DROP COLUMN gettone; DROP TABLE miniature;');
     const envV = { DB: d1V, RISERVATO, PAGAMENTO_PROVA: '1', RESEND_API_KEY: 'finta', EMAIL_DESTINATARIO: 'reparto@esempio.it', EMAIL_MITTENTE: 'Endero <noreply@endero.men>' };
     const rv = await manda(envV, { ...ORDINE, immagine: 'data:image/jpeg;base64,' + readFileSync(join(RADICE, 'tools/dati-prova/miniatura-1200.jpg')).toString('base64') });
-    controlla('database senza la colonna nuova: l\'ordine parte lo stesso', rv.status === 200 && (await rv.json()).ok && dbV.prepare('SELECT COUNT(*) AS n FROM ordini').get().n === 1);
+    const jv = await rv.json();
+    controlla('database senza le colonne nuove: l\'ordine parte lo stesso, senza gettone delle miniature', rv.status === 200 && jv.ok && !jv.miniature && dbV.prepare('SELECT COUNT(*) AS n FROM ordini').get().n === 1, JSON.stringify(jv));
     let pulito = true;
     try { await conservazione.pulisciOrdini(d1V); } catch { pulito = false; }
     controlla('database senza la colonna nuova: la pulizia della notte va lo stesso', pulito);
@@ -473,13 +546,18 @@ console.log('L\'ordine del configuratore');
   {
     const { DatabaseSync } = await import('node:sqlite');
     const prima = new DatabaseSync(':memory:');
-    prima.exec(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8').replace(/,\s*--[^\n]*\n\s*--[^\n]*\n\s*immagine\s+TEXT[^\n]*\n\);/, '\n);'));
-    const senza = prima.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('ordini') WHERE name = 'immagine'").get().n;
+    // la tabella del 27 novembre: senza immagine, gettone e la tabella delle miniature
+    const vecchio = readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')
+      .replace(/,\s*--[^\n]*\n\s*--[^\n]*\n\s*immagine\s+TEXT[^\n]*,\n\s*--[^\n]*\n\s*--[^\n]*\n\s*gettone\s+TEXT[^\n]*\n\);/, '\n);')
+      .replace(/CREATE TABLE IF NOT EXISTS miniature \([\s\S]*?\n\);\n/, '');
+    prima.exec(vecchio);
+    const senza = prima.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('ordini') WHERE name IN ('immagine', 'gettone')").get().n + prima.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'miniature'").get().n;
     prima.exec(readFileSync(join(RADICE, 'db/ordini-miniatura.sql'), 'utf8'));
-    const colonne = (d) => d.prepare("SELECT name, type, \"notnull\", dflt_value FROM pragma_table_info('ordini') ORDER BY cid").all().map((x) => Object.values(x).join(' ')).join('|');
+    prima.exec(readFileSync(join(RADICE, 'db/ordini-camicie.sql'), 'utf8'));
+    const colonne = (d, tabella = 'ordini') => d.prepare(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info('${tabella}') ORDER BY cid`).all().map((x) => Object.values(x).join(' ')).join('|');
     const nuova = new DatabaseSync(':memory:');
     nuova.exec(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8'));
-    controlla('db/ordini-miniatura.sql porta la tabella di prima a quella di db/schema.sql', senza === 0 && colonne(prima) === colonne(nuova));
+    controlla('db/ordini-miniatura.sql e db/ordini-camicie.sql portano le tabelle di prima a quelle di db/schema.sql', senza === 0 && colonne(prima) === colonne(nuova) && colonne(prima, 'miniature') === colonne(nuova, 'miniature') && !!colonne(nuova, 'miniature'));
   }
   // un pagamento con le chiavi di prova di Stripe (livemode false) arriva a Endero segnato PROVA
   {
@@ -514,6 +592,8 @@ console.log('L\'ordine del configuratore');
   // lo schema: db/ordini.sql (per il database che esiste già) fa la stessa tabella di db/schema.sql
   const colonne = (sql) => { const x = new DatabaseSync(':memory:'); x.exec(sql); return JSON.stringify(x.prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('ordini')").all()); };
   controlla('db/ordini.sql e db/schema.sql fanno la stessa tabella ordini', colonne(readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8')) === colonne(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')));
+  const colonneM = (sql) => { const x = new DatabaseSync(':memory:'); x.exec(sql); return JSON.stringify(x.prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('miniature')").all()); };
+  controlla('… e la stessa tabella miniature', colonneM(readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8')) === colonneM(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')) && colonneM(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')) !== '[]');
   controlla('la pulizia dei 24 mesi non tocca gli ordini', !/ordini/.test(conservazione.DIMENTICA));
   controlla('la pulizia degli ordini non tocca quelli pagati davvero', /stato <> 'pagato' OR pagamento = 'prova'/.test(conservazione.PULISCI_ORDINI));
 

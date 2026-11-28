@@ -4,7 +4,8 @@
 //   node tools/anteprima-email.mjs <cartella>
 //
 // L'ordine completo ha la miniatura della camicia (src/configuratore/miniatura.js), quello base no (in cima la foto di
-// sempre). La miniatura la fa il configuratore del sito locale (SITO=<indirizzo>, di serie http://127.0.0.1:8766, con
+// sempre); quello con due camicie (2026-11-28) ha una miniatura per camicia. La miniatura la fa il configuratore del
+// sito locale (SITO=<indirizzo>, di serie http://127.0.0.1:8766, con
 // il sito costruito) con le stesse scelte dell'ordine d'esempio; MINIATURA=<file .jpg> ne usa una già fatta. Se il sito
 // non risponde, c'è un'immagine di prova (e lo si scrive).
 //
@@ -61,15 +62,19 @@ const ORDINI = {
     nome: 'Luca Esposito', telefono: '+39 347 765 4321', email: 'luca.esposito@esempio.it',
     spedizione: 'cinque', destinatario: 'Luca Esposito', indirizzo: 'Via dei Mille 10, scala B', cap: '80121', citta: 'Napoli', provincia: 'NA', note_consegna: 'Citofono Esposito, terzo piano' },
 };
+// due camicie diverse nello stesso ordine (5 in tutto: con la Promo Natale il 30%)
+ORDINI['ordine-due-camicie'] = { ...BASE, giro_collo: '41', nome: 'Mario Rossi', telefono: '333 123 4567', email: 'mario.rossi@esempio.it',
+  camicie: [{ ...BASE, quantita: '2', tessuto: 't0501', collo: 'francese' }, { ...BASE, quantita: '3', tessuto: 't0502', collo: 'italiano', taschino: 'si', taschino_tessuto: 't0502' }] };
 const VERI = {
   t0501: { articolo: 'Articolo d\'esempio', codice: '1001-01', cartella: 'Cartella d\'esempio A', posizione: 'riga 1, colonna 1', composizione: '100% cotone' },
   t0502: { articolo: 'Articolo d\'esempio', codice: '1001-07', cartella: 'Cartella d\'esempio A', posizione: 'riga 2, colonna 3', composizione: '100% cotone' },
   t2507: { articolo: 'Altro articolo', codice: '2040-12', cartella: 'Cartella d\'esempio B' },
 };
-const datiOrdine = (d, n, miniatura = null) => {
+const datiOrdine = (d, n, miniature = []) => {
   const o = ordinePulito(d);
+  // (i conti sono in centesimi dal 2026-11-28)
   return { numero: `E-2026-00012${n}`, ordine: o, taglia: perIlReparto(o.misure, tabella), pagato: new Date('2026-11-25T19:49:00Z'),
-    pagatoCentesimi: Math.round(o.conti.totale * 100), totaleCentesimi: Math.round(o.conti.totale * 100), emailCliente: o.cliente.email, tessutiVeri: VERI, miniatura };
+    pagatoCentesimi: o.conti.totale, totaleCentesimi: o.conti.totale, emailCliente: o.cliente.email, tessutiVeri: VERI, miniature };
 };
 
 // la miniatura dell'ordine completo, fatta dal configuratore con le sue scelte
@@ -91,16 +96,27 @@ async function faiMiniatura(d) {
     return u ? Buffer.from(u.split(',')[1], 'base64') : null;
   } catch { return null; } finally { await browser.close(); }
 }
+const prova = readFileSync(join(RADICE, 'tools/dati-prova/miniatura-1200.jpg'));
 let jpeg = process.env.MINIATURA ? readFileSync(process.env.MINIATURA) : await faiMiniatura(ORDINI['ordine-completo']);
 if (!jpeg) {
   console.log('Il configuratore locale non ha fatto la miniatura: nelle anteprime c\'è l\'immagine di prova (tools/dati-prova).');
-  jpeg = readFileSync(join(RADICE, 'tools/dati-prova/miniatura-1200.jpg'));
+  jpeg = prova;
 }
 const fileMiniatura = join(uscita, 'miniatura.jpg');
 writeFileSync(fileMiniatura, jpeg);
+// le due camicie dell'ordine con più camicie, una miniatura ciascuna
+const due = [];
+for (const [k, c] of ORDINI['ordine-due-camicie'].camicie.entries()) {
+  const m = process.env.MINIATURA ? jpeg : (await faiMiniatura(c)) || prova;
+  const f = join(uscita, `miniatura-due-${k + 1}.jpg`);
+  writeFileSync(f, m);
+  due.push({ jpeg: m, file: f });
+}
+// nelle pagine HTML le immagini «cid:» diventano i file: la prima camicia è «camicia-endero», le altre «camicia-endero-2»…
+let cid = { 'camicia-endero': fileMiniatura };
 
-const locale = (html) => html
-  .replaceAll('cid:camicia-endero', pathToFileURL(fileMiniatura).href)
+const locale = (html) => Object.entries(cid).sort((a, b) => b[0].length - a[0].length)
+  .reduce((h, [nome, f]) => h.replaceAll(`cid:${nome}"`, `${pathToFileURL(f).href}"`), html)
   .replaceAll('https://endero.men/email/', pathToFileURL(join(RADICE, 'public/email')).href + '/')
   .replaceAll('https://endero.men/camicia/', pathToFileURL(join(RADICE, 'public/camicia')).href + '/')
   .replaceAll('https://endero.men/font/', pathToFileURL(join(RADICE, 'public/font')).href + '/');
@@ -115,7 +131,9 @@ for (const [tipo, r] of Object.entries(ESEMPI)) {
   scrivi(`${tipo}-endero`, perEndero(r, { arrivo: new Date('2026-11-25T19:49:00Z') }));
 }
 for (const [i, [tipo, d]] of Object.entries(ORDINI).entries()) {
-  const dati = datiOrdine(d, i + 3, tipo === 'ordine-completo' ? jpeg.toString('base64') : null);
+  const miniature = tipo === 'ordine-completo' ? [jpeg.toString('base64')] : tipo === 'ordine-due-camicie' ? due.map((x) => x.jpeg.toString('base64')) : [];
+  cid = tipo === 'ordine-due-camicie' ? { 'camicia-endero': due[0].file, 'camicia-endero-2': due[1].file } : { 'camicia-endero': fileMiniatura };
+  const dati = datiOrdine(d, i + 3, miniature);
   scrivi(`${tipo}-cliente`, ordinePerCliente(dati));
   scrivi(`${tipo}-endero`, ordinePerEndero(dati));
 }
