@@ -67,7 +67,8 @@ SEDE = [
     ('presa-misure.jpg', 'presa-misure', (0, 0, 2752, 1536), (930, 0, 1954, 1536)),
     ('negozio-di-lato.jpg', 'negozio-di-lato', (0, 0, 2752, 1536), (864, 0, 1888, 1536)),
     ('negozio-fronte.jpg', 'negozio-fronte', (0, 0, 2752, 1536), (864, 0, 1888, 1536)),
-    ('etichetta-gruccia.jpg', 'etichetta-gruccia', (0, 150, 1792, 1345), (0, 0, 1792, 2400)),
+    # allegata in chat dal proprietario il 2026-11-28 al posto di etichetta-gruccia (capitolo «Conto terzi» dei rivenditori)
+    ('etichetta-ricamata.jpg', 'etichetta-ricamata', (0, 40, 2000, 1373), (233, 0, 1726, 2000)),
     ('giacca-in-prova.jpg', 'giacca-in-prova', (0, 0, 2752, 1536), (1188, 0, 2212, 1536)),
     ('negozio-capi.jpg', 'negozio-capi', (0, 0, 2000, 1116), (485, 0, 1229, 1116)),
 ]
@@ -250,7 +251,9 @@ def registro(originali=None):
                   'Arrivate in chat e dalla pagina delle foto il 2026-11-19 (su Drive non ci sono). Sul sito: `public/foto/sede/` e `public/foto/su-misura/`.',
                   'Le cinque caricate dalla pagina (`presa-misure`, `negozio-di-lato`, `negozio-fronte`, `etichetta-gruccia`, `giacca-in-prova`) sono immagini',
                   'generate con Gemini, per scelta del proprietario; hanno lo stesso formato, e con ogni probabilità la stessa origine, `negozio`,',
-                  '`sarto-al-lavoro` e i dettagli `colletto`, `camicia-indossata`, `polsino`, `tessuto`. Il titolare deve saperlo prima della messa online.', '',
+                  '`sarto-al-lavoro` e i dettagli `colletto`, `camicia-indossata`, `polsino`, `tessuto`. Il titolare deve saperlo prima della messa online.',
+                  '`etichetta-ricamata`, allegata in chat dal proprietario il 2026-11-28, ha preso il posto di `etichetta-gruccia` (stessa scena, con il logo',
+                  'ricamato nel collo al posto dell\'etichetta blu); da dove viene non l\'ha detto.', '',
                   '| Nome nuovo | File originale | Sul sito | Dove sta |', '| --- | --- | --- | --- |']
         for file, nome, _, _ in SEDE:
             dove = ', '.join(pagine[n] for n, t in testi.items() if f'"{nome}"' in t) or 'non ancora in pagina'

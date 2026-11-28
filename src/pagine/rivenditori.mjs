@@ -47,7 +47,7 @@ export default function paginaRivenditori({ sito, testi: r, nastro: fatti, risor
     ...r.servizi.map((s, i) => ({
       '@context': 'https://schema.org', '@type': 'Service', '@id': `${url}#${r.capitoli[i]?.id || 'servizio-' + i}`,
       name: s.nome, serviceType: s.nome, description: piano(s.descrizione), url: `${url}#${r.capitoli[i]?.id || ''}`,
-      provider: { '@id': `${d}/#sede` }, audience: { '@type': 'BusinessAudience', audienceType: 'Negozi e marchi di abbigliamento' },
+      provider: { '@id': `${d}/#sede` }, audience: { '@type': 'BusinessAudience', audienceType: 'Negozi e brand di abbigliamento' },
     })),
     {
       '@context': 'https://schema.org', '@type': 'FAQPage',

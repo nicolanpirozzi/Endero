@@ -98,6 +98,8 @@ Arrivate in chat e dalla pagina delle foto il 2026-11-19 (su Drive non ci sono).
 Le cinque caricate dalla pagina (`presa-misure`, `negozio-di-lato`, `negozio-fronte`, `etichetta-gruccia`, `giacca-in-prova`) sono immagini
 generate con Gemini, per scelta del proprietario; hanno lo stesso formato, e con ogni probabilità la stessa origine, `negozio`,
 `sarto-al-lavoro` e i dettagli `colletto`, `camicia-indossata`, `polsino`, `tessuto`. Il titolare deve saperlo prima della messa online.
+`etichetta-ricamata`, allegata in chat dal proprietario il 2026-11-28, ha preso il posto di `etichetta-gruccia` (stessa scena, con il logo
+ricamato nel collo al posto dell'etichetta blu); da dove viene non l'ha detto.
 
 | Nome nuovo | File originale | Sul sito | Dove sta |
 | --- | --- | --- | --- |
@@ -107,6 +109,6 @@ generate con Gemini, per scelta del proprietario; hanno lo stesso formato, e con
 | `presa-misure` | `presa-misure.jpg` | 694 KB | su misura |
 | `negozio-di-lato` | `negozio-di-lato.jpg` | 628 KB | dove siamo |
 | `negozio-fronte` | `negozio-fronte.jpg` | 605 KB | diventa rivenditore |
-| `etichetta-gruccia` | `etichetta-gruccia.jpg` | 404 KB | diventa rivenditore |
+| `etichetta-ricamata` | `etichetta-ricamata.jpg` | 389 KB | diventa rivenditore |
 | `giacca-in-prova` | `giacca-in-prova.jpg` | 888 KB | diventa rivenditore |
 | `negozio-capi` | `negozio-capi.jpg` | 535 KB | diventa rivenditore |

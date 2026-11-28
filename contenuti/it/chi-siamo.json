@@ -2,14 +2,14 @@
   "_nota": "Pagina /chi-siamo/. Nata come Cultura e artigianato al posto della storia (docs/direzione-creativa.md, punto 10); dal 2026-11-19 il proprietario la chiama Chi siamo, e 'Cultura e artigianato' resta come riga piccola sopra il titolo. Un capitolo per foto. Le frasi non descrivono la foto: il proprietario le ha volute così il 2026-11-19 (\"devono essere frasi che richiamano alla bellezza delle cose fatte a mano, dell'alta moda italiana, dell'importanza del lavoro umano. Devono avere una correlazione con l'immagine dietro ma non parlare solo di quello\"); titoli e frasi dei sei capitoli li ha scelti lui tra due versioni. Parlano di valori: niente numeri, tempi, persone o lavorazioni precise che non abbia confermato. Sottotitolo, introduzione e descrizione li abbiamo scritti noi nello stesso tono e li ha approvati lo stesso giorno (\"ok va bene, pubblica\"). Le foto sono le sei mandate dal proprietario il 2026-11-18 (Drive, cartella 'Foto Contesto'), compresse con tools/comprimi-foto.py in public/foto/artigianato/. Gli stessi capitoli servono alla sezione della pagina iniziale e alla pagina /cultura-e-artigianato/, dove la foto di apertura non si ripete tra i capitoli. 'fuoco': 'alto' tiene la parte alta della foto nei riquadri larghi. Della produzione si dice solo 'fatto in Italia'.",
   "meta": {
     "titolo": "Chi siamo · Endero, camicie e abbigliamento uomo",
-    "descrizione": "Chi siamo: cultura e artigianato Endero. La bellezza delle cose fatte a mano, la cura dei dettagli e il valore del lavoro delle persone. Fatto in Italia.",
+    "descrizione": "Chi siamo: cultura e artigianato Endero. La bellezza delle cose fatte su misura, la cura dei dettagli e il valore del lavoro delle persone. Fatto in Italia.",
     "immagine": "/foto/artigianato/coppole-anteprima.jpg",
     "immagine_alt": "Due uomini sorridenti con coppola a quadri azzurri; uno indossa un gilet nello stesso tessuto"
   },
   "eroe": {
     "occhiello": "Cultura e artigianato",
     "titolo": "Chi siamo",
-    "sottotitolo": "La bellezza delle cose fatte a mano",
+    "sottotitolo": "La bellezza delle cose fatte su misura",
     "foto": "Foto di apertura, orizzontale",
     "immagine": {
       "file": "coppole",
@@ -19,12 +19,12 @@
   },
   "introduzione": {
     "titolo": "Il mestiere",
-    "testo": "Fare le cose a mano è una scelta: chiede tempo, strumenti di qualità e persone che conoscono il mestiere. È la tradizione della moda italiana, ed è il nostro modo di lavorare."
+    "testo": "Fare le cose su misura è una scelta: chiede tempo, strumenti di qualità e persone che conoscono il mestiere. È la tradizione della moda italiana, ed è il nostro modo di lavorare."
   },
   "capitoli": [
     {
       "titolo": "Fatto da persone",
-      "testo": "C'è un piacere che conosce solo chi indossa qualcosa fatto a mano: sapere che dietro ci sono persone, non soltanto un tessuto.",
+      "testo": "C'è un piacere che conosce solo chi indossa qualcosa fatto su misura: sapere che dietro ci sono persone, non soltanto tessuti.",
       "foto": "Due uomini con coppola e gilet a quadri",
       "immagine": {
         "file": "coppole",
@@ -34,7 +34,7 @@
     },
     {
       "titolo": "L'arte del vestire",
-      "testo": "L'alta moda italiana lo insegna da sempre: lo stile è un'arte fatta di scelte, dove ogni dettaglio parla con gli altri.",
+      "testo": "L'alta moda italiana lo insegna da sempre: lo stile è un'arte fatta di scelte, dove ogni dettaglio comunica con gli altri.",
       "foto": "Uomo con cappello dalla fascia a quadri",
       "immagine": {
         "file": "cappello",
@@ -44,7 +44,7 @@
     },
     {
       "titolo": "Unico, come chi lo sceglie",
-      "testo": "Dove si lavora a mano e con gli strumenti migliori niente è già deciso: ogni dettaglio può diventare tuo, fino all'ultimo bottone.",
+      "testo": "I nostri artigiani lavorano con gli strumenti migliori: ogni dettaglio può diventare tuo, fino all'ultimo bottone.",
       "foto": "Bottone con la E su tessuto a quadri",
       "immagine": {
         "file": "bottone-e",
@@ -52,7 +52,7 @@
       }
     },
     {
-      "titolo": "Il segno delle mani",
+      "titolo": "La cura del dettaglio",
       "testo": "È nei particolari più piccoli che le mani lasciano il loro segno: lì un capo smette di essere uno fra tanti.",
       "foto": "Bottoni in fondo alla manica",
       "immagine": {
@@ -71,7 +71,7 @@
       }
     },
     {
-      "titolo": "Il valore del lavoro umano",
+      "titolo": "Il valore dell'artigianato",
       "testo": "Nessuna etichetta lo dice meglio delle mani: ciò che è fatto con cura si sente, e a farlo sono le persone.",
       "foto": "Maglia blu con la E ricamata",
       "immagine": {

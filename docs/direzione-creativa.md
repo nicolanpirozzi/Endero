@@ -60,7 +60,7 @@ Il blu del logo prende il posto del nero. Tutto il resto resta come il riferimen
 | 0 | (non c'è) | **Apertura "La cucitura"**, vedi punto 4. |
 | 1 | Testata | Scritta Endero. Pillole: "Prenota la presa misure", "Collezione". Pillola fissa: "Scrivici su WhatsApp". |
 | 2 | Video a tutto schermo | Video vero del laboratorio. Titolo: "Camicie su misura, fatte in Italia". |
-| 3 | Nastro di loghi | Nastro di fatti: "Dal 1996 · 1,3 milioni di capi · 2.500 negozi serviti · Sartoria italiana contemporanea". |
+| 3 | Nastro di loghi | Nastro di fatti: "Dal 1996 · 1,3 milioni di capi · 2.500 negozi serviti · Sartoria industriale ed artigianale" (fino al 28 novembre "Sartoria italiana contemporanea"). |
 | 4 | Selettore | "Su misura · Collezione · Storia · Dove siamo": porta alle sezioni della pagina, ognuna con il link alla pagina completa. |
 | 5–6 | Titolo e griglia di foto | "Su misura": dettagli di colli, polsi, tessuti. Etichette "Su misura" / "Pronta". Scheda al passaggio con nome e tessuto. |
 | 7 | Foto grande con scheda | Presa misure: scheda in vetro con le voci della scheda misure e invito a prenotare. |
@@ -84,7 +84,7 @@ Un film 3D realistico, calcolato in anticipo con Blender, che avanza con lo scor
 **Regia, in tre tempi.**
 
 1. *Primo piano.* L'ago e il piedino in acciaio visti da vicino, con la profondità di campo di un obiettivo macro. L'ago fa i primi punti.
-2. *Vista dall'alto.* La camera sale e si ferma sopra il tessuto, dal lato di chi cuce: la macchina resta in piedi al centro, il tessuto scorre verso l'alto. A destra e a sinistra della cucitura passano le scritte ricamate (1996, 1,3 MILIONI, 2.500, SARTORIA), ognuna con sotto la sua frase in testo vero: "Inizia la storia di Endero", "di capi prodotti", "negozi serviti", "italiana contemporanea".
+2. *Vista dall'alto.* La camera sale e si ferma sopra il tessuto, dal lato di chi cuce: la macchina resta in piedi al centro, il tessuto scorre verso l'alto. A destra e a sinistra della cucitura passano le scritte ricamate (1996, 1,3 MILIONI, 2.500, SARTORIA), ognuna con sotto la sua frase in testo vero: "Inizia la storia di Endero", "di capi prodotti", "negozi serviti", "industriale ed artigianale" (fino al 28 novembre "italiana contemporanea").
 3. *Logo.* Finita la cucitura, la macchina si sposta sul logo e lo ricama: prima il simbolo, poi la scritta da sinistra a destra. A logo finito la macchina si ritira verso chi cuce ed esce dal basso dello schermo.
 
 Poi la sezione finisce e la pagina prosegue sul sito.
@@ -280,7 +280,7 @@ Deciso dal proprietario il 15 novembre 2026, dopo che il fondatore ha visto l'an
 | # | Pezzo | Contenuto |
 | --- | --- | --- |
 | 0 | Apertura "La cucitura" | Invariata. È lei a raccontare la storia: i quattro fatti confermati. |
-| 1 | Eroe | Video del laboratorio. H1 nuovo, perché la pagina non parla più solo di su misura: "Camicie e abbigliamento uomo". Sotto: "Sartoria italiana contemporanea · Giugliano in Campania". Due pillole piccole sotto il testo: "Vedi la collezione" (alla vetrina) e "Camicia su misura" (alla sua pagina). |
+| 1 | Eroe | Video del laboratorio. H1 nuovo, perché la pagina non parla più solo di su misura: "Camicie e abbigliamento uomo". Sotto: "Sartoria industriale ed artigianale · Giugliano in Campania" (fino al 28 novembre "Sartoria italiana contemporanea"). Due pillole piccole sotto il testo: "Vedi la collezione" (alla vetrina) e "Camicia su misura" (alla sua pagina). |
 | 2 | Nastro | I fatti, come oggi: serve a chi salta l'apertura. |
 | 3 | Selettore | "Collezione · Artigianato · Su misura · Rivenditori · Dove siamo": porta alle sezioni di questa pagina, come oggi. Se a 1024 px cinque voci non stanno, "Dove siamo" esce dal selettore e resta nel piè di pagina. |
 | 4 | Vetrina, `id="collezione"` | Titolo e una riga, poi la griglia di foto a 6 colonne (2 sul telefono) che prima mostrava i dettagli del su misura: ora ogni riquadro è un capo di `prodotti.json`, con etichetta della categoria e, al passaggio, la scheda in vetro con nome, tessuto e prezzo. Ogni riquadro porta alla pagina del capo. Fino a 12 capi; se sono di più, i primi 12 e il link "Vedi tutta la collezione". Finché non ci sono capi: 12 riquadri segnaposto come oggi. Sotto, i tre ingressi per categoria (i tre riquadri di oggi). |

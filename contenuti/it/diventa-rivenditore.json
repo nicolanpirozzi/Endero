@@ -1,14 +1,14 @@
 {
-  "_nota": "Pagina /diventa-rivenditore/ (docs/direzione-creativa.md, punto 9). Dal 2026-11-19 le strade sono due, per scelta del proprietario: 'Rivenditore Endero' (rivende i capi con il marchio Endero) e 'Conto terzi' (capi che Endero produce e su cui va il marchio del rivenditore, non di Endero; 'conto terzi' è la parola italiana che ha scelto al posto di white label). Il su misura per i clienti del negozio resta come servizio in più. Testi in bozza, scritti solo con le scelte del proprietario e i fatti confermati: lui ha detto 'in concessione', ma è un termine con un significato contrattuale preciso e nei testi non c'è finché non lo conferma. Listino, ordine minimo e condizioni NON vanno sul sito: Endero li manda per email dopo la richiesta. Le parti tra [[ ]] sono segnaposto.",
+  "_nota": "Pagina /diventa-rivenditore/ (docs/direzione-creativa.md, punto 9). Dal 2026-11-19 le strade sono due, per scelta del proprietario: 'Rivenditore Endero' (rivende i capi con il brand Endero) e 'Conto terzi' (capi che Endero produce e su cui va il marchio del rivenditore, non di Endero; 'conto terzi' è la parola italiana che ha scelto al posto di white label). Il su misura per i clienti del negozio resta come servizio in più. Testi in bozza, scritti solo con le scelte del proprietario e i fatti confermati: lui ha detto 'in concessione', ma è un termine con un significato contrattuale preciso e nei testi non c'è finché non lo conferma. Listino, ordine minimo e condizioni NON vanno sul sito: Endero li manda per email dopo la richiesta. Le parti tra [[ ]] sono segnaposto.",
   "meta": {
     "titolo": "Ingrosso camicie e abbigliamento uomo, conto terzi · Endero",
-    "descrizione": "Per negozi e marchi, in Italia e all'estero: camicie e capi uomo all'ingrosso a marchio Endero, o prodotti in conto terzi con il tuo marchio. Fatti in Italia.",
+    "descrizione": "Per negozi e brand, in Italia e all'estero: camicie e capi uomo all'ingrosso con il brand Endero, o prodotti in conto terzi con il tuo brand. Fatti in Italia.",
     "immagine": "/anteprime/diventa-rivenditore.jpg",
     "immagine_alt": "Il negozio Endero: capi appesi lungo le pareti e le buste con il logo sugli scaffali"
   },
   "eroe": {
     "titolo": "Diventa rivenditore Endero",
-    "sottotitolo": "Per negozi e marchi · In Italia e all'estero",
+    "sottotitolo": "Per negozi e brand · In Italia e all'estero",
     "foto": "Capi Endero in un negozio, foto orizzontale",
     "immagine": { "file": "negozio-fronte", "alt": "Il negozio Endero: capi appesi lungo le pareti e le buste con il logo sugli scaffali" }
   },
@@ -20,19 +20,19 @@
   "offerta": {
     "occhiello": "Rivenditori",
     "titolo": "Due modi di lavorare con Endero",
-    "testo": "Vendi i capi con il marchio Endero, oppure li produciamo per te con il tuo. In più, puoi offrire il su misura ai tuoi clienti.",
+    "testo": "Vendi i capi con il brand Endero, oppure li produciamo per te con il tuo. In più, puoi offrire il su misura ai tuoi clienti.",
     "link": {
       "testo": "Fai richiesta",
       "href": "#richiesta"
     }
   },
   "strade": {
-    "_nota": "Le due strade, con una foto vera per ciascuna: l'etichetta Endero cucita in un girocollo per chi vende a marchio Endero, un rever dell'abito gessato (nessun marchio in vista) per il conto terzi. Scelta delle foto nostra.",
+    "_nota": "Le due strade, con una foto vera per ciascuna: l'etichetta Endero cucita in un girocollo per chi vende con il brand Endero, un rever dell'abito gessato (nessun brand in vista) per il conto terzi. Scelta delle foto nostra.",
     "voci": [
       {
         "id": "rivenditore-endero",
         "nome": "Rivenditore Endero",
-        "riga": "Vendi nel tuo negozio i capi con il marchio Endero.",
+        "riga": "Vendi nel tuo negozio i capi con il brand Endero.",
         "immagine": {
           "file": "maglieria-girocollo-blu-etichetta",
           "alt": "L'etichetta Endero cucita nel collo di un girocollo blu"
@@ -41,7 +41,7 @@
       {
         "id": "conto-terzi",
         "nome": "Conto terzi",
-        "riga": "I capi li produciamo noi. Il marchio è il tuo.",
+        "riga": "I capi li produciamo noi. Il brand è il tuo.",
         "immagine": {
           "file": "abiti-gessato-blu-rever",
           "alt": "Il rever di una giacca gessata blu, da vicino"
@@ -55,19 +55,19 @@
       "id": "rivenditore-endero",
       "etichetta": "Rivenditore Endero",
       "interesse": "Rivenditore Endero",
-      "titolo": "Camicie e capi uomo a marchio Endero",
-      "testo": "Porta nel tuo negozio la collezione Endero: camicie e capi uomo fatti in Italia, con il nostro marchio. Listino e condizioni te li mandiamo per email dopo la richiesta.",
+      "titolo": "Camicie e capi uomo con il brand Endero",
+      "testo": "Porta nel tuo negozio la collezione Endero: camicie e capi uomo fatti in Italia, con il nostro brand. Listino e condizioni te li mandiamo per email dopo la richiesta.",
       "foto": "La collezione in un negozio, foto orizzontale",
-      "immagine": { "file": "negozio-capi", "alt": "Giacche appese in primo piano nel negozio Endero, con le buste del marchio sugli scaffali" }
+      "immagine": { "file": "negozio-capi", "alt": "Giacche appese in primo piano nel negozio Endero, con le buste del brand sugli scaffali" }
     },
     {
       "id": "conto-terzi",
       "etichetta": "Conto terzi",
       "interesse": "Produzione conto terzi",
-      "titolo": "Produzione conto terzi, con il tuo marchio",
-      "testo": "Noi realizziamo i capi ma con il marchio del tuo brand o della tua azienda. Modelli, tessuti e quantità li definiamo insieme dopo il primo contatto.",
+      "titolo": "Produzione conto terzi, con il tuo brand",
+      "testo": "Noi realizziamo i capi, ma con il brand tuo o della tua azienda. Modelli, tessuti e quantità li definiamo insieme dopo il primo contatto.",
       "foto": "Etichetta di un cliente cucita su una camicia",
-      "immagine": { "file": "etichetta-gruccia", "alt": "Una camicia bianca su una gruccia di legno, con l'etichetta cucita nel collo" }
+      "immagine": { "file": "etichetta-ricamata", "alt": "Una camicia bianca su una gruccia di legno, con il logo Endero ricamato nel collo" }
     },
     {
       "id": "su-misura",
@@ -114,7 +114,7 @@
       },
       {
         "nome": "attivita",
-        "etichetta": "Negozio o marchio (facoltativo)",
+        "etichetta": "Negozio o brand (facoltativo)",
         "tipo": "testo",
         "autocomplete": "organization",
         "max": 120
@@ -173,7 +173,7 @@
         "opzioni": [
           "Negozio",
           "Negozio online",
-          "Marchio",
+          "Brand",
           "Agente",
           "Altro"
         ]
@@ -227,10 +227,10 @@
       },
       {
         "domanda": "Che differenza c'è tra Rivenditore Endero e conto terzi?",
-        "risposta": "Come Rivenditore Endero vendi i capi con il marchio Endero. In conto terzi i capi li produciamo noi, ma portano il tuo marchio."
+        "risposta": "Come Rivenditore Endero vendi i capi con il brand Endero. In conto terzi i capi li produciamo noi, ma portano il tuo brand."
       },
       {
-        "domanda": "Posso avere capi con il mio marchio?",
+        "domanda": "Posso avere capi con il mio brand?",
         "risposta": "Sì, è la produzione conto terzi. Modelli, tessuti e quantità li definiamo insieme dopo il primo contatto."
       },
       {
@@ -255,8 +255,8 @@
     "piede": "Diventa rivenditore",
     "home": {
       "occhiello": "Rivenditori",
-      "titolo": "Hai un negozio o un marchio?",
-      "testo": "Puoi vendere i capi con il marchio Endero, oppure farli produrre da noi con il tuo.",
+      "titolo": "Hai un negozio o un brand?",
+      "testo": "Puoi vendere i capi con il brand Endero, oppure farli produrre da noi con il tuo.",
       "link": {
         "testo": "Diventa rivenditore",
         "href": "/diventa-rivenditore/"
@@ -275,12 +275,12 @@
   },
   "servizi": [
     {
-      "nome": "Camicie e capi uomo all'ingrosso a marchio Endero",
-      "descrizione": "La collezione Endero per i negozi: camicie e capi uomo fatti in Italia, venduti con il marchio Endero."
+      "nome": "Camicie e capi uomo all'ingrosso con il brand Endero",
+      "descrizione": "La collezione Endero per i negozi: camicie e capi uomo fatti in Italia, venduti con il brand Endero."
     },
     {
       "nome": "Produzione conto terzi di camicie e capi uomo",
-      "descrizione": "Capi prodotti da Endero con il marchio del negozio o dell'azienda cliente."
+      "descrizione": "Capi prodotti da Endero con il brand del negozio o dell'azienda cliente."
     },
     {
       "nome": "Camicie su misura per i clienti dei negozi",

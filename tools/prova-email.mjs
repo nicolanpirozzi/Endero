@@ -34,7 +34,7 @@ controlla('il testo ha nome, telefono, email e messaggio', /Nome: Mario Rossi/.t
 controlla('dice come rispondere al cliente', /Rispondendo a questa email scrivi direttamente a mario@esempio\.it/.test(e.testo));
 controlla('le voci vuote non ci sono', !/Giorno preferito/.test(e.testo) && !/Fascia oraria/.test(e.testo));
 e = perEndero(rivenditore);
-controlla('rivenditore: ci sono città, Paese, interesse e negozio con le etichette della pagina (senza «facoltativo»)', /Città: Napoli/.test(e.testo) && /Paese: Italia/.test(e.testo) && /Rivenditore Endero, Conto terzi/.test(e.testo) && /Negozio o marchio: Bottega & Co/.test(e.testo) && !/facoltativ/.test(e.testo), e.testo.slice(0, 300));
+controlla('rivenditore: ci sono città, Paese, interesse e negozio con le etichette della pagina (senza «facoltativo»)', /Città: Napoli/.test(e.testo) && /Paese: Italia/.test(e.testo) && /Rivenditore Endero, Conto terzi/.test(e.testo) && /Negozio o brand: Bottega & Co/.test(e.testo) && !/facoltativ/.test(e.testo), e.testo.slice(0, 300));
 controlla('rivenditore: nell\'HTML i dati del cliente non diventano codice', !/<b>Bianchi<\/b>/.test(e.html) && /&lt;b&gt;Bianchi&lt;\/b&gt;/.test(e.html) && /Bottega &amp; Co/.test(e.html));
 controlla('l\'oggetto non ha a capo', !/[\r\n]/.test(perEndero({ ...contatto, nome: 'Mario\r\nBcc: x@y.z' }).oggetto));
 controlla('senza email: si dice di richiamare al telefono', /al telefono/.test(perEndero({ ...contatto, email: '' }).testo));
