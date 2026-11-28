@@ -1,16 +1,22 @@
-"""Gli otto colli del configuratore, sulla camicia comprata (proprietario, 2026-11-25: «Collo: menu a tendina per
+"""I nove colli del configuratore, sulla camicia comprata (proprietario, 2026-11-25: «Collo: menu a tendina per
 selezionare una delle tipologie di colli (Italiano, Francese, Mezzo Francese, Small, Botton Down, Coreano, Diplomatico,
-Club)… ogni volta che seleziono anche nel 3d deve cambiare il collo»).
+Club)… ogni volta che seleziono anche nel 3d deve cambiare il collo»; il 26 ha tolto Small e Club, il 28 li ha
+rimessi con un collo in più: «Aggiungere 3 colli a quelli attuali (Club che è un collo francese ma con i bordi
+arrotondati, Small che sarebbe un collo italiano ma piu corto, Small Bottondown che sarebbe un collo bottondown ma piu
+corto)»).
 
 Il colletto del file è una striscia di stoffa ripiegata sul listino: il suo cartamodello sta nelle coordinate UV. Gli
 altri colli si ottengono RITAGLIANDO quel cartamodello, come farebbe un sarto con le forbici, senza toccare come la
 stoffa cade (che è la parte difficile, ed è già giusta nel file):
-  italiano         il colletto del file, com'è (è l'immagine approvata);
-  button down      lo stesso, con i due bottoncini sulle punte che il file aveva e che avevamo tolto;
-  mezzo francese   il davanti tagliato via di un angolo: le punte si aprono;
-  francese         lo stesso, di più: punte larghe;
-  diplomatico      restano solo due alette davanti, ripiegate dal listino;
-  coreano          niente colletto: resta il listino.
+  italiano           il colletto del file, com'è (è l'immagine approvata);
+  button down        lo stesso, con i due bottoncini sulle punte che il file aveva e che avevamo tolto;
+  mezzo francese     il davanti tagliato via di un angolo: le punte si aprono;
+  francese           lo stesso, di più: punte larghe;
+  small              l'italiano più corto: via una striscia lungo i due davanti e il lato cucito, le punte si accorciano;
+  small button down  lo small con i bottoncini del button down, spostati sulle punte nuove (stessa distanza dai bordi);
+  club               il francese con le punte arrotondate;
+  diplomatico        restano solo due alette davanti, ripiegate dal listino;
+  coreano            niente colletto: resta il listino.
 Il taglio segue una forma disegnata nel piano del cartamodello (shapely); la maglia si divide lungo quella linea.
 
     <venv>/bin/python camicia/opzioni/colli.py <file .blend comprato> <cartella di lavoro> [--solo francese,coreano]
@@ -31,13 +37,18 @@ sys.path.insert(0, os.path.join(QUI, '..', 'guide'))
 
 LARGA, ALTA = 1800, 1000
 RIQUADRO = (590, 180, 850, 390)      # x0, y0, x1, y1 nel fotogramma: colletto, listino e l'ombra che fanno sul petto
-# (small e club c'erano fino al 2026-11-26, quando il proprietario li ha tolti: «Elimina collo small e collo Club»;
-# i loro tagli stanno nella cronologia di git: abbassa 0.017 il primo, abbassa 0.012 e punte tonde 0.021 il secondo)
-COLLI = ('italiano', 'button_down', 'mezzo_francese', 'francese', 'diplomatico', 'coreano')
-# le misure dei tagli, in metri sul cartamodello (o gradi)
+COLLI = ('italiano', 'button_down', 'mezzo_francese', 'francese', 'small', 'small_button_down', 'club', 'diplomatico', 'coreano')
+# i colli con i due bottoncini sulle punte (il file li ha: per gli altri si tolgono)
+CON_BOTTONCINI = ('button_down', 'small_button_down')
+# le misure dei tagli, in metri sul cartamodello (o gradi). Small è quello del 25 novembre (abbassa 0.017). Il Club del
+# 25 era un italiano abbassato con le punte tonde: dal 28 è il francese (stessa apertura) con le punte tonde, e `tonda`
+# è quanto la curva si mangia di ciascuno dei due bordi, misurato dalla punta del francese (provati 2,4, 3 e 3,6 cm)
 TAGLI = {
     'mezzo_francese': {'apre': 24},
     'francese': {'apre': 46},
+    'small': {'abbassa': 0.017},
+    'small_button_down': {'abbassa': 0.017},
+    'club': {'apre': 46, 'tonda': 0.030},
     'diplomatico': {'aletta': (0.050, 0.034, 0.85)},     # base lungo il listino, altezza, dove cade la punta lungo la base
 }
 
@@ -82,8 +93,9 @@ def cartamodello(camicia, scena, bmesh, np):
     return dentro, piano, giro
 
 
-def forma(nome, piano, giro, np):
-    """La parte di cartamodello che resta per il collo `nome` (un poligono shapely), o None se resta tutto."""
+def forma(nome, piano, giro, np, punte=None):
+    """La parte di cartamodello che resta per il collo `nome` (un poligono shapely), o None se resta tutto. Se `punte`
+    è una lista, ci aggiunge per le due punte la coppia (dov'era la punta, dov'è ora) nel piano del cartamodello."""
     from shapely.geometry import LineString, Point, Polygon
     from shapely.ops import unary_union
     if nome not in TAGLI:
@@ -103,23 +115,40 @@ def forma(nome, piano, giro, np):
         avanti = [P[(i + s) % n] for s in range((j - i) % n + 1)]
         indietro = [P[(i - s) % n] for s in range((i - j) % n + 1)]
         return LineString(avanti if (len(avanti) > len(indietro)) == lungo_le_punte else indietro)
-    # il bordo libero (da punta a punta, il lato lungo) e quello cucito al listino (da attacco ad attacco)
+    # il bordo libero (da punta a punta, il lato lungo) e quello cucito al listino (da attacco ad attacco).
+    # Attenzione: «lungo» qui vuol dire con più punti, e sulla camicia comprata il cammino con più punti da punta a punta
+    # è quello che passa per i due davanti e per il lato cucito al listino, non il bordo esterno. Lo small del 25
+    # novembre (approvato così come immagine, poi tolto e rimesso il 28) è nato su questo: toglie una striscia lungo i
+    # due davanti e il lato cucito, il bordo esterno resta e le punte si accorciano. Si tiene com'è.
     libero = tratto(angolo['punta_a'], angolo['punta_b'], True)
     cucito = tratto(angolo['attacco_a'], angolo['attacco_b'], True)
+
+    def senza(i, j, evita):
+        """Il cammino lungo il bordo da i a j che non passa per l'angolo `evita`."""
+        avanti = [(i + s) % n for s in range((j - i) % n + 1)]
+        indietro = [(i - s) % n for s in range((i - j) % n + 1)]
+        return LineString([P[k] for k in (indietro if evita in avanti else avanti)])
+    # il bordo esterno vero, quello che si vede rovesciato sulle spalle: da punta a punta senza passare per gli attacchi
+    esterno = senza(angolo['punta_a'], angolo['punta_b'], angolo['attacco_a'])
     centro = np.array(tutto.centroid.coords[0])
     resta = tutto
     estremi = [(P[angolo['attacco_a']], P[angolo['punta_a']]), (P[angolo['attacco_b']], P[angolo['punta_b']])]
+
+    def grande(g):
+        return g if g.geom_type == 'Polygon' else max(g.geoms, key=lambda x: x.area)
+
+    def punte_ora():
+        """Dove stanno adesso le punte: le estremità di ciò che resta del bordo esterno, la più vicina a ogni punta
+        di prima (le schegge che un taglio lascia attaccate alle punte vecchie non contano: le toglie `taglia`)."""
+        resto = esterno.intersection(grande(resta).buffer(1e-7))
+        capi = [np.array(c) for g in getattr(resto, 'geoms', [resto]) if g.geom_type == 'LineString' and g.length > 0.002
+                for c in (g.coords[0], g.coords[-1])]
+        return [min(capi, key=lambda c: np.linalg.norm(c - p)) for _, p in estremi]
+    # dove sta ora ogni punta: cambia a ogni taglio (l'ordine conta: il club apre il davanti, POI arrotonda le punte)
+    ora = [punta.copy() for _, punta in estremi]
     if 'abbassa' in t:
         resta = resta.difference(libero.buffer(t['abbassa'], cap_style=2, join_style=1))
-    if 'tonda' in t:
-        r = t['tonda']
-        from shapely.ops import nearest_points
-        for _, punta in estremi:
-            # la punta di adesso (dopo l'abbassamento): la si arrotonda da sola, il resto del bordo non cambia
-            qui = Point(nearest_points(resta, Point(punta))[0].coords[0])
-            vicino, attorno = qui.buffer(r * 2.2), qui.buffer(r * 4.5)
-            tondo = resta.intersection(attorno).buffer(-r, join_style=1).buffer(r, join_style=1)
-            resta = unary_union([resta.difference(vicino), tondo.intersection(vicino)])
+        ora = punte_ora()
     if 'apre' in t:
         for attacco, punta in estremi:
             lungo = (punta - attacco) / np.linalg.norm(punta - attacco)
@@ -131,6 +160,36 @@ def forma(nome, piano, giro, np):
             L = 0.5
             via = Polygon([attacco - nuovo * L, attacco + nuovo * L, attacco + nuovo * L - fuori * L, attacco - nuovo * L - fuori * L])
             resta = resta.difference(via)
+        ora = punte_ora()
+    if 'tonda' in t:
+        # Le punte arrotondate: la curva è un arco di cerchio tangente ai due bordi che si incontrano nella punta (il
+        # bordo esterno e il davanti), e li tocca a `tonda` metri dalla punta, come si disegna sul cartamodello con il
+        # curvilinee. Si toglie solo ciò che sta fra la punta e l'arco: il resto del bordo e l'attacco al listino
+        # non cambiano.
+        lato = t['tonda']
+        for k in range(2):
+            T = ora[k]
+            # i due bordi che partono dalla punta, sul contorno di adesso: dove sono a `lato` metri di cammino
+            anello = grande(resta).exterior
+            s = anello.project(Point(T))
+            A = np.array(anello.interpolate((s + lato) % anello.length).coords[0])
+            B = np.array(anello.interpolate((s - lato) % anello.length).coords[0])
+            e1, e2 = (A - T) / np.linalg.norm(A - T), (B - T) / np.linalg.norm(B - T)
+            mezzo = math.acos(float(np.clip(np.dot(e1, e2), -1, 1))) / 2          # metà dell'angolo della punta
+            raggio = lato * math.tan(mezzo)
+            bisettrice = (e1 + e2) / np.linalg.norm(e1 + e2)
+            c = T + bisettrice * (raggio / math.sin(mezzo))
+            A, B = T + e1 * lato, T + e2 * lato                                    # dove l'arco tocca i bordi
+            # la zona da togliere: fra la corda AB e la punta, allargata verso fuori (i bordi non sono dritti del tutto)
+            def fuori_n(e):
+                q = np.array([-e[1], e[0]])
+                return q if np.dot(q, bisettrice) < 0 else -q
+            angolo_via = Polygon([A, A + fuori_n(e1) * 0.004, T - bisettrice * 0.012, B + fuori_n(e2) * 0.004, B])
+            resta = resta.difference(angolo_via.difference(Point(c).buffer(raggio, 256)))
+            ora[k] = c - bisettrice * raggio
+            print(f'  punta {k}: angolo {math.degrees(2 * mezzo):.0f} gradi, raggio della curva {raggio * 100:.1f} cm', flush=True)
+    if punte is not None:
+        punte.extend((p.copy(), q) for (_, p), q in zip(estremi, ora))
     if 'aletta' in t:
         base, alta, dove = t['aletta']
         alette = []
@@ -199,14 +258,83 @@ def taglia(camicia, dentro, piano, resta, bmesh, np):
     return len(via), resti
 
 
+def sposta_bottoncini(pezzi, scena, dentro, piano, punte, np):
+    """Small button down: i due bottoncini del file stanno sulle punte dell'italiano; il colletto più corto ha le punte
+    più su. Ogni bottoncino scivola sulla stoffa, nel piano del cartamodello, di quanto si è spostata la sua punta (lungo
+    il bordo esterno): resta alla stessa distanza dai due bordi, come sul button down. Si posa sulla stoffa dove arriva,
+    girato come la stoffa lì (la stessa altezza sopra il tessuto). Va fatto prima del taglio (la stoffa è la stessa)."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from mathutils.geometry import barycentric_transform, intersect_point_tri_2d
+    camicia, bottoni = pezzi['camicia'], pezzi['bottoni']
+    me = camicia.data
+    mw = camicia.matrix_world
+    tri = []
+    for f in me.polygons:
+        if f.vertices[0] in dentro:
+            vs = list(f.vertices)
+            tri += [(vs[0], vs[k], vs[k + 1]) for k in range(1, len(vs) - 1)]
+    W = {i: mw @ me.vertices[i].co for i in dentro}
+    Q = {i: Vector((piano[i][0], piano[i][1], 0.0)) for i in dentro}
+    indice = {i: n for n, i in enumerate(sorted(dentro))}
+    albero = BVHTree.FromPolygons([tuple(W[i]) for i in sorted(dentro)], [tuple(indice[i] for i in t) for t in tri], all_triangles=True)
+
+    def normale(t):
+        a, b, c = (W[i] for i in t)
+        return (b - a).cross(c - a).normalized()
+    # i bottoncini: come li riconosce scena.togli_bottoni_del_colletto, dove stavano nel file prima di appendere la camicia
+    riposo = pezzi['a_riposo']['bottoni']
+    co = np.array([(riposo @ v.co)[:] for v in bottoni.data.vertices])
+    alto = co[:, 2].max()
+    loro = [p for p in scena._pezzi(bottoni.data) if abs(co[p][:, 0].mean()) > 0.015 and co[p][:, 2].mean() > alto - 0.06]
+    # un bottoncino è fatto di più pezzi (il disco e i fili): si muovono insieme, per non scollarli
+    gruppi = []
+    for p in loro:
+        c = co[p].mean(0)
+        g = next((g for g in gruppi if np.linalg.norm(co[g].mean(0) - c) < 0.012), None)
+        if g is None:
+            gruppi.append(list(p))
+        else:
+            g += p
+    bw = bottoni.matrix_world; bwi = bw.inverted()
+    spostati = 0
+    for p in gruppi:
+        centro = sum((bw @ bottoni.data.vertices[i].co for i in p), Vector()) / len(p)
+        dove, _, k, _ = albero.find_nearest(centro)
+        if dove is None:
+            continue
+        t = tri[k]
+        nel_piano = barycentric_transform(dove, *(W[i] for i in t), *(Q[i] for i in t))
+        # la punta più vicina, e di quanto si è spostata
+        vecchia, nuova = min(punte, key=lambda c: (c[0][0] - nel_piano.x) ** 2 + (c[0][1] - nel_piano.y) ** 2)
+        arrivo = nel_piano + Vector((nuova[0] - vecchia[0], nuova[1] - vecchia[1], 0.0))
+        t2 = next((u for u in tri if intersect_point_tri_2d(arrivo.to_2d(), *(Q[i].to_2d() for i in u))), None)
+        if t2 is None:
+            print('  un bottoncino non trova stoffa dove andare: resta dov\'era', flush=True)
+            continue
+        qui = barycentric_transform(arrivo, *(Q[i] for i in t2), *(W[i] for i in t2))
+        n1, n2 = normale(t), normale(t2)
+        if n1.dot(n2) < 0:
+            n2 = -n2
+        gira = n1.rotation_difference(n2).to_matrix()
+        for i in p:
+            v = bottoni.data.vertices[i]
+            v.co = bwi @ (qui + gira @ ((bw @ v.co) - dove))
+        spostati += 1
+        print(f'  bottoncino spostato di {(qui - dove).length * 100:.1f} cm sulla stoffa '
+              f'(la punta di {np.hypot(*(nuova - vecchia)) * 100:.1f} cm nel cartamodello)', flush=True)
+    bottoni.data.update()
+    return spostati
+
+
 def prepara(nome, a):
     """La scena dell'immagine ferma con il collo `nome`. Restituisce (scena, bpy, pezzi)."""
     import scena
     import bpy
     import bmesh
     import numpy as np
-    if nome == 'button_down':
-        scena.togli_bottoni_del_colletto = lambda bottoni: 0      # il file li ha: per questo collo restano
+    if nome in CON_BOTTONCINI:
+        scena.togli_bottoni_del_colletto = lambda bottoni: 0      # il file li ha: per questi colli restano
     pezzi = scena.costruisci(a.blend, LARGA * a.volte, ALTA * a.volte, a.campioni)
     camicia = pezzi['camicia']
     dentro, piano, giro = cartamodello(camicia, scena, bmesh, np)
@@ -216,8 +344,12 @@ def prepara(nome, a):
         bm.to_mesh(camicia.data); bm.free(); camicia.data.update()
         print(f'{nome}: tolto il colletto ({len(dentro)} punti)', flush=True)
     else:
-        resta = forma(nome, piano, giro, np)
+        punte = []
+        resta = forma(nome, piano, giro, np, punte)
         if resta is not None:
+            if nome in CON_BOTTONCINI:
+                bpy.context.view_layer.update()
+                sposta_bottoncini(pezzi, scena, dentro, piano, punte, np)
             tolti, rimasti = taglia(camicia, dentro, piano, resta, bmesh, np)
             print(f'{nome}: tagliati via {tolti} punti, ne restano {rimasti}', flush=True)
     bpy.context.view_layer.update()

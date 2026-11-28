@@ -135,8 +135,9 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       futuri: [...document.querySelectorAll('[data-vai]')].slice(1).every((x) => x.getAttribute('aria-disabled') === 'true'),
       caratteri: [...document.querySelectorAll('form[data-configuratore] input:not([type=radio]):not([type=checkbox]):not([type=hidden]):not([name=sito_web]), form[data-configuratore] select, #finestra-tessuti input[type=search]')].map((x) => parseFloat(getComputedStyle(x).fontSize)),
     }));
-    // (dal 2026-11-26 nel passo Camicia non ci sono zoom né contorni: nessuna riga porta più una parte da evidenziare)
-    controlla(`${formato}: nel passo Camicia nessuna riga ha una parte da evidenziare (niente zoom né contorni), e i colli sono sei`, a.parti.length === 0 && !a.iniziali && a.colli.join() === 'italiano,francese,mezzo_francese,button_down,coreano,diplomatico', `${a.parti.join()} | ${a.colli.join()}`);
+    // (dal 2026-11-26 nel passo Camicia non ci sono zoom né contorni: nessuna riga porta più una parte da evidenziare;
+    // dal 2026-11-28 i colli sono nove: tornano Small e Club, e c'è lo Small button down)
+    controlla(`${formato}: nel passo Camicia nessuna riga ha una parte da evidenziare (niente zoom né contorni), e i colli sono nove, nell'ordine del proprietario`, a.parti.length === 0 && !a.iniziali && a.colli.join() === 'italiano,francese,mezzo_francese,small,button_down,small_button_down,coreano,diplomatico,club', `${a.parti.join()} | ${a.colli.join()}`);
     controlla(`${formato}: all'avvio la camicia riceve le scelte (collo italiano, niente taschino, niente iniziali)`, a.camicia.length === 1 && JSON.stringify(a.camicia[0]) === JSON.stringify({ collo: 'italiano', taschino: false, iniziali: null, tessuto: '', taschino_tessuto: '', polsino_tessuto: '' }), JSON.stringify(a.camicia));
     controlla(`${formato}: i passi non ancora fatti non si aprono dai nomi in cima`, a.futuri);
     controlla(`${formato}: nessun campo sotto i 16 px (il telefono non ingrandisce la pagina)`, a.caratteri.every((x) => x >= 16), a.caratteri.join(','));

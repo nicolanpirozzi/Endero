@@ -625,6 +625,56 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     await a.contesto.close();
   }
   {
+    // I colli del 28 (proprietario: «Aggiungere 3 colli… Club… Small… Small Bottondown»), tinti come gli altri. Con una
+    // tinta unita chiara e una scura, un rigato e un quadretto, nel riquadro dei colli la stoffa prende il tessuto
+    // quanto nel collo da cui ciascuno nasce (small dall'italiano, small button down dal button down, club dal
+    // francese): nessuna parte rimasta bianca, del tessuto di prima o senza tinta; e la parete intorno non si tinge.
+    const NUOVI = [['small', 'italiano'], ['small_button_down', 'button_down'], ['club', 'francese']];
+    const STOFFE = [['tinta unita chiara', 't0502'], ['tinta unita scura', SCURO], ['rigato', 't2920'], ['quadretti', 't1504']];
+    const a = await nuovo(COMPUTER[0][1], '&rigida'), { page } = a;
+    await pronta(page);
+    // il riquadro che contiene tutti i colli, nella tela (grande il doppio del fotogramma, dal pezzo della camicia)
+    const tutti = Object.values(D.colli).filter((c) => c?.riquadro).map((c) => c.riquadro);
+    const box = [Math.min(...tutti.map((r) => r[0])), Math.min(...tutti.map((r) => r[1])), Math.max(...tutti.map((r) => r[2])), Math.max(...tutti.map((r) => r[3]))].map((v, i) => Math.round((v - (i % 2 ? cy : cx)) * 2));
+    const aspetta = (collo, id) => page.waitForFunction(([collo, id]) => {
+      const k = window.__vesti?.stato?.stoffa?.chiave || '';
+      return k.endsWith(`${id}|${id}|${id}`) && (collo === 'italiano' ? !k.includes('collo:') : k.includes(`collo:${collo}|`));
+    }, [collo, id], { timeout: 15000 }).then(() => true, () => false);
+    const tela = (nome) => page.evaluate((nome) => { const c = [...document.querySelectorAll('.configura__addosso canvas.vesti__tinta')].pop(); window[nome] = c.getContext('2d').getImageData(0, 0, c.width, c.height); }, nome);
+    const misura = async (collo, id) => {
+      await manda(page, { tessuto: BIANCO, collo }); await tinta(page); const ok1 = await aspetta(collo, BIANCO); await posata(page); await page.waitForTimeout(400); await tela('__bianca');
+      await manda(page, { tessuto: id, collo }); const ok2 = await aspetta(collo, id); await posata(page); await page.waitForTimeout(400); await tela('__tinta');
+      const m = await page.evaluate(([x0, y0, x1, y1]) => {
+        const a = window.__bianca, b = window.__tinta, w = a.width;
+        let stoffa = 0, ferma = 0, parete = 0, pareteTinta = 0;
+        for (let y = Math.max(0, y0); y < Math.min(a.height, y1); y++) for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) {
+          const i = (y * w + x) * 4;
+          if (a.data[i + 3] < 250 || b.data[i + 3] < 250) continue;
+          const R = a.data[i], G = a.data[i + 1], B = a.data[i + 2];
+          const d = Math.abs(R - b.data[i]) + Math.abs(G - b.data[i + 1]) + Math.abs(B - b.data[i + 2]);
+          if (B >= 60 && (B - R) / B >= 0.62) { parete++; if (d > 45) pareteTinta++; continue; }        // (la parete: blu pieno)
+          if (Math.min(R, G, B) < 120 || Math.max(R, G, B) - Math.min(R, G, B) > 40) continue;          // (gruccia, ombre profonde)
+          stoffa++;
+          if (d <= 8) ferma++;                                                                             // non ha preso il tessuto
+        }
+        return { stoffa, ferma, parete, pareteTinta, quota: +(ferma / Math.max(1, stoffa)).toFixed(4) };
+      }, box);
+      return { ...m, pronta: ok1 && ok2 };
+    };
+    for (const [nomeStoffa, id] of STOFFE) {
+      for (const [collo, padre] of NUOVI) {
+        const n = await misura(collo, id), p = await misura(padre, id);
+        controlla(`collo ${collo}, ${nomeStoffa}: la stoffa del collo prende il tessuto come nel ${padre}`, n.pronta && p.pronta && n.stoffa > 0.6 * p.stoffa && n.quota <= p.quota + 0.02,
+          JSON.stringify({ nuovo: n, [padre]: p }));
+        // (small e small button down scoprono un po' di parete dietro il collo, più basso dell'italiano; il club no)
+        controlla(`collo ${collo}, ${nomeStoffa}: la parete intorno al collo non si tinge`, n.pareteTinta < 80, JSON.stringify({ parete: n.parete, tinta: n.pareteTinta }));
+        if (collo === 'club' && id === 't0502') await foto(page, 'colli-nuovi-club-celeste');
+      }
+    }
+    controlla('colli del 28 tinti: nessun errore', a.errori.length === 0, a.errori.join(' | '));
+    await a.contesto.close();
+  }
+  {
     // Dalla seconda revisione del 26: nei campi di spalle (spalla, lunghezza dietro) la camicia tinta si scioglie PRIMA
     // del giro (il filmato è della camicia bianca: partendo subito la tinta spariva di colpo), e uscendo il velo resta
     // finché la camicia non è di nuovo di fronte; solo allora velo e tinta si scambiano, in dissolvenza (prima: due
