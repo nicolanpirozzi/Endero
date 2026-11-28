@@ -110,9 +110,10 @@ function controlla(nome, vero, dettaglio = '') {
       const { contesto, page, errori } = await apri(opzioni, '/');
       const regione = page.getByRole('region', { name: promo.barra.regione });
       controlla(`${nome}: una regione «${promo.barra.regione}»`, (await regione.count()) === 1);
+      // (l'invito ha anche la parola breve del telefono, nascosta ai lettori di schermo: il nome resta quello intero)
       const link = regione.getByRole('link');
-      const scritta = await link.evaluate((a) => a.textContent.replace(/\s+/g, ' ').trim());
-      controlla(`${nome}: il tasto si chiama «${promo.barra.invito}» e porta al configuratore`, scritta === promo.barra.invito && (await link.getAttribute('href')) === promo.barra.href, scritta);
+      const scritta = await link.count() === 1 ? await regione.getByRole('link', { name: promo.barra.invito, exact: true }).count() : 0;
+      controlla(`${nome}: l'invito si chiama «${promo.barra.invito}» e porta al configuratore`, scritta === 1 && (await link.getAttribute('href')) === promo.barra.href, String(scritta));
       const albero = await page.locator('[data-promo-barra]').ariaSnapshot();
       controlla(`${nome}: ai lettori di schermo arrivano etichetta, frase intera e scadenza, non la frase breve`,
         albero.includes(promo.barra.etichetta) && albero.includes(promo.barra.testo) && albero.includes(promo.barra.scadenza) && !albero.includes(promo.barra.breve), albero.replace(/\n/g, ' / '));
@@ -123,8 +124,8 @@ function controlla(nome, vero, dettaglio = '') {
       controlla(`${nome}: «Vai al contenuto» è il primo, il tasto della promo il secondo, con l'anello del fuoco chiaro`,
         primo === 'Vai al contenuto' && secondo.promo && secondo.stile !== 'none' && secondo.colore === 'rgb(251, 249, 244)', JSON.stringify({ primo, secondo }));
       if (opzioni.isMobile) {
-        const zona = await page.evaluate(() => { const a = document.querySelector('.promo__tasto'), d = getComputedStyle(a, '::after'); return a.getBoundingClientRect().height - 2 * parseFloat(d.top); });
-        controlla('telefono: la zona da toccare del tasto è alta almeno 44 punti', zona >= 44, String(zona));
+        const zona = await page.evaluate(() => { const a = document.querySelector('.promo__link'), d = getComputedStyle(a, '::after'); return a.getBoundingClientRect().height - 2 * parseFloat(d.top); });
+        controlla('telefono: la zona da toccare dell\'invito è alta almeno 44 punti', zona >= 44, String(zona));
       }
       controlla(`${nome}: nessun errore`, !errori.length, errori.join(' | '));
       await contesto.close();

@@ -535,7 +535,6 @@ button {
   padding: env(safe-area-inset-top) var(--margine) 0;
   padding-left: max(var(--margine), env(safe-area-inset-left));
   padding-right: max(var(--margine), env(safe-area-inset-right));
-  overflow: hidden;
   background: var(--blu);
   color: var(--filo);
   font-size: 13px;
@@ -622,11 +621,11 @@ button {
   border-radius: 2px;
 }
 
-/* la zona da toccare è alta quanto la barra */
+/* la zona da toccare: 44 punti d'altezza, un po' oltre la barra sul telefono */
 .promo__link::after {
   content: "";
   position: absolute;
-  inset: -14px -10px;
+  inset: -16px -10px;
 }
 
 /* fra una parte e l'altra un punto filza: quattro punti di cucitura */
@@ -678,6 +677,7 @@ button {
   padding-left: 0;
   padding-right: 0;
   justify-content: flex-start;
+  overflow: hidden;
 }
 
 .promo--b .promo__nastro {
