@@ -24,7 +24,7 @@
       },
       {
         "cifra": "Sartoria",
-        "frase": "industriale ed artigianale"
+        "frase": "industriale ed\u00a0artigianale"
       }
     ]
   },
@@ -33,7 +33,7 @@
       "Camicie e",
       "abbigliamento uomo"
     ],
-    "sottotitolo": "Sartoria industriale ed artigianale · Giugliano in Campania",
+    "sottotitolo": "Sartoria industriale ed\u00a0artigianale · Giugliano\u00a0in\u00a0Campania",
     "video": "Video del laboratorio, 10–20 secondi",
     "filmato": {
       "_nota": "I due video scelti dal proprietario il 2026-11-19, senza audio: sui telefoni il reel dell'abito gessato, su computer e tablet i due modelli a tavola (di quel video verticale si vede la fascia con il tavolo). Li prepara tools/prepara-video.py in public/video/. 'alt' descrive l'immagine ferma che si vede prima del video e al suo posto.",

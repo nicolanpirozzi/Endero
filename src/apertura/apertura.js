@@ -16,6 +16,8 @@ const MORBIDEZZA = 0.085;          // secondi: quanto in fretta l'immagine raggi
 const limita = (v, a, b) => Math.min(b, Math.max(a, v));
 const liscio = (u) => { u = limita(u, 0, 1); return u * u * (3 - 2 * u); };
 const misto = (a, b, t) => a + (b - a) * t;
+// la frase in testo vero sotto una scritta ricamata: larga quanto la scritta, e almeno 640 punti della striscia
+const largaFrase = (cap) => Math.max(cap.larghezza || 710, 640);
 
 function carica(src) {
   return new Promise((ok, ko) => {
@@ -101,6 +103,9 @@ export async function avviaApertura(radice) {
       voci.push({ el: voce, riga: cap.riga_sotto, op: -1 });
       if (cap.lato === 'sx') voce.style.right = STR.larghezza - cap.x + 'px';
       else voce.style.left = cap.x + 'px';
+      // larga quanto la sua scritta ricamata, e almeno 640: «industriale ed artigianale» (2026-11-28) sta su una riga
+      // sotto SARTORIA, invece di andare a capo con la seconda riga nell'ombra del piedino
+      voce.style.width = largaFrase(cap) + 'px';
     });
   }
   telaMacchina.width = dati.macchina.larghezza;
@@ -139,8 +144,8 @@ export async function avviaApertura(radice) {
     radice.style.setProperty('--apertura-testo', (modo === 'alto' ? limita(15 / k, 34, 50) : 34).toFixed(0) + 'px');
     // sugli schermi stretti il tessuto si sposta di lato per mostrare intera la scritta del capitolo
     const mezza = vw / (2 * k);
-    // quanto si allontanano dalla cucitura la scritta ricamata e la frase sotto (larga al massimo 640)
-    const fin = (cap) => Math.abs(cap.x - centroX) + Math.max(cap.larghezza || 710, 640);
+    // quanto si allontanano dalla cucitura la scritta ricamata e la frase sotto (larga come la scritta, almeno 640)
+    const fin = (cap) => Math.abs(cap.x - centroX) + largaFrase(cap);
     const serve = (cap) => limita(fin(cap) + 36 - mezza, 0, Math.max(0, mezza - 44));
     panMax = Math.max(...dati.capitoli.map(serve));
     sosta = [[riga0 + passo * (S1 - 0.3), 0]];             // lo spostamento parte solo dopo la dissolvenza: i fotogrammi dell'apertura sono centrati

@@ -145,7 +145,7 @@
 
 .apertura--viva .apertura__storia li {
   position: absolute;
-  width: 640px;
+  width: 640px;                 /* di base: lo script la allarga quanto la sua scritta ricamata (largaFrase) */
   opacity: 0;
   will-change: opacity, transform;
 }
