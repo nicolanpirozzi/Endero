@@ -515,11 +515,14 @@ button {
 }
 
 /* ------------------------------------------------------------------ barra della promozione */
-/* Promo Natale (contenuti/it/promo.json, src/parti/telaio.mjs): una barra sottile sul blu del logo, attaccata in cima
-   a ogni pagina sopra la testata, che non si chiude. È piena, non di vetro: la testata, ritirandosi, le passa sotto.
-   In fondo un punto filza, la stessa cucitura a tratti della scheda del su misura. Sul computer etichetta, frase,
-   scadenza e tasto in una riga al centro; sul telefono la frase breve a sinistra e il tasto breve a destra.
-   Niente movimento: compare con la pagina e resta ferma. --promo (in :root) dice quanto è alta. */
+/* Promo Natale (contenuti/it/promo.json, src/parti/telaio.mjs): una barra sottile attaccata in cima a ogni pagina, sopra
+   la testata, che non si chiude (proprietario, 2026-11-28: «Sempre visibile»). La prima, blu con un'etichetta a pillola e
+   un tasto chiaro, l'ha bocciata: «banale, scontato e soprattutto il tasto CTA è enorme». Tre versioni da provare
+   (?barra=a|b|c, ricordata per la visita: src/sito.js), tutte con un invito piccolo al posto del tasto:
+   A «Ricamo»     sul tessuto blu notte, «Promo Natale» ricamato nel corsivo delle iniziali, cuciture sopra e sotto;
+   B «Nastro»     la frase scorre come il nastro dei fatti della pagina iniziale, e tutta la barra porta al configuratore;
+   C «Etichetta»  un'etichetta cucita color filo, con «−30%» in grande.
+   Alta 44 punti sul computer e 40 sul telefono: --promo (in :root) lo dice a ciò che le sta sotto. */
 
 .promo {
   position: sticky;
@@ -528,14 +531,12 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px 22px;
   min-height: 44px;
-  padding: max(5px, env(safe-area-inset-top)) var(--margine) 6px;
+  padding: env(safe-area-inset-top) var(--margine) 0;
   padding-left: max(var(--margine), env(safe-area-inset-left));
   padding-right: max(var(--margine), env(safe-area-inset-right));
-  background:
-    linear-gradient(90deg, rgba(251, 249, 244, 0.32) 0 7px, transparent 7px) 0 calc(100% - 3px) / 12px 1px round no-repeat,
-    var(--blu);
+  overflow: hidden;
+  background: var(--blu);
   color: var(--filo);
   font-size: 13px;
   line-height: 1.25;
@@ -547,110 +548,286 @@ button {
   display: none;
 }
 
-.promo__testo {
+/* la riga: ciò che si legge (la versione B la lascia ai lettori di schermo e fa scorrere il nastro) */
+.promo__riga {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   justify-content: center;
-  gap: 4px 14px;
+  gap: 0 16px;
   min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.promo__sconto,
+.promo__frase-breve,
+.promo__link-breve,
+.promo__nastro {
+  display: none;
 }
 
 .promo__etichetta {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 10px;
-  border-radius: var(--raggio-pillola);
-  background: var(--vetro-chiaro);
-  box-shadow: inset 0 0 0 1px var(--bordo-vetro);
+  font-size: 10px;
+  font-weight: 600;
+  font-stretch: 125%;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.promo__frase {
+  font-weight: 400;
+}
+
+.promo__scadenza {
   font-size: 10px;
   font-weight: 500;
   font-stretch: 125%;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+/* l'invito: parole piccole sottolineate e una freccia, niente pillola */
+.promo__link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  font-stretch: 125%;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.promo__link .icona {
+  width: 12px;
+  height: 12px;
+  transition: transform 200ms var(--morbido);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .promo__link:hover .icona {
+    transform: translateX(2px);
+  }
+}
+
+.promo__link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+/* la zona da toccare è alta quanto la barra */
+.promo__link::after {
+  content: "";
+  position: absolute;
+  inset: -14px -10px;
+}
+
+/* fra una parte e l'altra un punto filza: quattro punti di cucitura */
+.promo--a .promo__scadenza::before,
+.promo--a .promo__link::before,
+.promo--c .promo__scadenza::before,
+.promo--c .promo__link::before {
+  content: "";
+  display: inline-block;
+  width: 20px;
+  height: 1px;
+  margin-right: 16px;
+  vertical-align: middle;
+  background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 6px);
+  opacity: 0.5;
+}
+
+.promo--a .promo__link::before,
+.promo--c .promo__link::before {
+  margin-right: 12px;
+  text-decoration: none;
+}
+
+/* ---- A · Ricamo */
+.promo--a {
+  background:
+    linear-gradient(90deg, rgba(251, 249, 244, 0.42) 0 6px, transparent 6px) 0 3px / 10px 1px repeat-x,
+    linear-gradient(90deg, rgba(251, 249, 244, 0.42) 0 6px, transparent 6px) 0 calc(100% - 3px) / 10px 1px repeat-x,
+    linear-gradient(rgba(15, 40, 94, 0.5), rgba(15, 40, 94, 0.5)),
+    url("/camicia/stoffe/t0515.webp") 0 0 / 160px 160px,
+    var(--blu);
+}
+
+/* «Promo Natale» come un ricamo: il corsivo delle iniziali, color filo, con un'ombra appena sotto (il filo in rilievo) */
+.promo--a .promo__etichetta {
+  font-family: "Endero Iniziali Inglese", "Archivo", cursive;
+  font-size: 21px;
+  font-weight: 400;
+  font-stretch: 100%;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: none;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45), 0 -0.5px 0 rgba(255, 255, 255, 0.22);
+  transform: translateY(1px);
+}
+
+/* ---- B · Nastro */
+.promo--b {
+  padding-left: 0;
+  padding-right: 0;
+  justify-content: flex-start;
+}
+
+.promo--b .promo__nastro {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  pointer-events: none;
+}
+
+.promo__binario {
+  display: flex;
+  flex: none;
+  animation: promo-nastro 54s linear infinite;
+}
+
+.promo__giro {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding-right: 24px;
+  font-size: 11px;
+  font-weight: 500;
+  font-stretch: 125%;
+  letter-spacing: 0.08em;
   line-height: 1;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
-.promo__frase {
-  font-weight: 400;
-  text-wrap: balance;
+.promo__giro b {
+  font-weight: 700;
 }
 
-.promo__frase-breve {
-  display: none;
+.promo__punto {
+  width: 15px;
+  height: auto;
+  opacity: 0.7;
 }
 
-/* la scadenza, staccata dalla frase da un trattino sottile */
-.promo__scadenza {
+.promo__invito {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
-  font-size: 11px;
-  font-weight: 500;
-  font-stretch: 125%;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: rgba(251, 249, 244, 0.78);
+  gap: 4px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
-.promo__scadenza::before {
-  content: "";
-  width: 1px;
-  height: 14px;
-  background: rgba(251, 249, 244, 0.32);
-}
-
-/* il tasto: la pillola chiara del sito, più bassa per stare nella barra (con la barra davanti, perché la regola
-   delle pillole del telefono, più avanti, non la riporti a 44 punti) */
-.promo .promo__tasto {
-  flex: none;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px 0 16px;
-  font-size: 11px;
-}
-
-.promo__tasto .icona {
+.promo__invito .icona {
   width: 12px;
   height: 12px;
 }
 
-.promo__tasto:focus-visible {
-  outline-color: var(--filo);
+@keyframes promo-nastro {
+  to {
+    transform: translateX(calc(-100% / 3));
+  }
 }
 
-.promo__breve {
-  display: none;
+/* il mouse sopra lo ferma, per leggerlo */
+.promo--b:hover .promo__binario {
+  animation-play-state: paused;
 }
 
-/* sul telefono: una riga sola. La frase intera e la scadenza restano per i lettori di schermo */
+/* la riga resta ai lettori di schermo; il suo invito copre tutta la barra, così tutta la barra porta al configuratore */
+.promo--b .promo__riga > :not(.promo__link) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.promo--b .promo__link {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.promo--b .promo__link::after {
+  inset: 0;
+}
+
+.promo--b:has(.promo__link:focus-visible) {
+  outline: 2px solid var(--filo);
+  outline-offset: -4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .promo__binario {
+    animation: none;
+  }
+}
+
+/* ---- C · Etichetta */
+.promo--c {
+  background:
+    linear-gradient(90deg, rgba(15, 40, 94, 0.4) 0 6px, transparent 6px) 0 3px / 10px 1px repeat-x,
+    linear-gradient(90deg, rgba(15, 40, 94, 0.4) 0 6px, transparent 6px) 0 calc(100% - 3px) / 10px 1px repeat-x,
+    var(--filo);
+  color: var(--blu);
+  box-shadow: 0 1px 0 rgba(15, 40, 94, 0.12), 0 6px 18px rgba(4, 16, 54, 0.12);
+}
+
+.promo--c .promo__sconto {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background: var(--blu);
+  color: var(--filo);
+  font-size: 15px;
+  font-weight: 700;
+  font-stretch: 125%;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+
+.promo--c .promo__etichetta {
+  font-weight: 700;
+}
+
+/* ---- sul telefono: una riga sola, con la frase breve; frase intera e scadenza restano ai lettori di schermo */
 @media (max-width: 809px) {
   .promo {
-    justify-content: space-between;
-    gap: 12px;
     min-height: 40px;
-    padding-top: max(4px, env(safe-area-inset-top));
-    padding-bottom: 5px;
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
     font-size: 12px;
   }
 
-  .promo--senza-tasto,
-  .promo--senza-tasto .promo__testo {
-    justify-content: center;
+  .promo--b {
+    padding-left: 0;
+    padding-right: 0;
   }
 
-  .promo__testo {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    gap: 8px;
+  .promo--b .promo__nastro {
+    min-height: 40px;
+  }
+
+  .promo__riga {
+    gap: 0 12px;
   }
 
   .promo__frase,
   .promo__scadenza,
-  .promo__resto {
+  .promo__link-intero {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -659,64 +836,59 @@ button {
     white-space: nowrap;
   }
 
-  .promo__frase-breve {
-    display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 400;
-  }
-
-  .promo__breve {
+  .promo__frase-breve,
+  .promo__link-breve {
     display: inline;
   }
 
-  .promo__etichetta {
-    height: 20px;
-    padding: 0 8px;
-    font-size: 9px;
+  .promo--a .promo__etichetta {
+    font-size: 18px;
   }
 
-  .promo .promo__tasto {
-    position: relative;
-    height: 28px;
-    padding: 0 10px 0 14px;
-    font-size: 10px;
+  /* la versione A sul telefono: «Promo Natale» e la frase a sinistra, l'invito a destra, senza punti filza in mezzo */
+  .promo--a .promo__riga {
+    justify-content: flex-start;
+    width: 100%;
   }
 
-  /* la zona da toccare è alta 44 punti anche se la pillola ne misura 28 */
-  .promo__tasto::after {
-    content: "";
-    position: absolute;
-    inset: -8px -6px;
+  .promo--a .promo__link {
+    margin-left: auto;
+  }
+
+  .promo--a .promo__link::before {
+    display: none;
+  }
+
+  .promo--a .promo__link::before,
+  .promo--c .promo__link::before {
+    width: 14px;
+    margin-right: 10px;
+  }
+
+  .promo--c .promo__sconto {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 13px;
   }
 }
 
-/* sotto i 430 punti (quasi tutti i telefoni) l'etichetta non ci sta accanto alla frase breve e al tasto: la riga
-   resta frase e tasto, e l'etichetta resta per i lettori di schermo. Dove il tasto non c'è, ci sta */
+/* sotto i 430 punti (quasi tutti i telefoni) la versione C lascia l'etichetta ai lettori di schermo: «−30%» basta */
 @media (max-width: 429px) {
-  .promo:not(.promo--senza-tasto) .promo__etichetta {
+  .promo--c .promo__etichetta {
     position: absolute;
     width: 1px;
     height: 1px;
-    padding: 0;
     overflow: hidden;
     clip-path: inset(50%);
-    box-shadow: none;
     white-space: nowrap;
   }
-}
 
-/* sui computer stretti (da 810 a 959 punti) la scadenza manderebbe la riga a capo: resta per i lettori di schermo */
-@media (min-width: 810px) and (max-width: 959px) {
-  .promo:not(.promo--senza-tasto) .promo__scadenza {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .promo--a .promo__etichetta {
+    font-size: 16px;
+  }
+
+  .promo__riga {
+    gap: 0 10px;
   }
 }
 

@@ -88,7 +88,7 @@ const esito = await build({
   minify: true,
   format: 'esm',
   target: ['es2020', 'safari15'],
-  external: ['/font/*', '/film/*'],
+  external: ['/font/*', '/film/*', '/camicia/stoffe/*'],
   metafile: true,
   logLevel: 'warning',
 });

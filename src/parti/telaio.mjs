@@ -42,22 +42,22 @@ export function testata(sito) {
 export function barraPromo(promo, percorso = '') {
   const b = promo?.barra;
   if (!b) return '';
+  // nella pagina del configuratore l'invito non serve: porterebbe dove si è già
   const qui = b.href === percorso;
-  // il tasto: sul telefono si vede solo l'inizio («Configura»), il resto resta per i lettori di schermo. Le due parti
-  // stanno in un solo pezzo: nella pillola (flex) sarebbero due pezzi, staccati dalla sua distanza e non da uno spazio
-  const intero = b.invito || '', breve = b.invito_breve || '';
-  const taglio = breve && intero.toLowerCase().startsWith(breve.toLowerCase()) && intero.length > breve.length ? breve.length : 0;
-  const scritta = taglio
-    ? `<span>${esc(intero.slice(0, taglio))}<span class="promo__resto">${esc(intero.slice(taglio))}</span></span>`
-    : `<span class="promo__resto promo__resto--tutto">${esc(intero)}</span>${breve ? `<span class="promo__breve" aria-hidden="true">${esc(breve)}</span>` : ''}`;
-  const tasto = qui || !intero ? '' : `
-  <a class="pillola pillola--chiara promo__tasto" href="${esc(b.href)}">${scritta}${icona.destra}</a>`;
-  return `<section class="promo${qui ? ' promo--senza-tasto' : ''}" aria-label="${esc(b.regione)}" data-promo-barra data-fine="${esc(promo.fine)}">
-  <p class="promo__testo">
+  const punto = logo('simbolo', { classe: 'promo__punto' });
+  // il nastro (versione B): un giro con etichetta, frase, scadenza e invito, ripetuto per chiudere il movimento. È solo
+  // da guardare: chi usa un lettore di schermo legge la riga
+  const giro = `<span class="promo__giro"><b>${esc(b.etichetta)}</b>${punto}<span>${esc(b.testo)}</span>${punto}<span>${esc(b.scadenza)}</span>${punto}${qui ? '' : `<span class="promo__invito">${esc(b.invito)}${icona.destra}</span>${punto}`}</span>`;
+  const invito = qui ? '' : `
+    <a class="promo__link" href="${esc(b.href)}"><span class="promo__link-intero">${esc(b.invito)}</span><span class="promo__link-breve" aria-hidden="true">${esc(b.invito_breve)}</span>${icona.destra}</a>`;
+  return `<section class="promo promo--a${qui ? ' promo--senza-invito' : ''}" aria-label="${esc(b.regione)}" data-promo-barra data-fine="${esc(promo.fine)}">
+  <span class="promo__nastro" aria-hidden="true"><span class="promo__binario">${giro}${giro}${giro}</span></span>
+  <p class="promo__riga">
+    <span class="promo__sconto" aria-hidden="true">−${esc(promo.sconto)}%</span>
     <span class="promo__etichetta">${esc(b.etichetta)}</span>
     <span class="promo__frase">${esc(b.testo)}</span>${b.breve ? `<span class="promo__frase-breve" aria-hidden="true">${esc(b.breve)}</span>` : ''}
-    <span class="promo__scadenza">${esc(b.scadenza)}</span>
-  </p>${tasto}
+    <span class="promo__scadenza">${esc(b.scadenza)}</span>${invito}
+  </p>
 </section>`;
 }
 
