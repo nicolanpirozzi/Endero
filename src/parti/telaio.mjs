@@ -43,11 +43,12 @@ export function barraPromo(promo, percorso = '') {
   const b = promo?.barra;
   if (!b) return '';
   const qui = b.href === percorso;
-  // il tasto: sul telefono si vede solo l'inizio («Configura»), il resto resta per i lettori di schermo
+  // il tasto: sul telefono si vede solo l'inizio («Configura»), il resto resta per i lettori di schermo. Le due parti
+  // stanno in un solo pezzo: nella pillola (flex) sarebbero due pezzi, staccati dalla sua distanza e non da uno spazio
   const intero = b.invito || '', breve = b.invito_breve || '';
   const taglio = breve && intero.toLowerCase().startsWith(breve.toLowerCase()) && intero.length > breve.length ? breve.length : 0;
   const scritta = taglio
-    ? `${esc(intero.slice(0, taglio))}<span class="promo__resto">${esc(intero.slice(taglio))}</span>`
+    ? `<span>${esc(intero.slice(0, taglio))}<span class="promo__resto">${esc(intero.slice(taglio))}</span></span>`
     : `<span class="promo__resto promo__resto--tutto">${esc(intero)}</span>${breve ? `<span class="promo__breve" aria-hidden="true">${esc(breve)}</span>` : ''}`;
   const tasto = qui || !intero ? '' : `
   <a class="pillola pillola--chiara promo__tasto" href="${esc(b.href)}">${scritta}${icona.destra}</a>`;
