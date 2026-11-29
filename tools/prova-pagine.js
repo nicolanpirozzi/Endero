@@ -468,8 +468,11 @@ const TELEFONO = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, 
         if (r[i].foto !== r[i - 1].foto && r[i].vis > 0) cambi++;
         if (r[i].vis > 0 && r[i - 1].vis > 0 && r[i].ps.some((p, k) => Math.abs(p - r[i - 1].ps[k]) > 0.34)) tagli++;
       }
+      // l'arrivo si cerca dopo che la pagina ha cominciato a muoversi: con la macchina carica fra l'inizio della
+      // registrazione e il clic passano più di otto fotogrammi fermi, che sembravano già l'arrivo
+      const parte = Math.max(0, r.findIndex((x) => x.y !== r[0].y));
       let ferma = r.length - 1;
-      for (let i = 0; i + 8 < r.length; i++) if (r.slice(i, i + 8).every((x) => x.y === r[i].y)) { ferma = i; break; }
+      for (let i = parte; i + 8 < r.length; i++) if (r.slice(i, i + 8).every((x) => x.y === r[i].y)) { ferma = i; break; }
       return { cambi, tagli, fine: r.at(-1).foto, attivo: r.at(-1).attivo, allArrivo: r[Math.min(r.length - 1, ferma + 4)].foto, barra: r.some((x) => x.testata === 'barra') };
     });
     await a.vai('#collezione', -60);
