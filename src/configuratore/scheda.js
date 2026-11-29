@@ -11,9 +11,10 @@
 //   taschino, le iniziali con il colore del filo e i tessuti (della camicia, del taschino, dei polsini);
 // - ciò che si scrive resta nella scheda del browser (sessionStorage): ricaricando non si perde, chiudendola sì;
 // - più camicie nello stesso ordine, anche diverse (2026-11-28): i campi del passo Camicia sono quelli della camicia che
-//   si sta creando; le altre stanno in `elenco`, con l'elenco in cima al passo e «Aggiungi un'altra camicia» in fondo;
-//   misure, dati e spedizione valgono per tutte. Il prezzo tiene conto degli sconti per quantità e della Promo Natale,
-//   e si rifà da solo quando la Promo finisce a pagina aperta (vedi «l'ora dei conti»);
+//   si sta creando; le altre stanno in `elenco`, con l'elenco in cima al passo (e «Togli», che per qualche secondo si
+//   può annullare) e «Aggiungi un'altra camicia» in fondo; misure, dati e spedizione valgono per tutte. Il prezzo tiene
+//   conto degli sconti per quantità e della Promo Natale, e si rifà da solo quando la Promo finisce a pagina aperta (vedi
+//   «l'ora dei conti»);
 // - l'invio a /api/ordine, che apre il pagamento di Stripe (o dice che non è ancora attivo); subito prima di aprirlo,
 //   la miniatura di ogni camicia va a /api/miniatura, una per richiesta. Se il totale del Worker non è quello in vista
 //   (l'orologio del telefono è sbagliato), il pagamento non si apre: prima il cliente vede il totale giusto.
@@ -405,6 +406,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const notaAggiungi = form.querySelector('[data-aggiungi-nota]');
   const spinta = form.querySelector('[data-spinta]');
   let scaglioneVisto = null;     // lo sconto dell'ultima frase in vista (vedi mostraCarrello)
+  let tolta = null;              // la camicia appena tolta, finché si può rimettere: { camicia, i, alta, timer } (togliCamicia)
   const annuncio = form.querySelector('[data-annuncio]');
   // (le frasi che arrivano nello stesso momento, come lo sconto nuovo e «Camicia 3 aggiunta», si leggono insieme)
   let daDire = [];
@@ -444,25 +446,39 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const scaglione = `${c.sconto.percento}${c.sconto.promo ? 'p' : ''}`;
     if (scaglioneVisto !== null && scaglione !== scaglioneVisto) annuncia(frase);
     scaglioneVisto = scaglione;
-    boxCarrello.hidden = lista.length < 2;
+    // (mentre c'è «Camicia tolta · Annulla» l'elenco resta, anche se di camicie ne è rimasta una)
+    boxCarrello.hidden = lista.length < 2 && !tolta;
     // al passo Pagamento, con più camicie, la barra non dice «a camicia» (sarebbe il prezzo di quella aperta per ultima:
     // «80 € 72 € a camicia» con camicie da 120 e da 80 €): i prezzi di ognuna sono nel riepilogo
     form.classList.toggle('configura__scheda--piu', lista.length > 1);
-    if (lista.length < 2) return;
-    const html = lista.map((x, i) => {
+    // (l'elenco nascosto si svuota: non restano tasti di camicie che non ci sono più)
+    if (boxCarrello.hidden) { if (listaCarrello.dataset.html) { listaCarrello.innerHTML = ''; listaCarrello.dataset.html = ''; } return; }
+    const voci = lista.map((x, i) => {
       const foto = campioni.get(x.tessuto)?.foto;
       const nome = riempi(K.camicia, { n: i + 1 });
       const azioni = (i === corrente ? `<span class="carrello__stato">${esc(K.corrente)}</span>`
         : `<button class="carrello__azione" type="button" data-apri-camicia="${i}" aria-label="${esc(riempi(K.modifica_etichetta, { n: i + 1 }))}">${esc(K.modifica)}</button>`)
-        + `<button class="carrello__azione" type="button" data-togli-camicia="${i}" aria-label="${esc(riempi(K.togli_etichetta, { n: i + 1 }))}">${esc(K.togli)}</button>`;
+        + (lista.length > 1 ? `<button class="carrello__azione" type="button" data-togli-camicia="${i}" aria-label="${esc(riempi(K.togli_etichetta, { n: i + 1 }))}">${esc(K.togli)}</button>` : '');
       return `<li class="carrello__voce${i === corrente ? ' carrello__voce--corrente' : ''}"${i === corrente ? ' aria-current="true"' : ''}>
         <span class="carrello__campione" aria-hidden="true">${foto ? `<img src="${esc(foto)}" alt="" width="320" height="214" decoding="async" draggable="false">` : ''}</span>
         <span class="carrello__testo"><span class="carrello__nome">${esc(nome)} <span class="carrello__quante">· ${esc(riempi(K.quante, { q: Number.parseInt(x.quantita, 10) || 1 }))}</span></span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
         <span class="carrello__prezzo">${esc(euro(c.righe[i]?.importo || 0))}</span>
         <span class="carrello__tasti">${azioni}</span>
       </li>`;
-    }).join('');
-    if (listaCarrello.dataset.html !== html) { listaCarrello.innerHTML = html; listaCarrello.dataset.html = html; }
+    });
+    // la camicia appena tolta: al suo posto, «Camicia tolta · Annulla»
+    if (tolta) voci.splice(Math.min(tolta.i, voci.length), 0, `<li class="carrello__tolta"${tolta.alta ? ` style="min-height: ${Math.round(tolta.alta)}px"` : ''}>
+        <span class="carrello__tolta-testo">${esc(K.tolta_riga)}</span> <span class="carrello__tolta-testo" aria-hidden="true">·</span>
+        <button class="carrello__azione" type="button" data-annulla-camicia aria-label="${esc(riempi(K.annulla_etichetta, { n: tolta.i + 1 }))}">${esc(K.annulla)}</button>
+      </li>`);
+    const html = voci.join('');
+    if (listaCarrello.dataset.html === html) return;
+    // l'elenco si ridisegna (un prezzo cambiato, la Promo finita…): il fuoco resta sul tasto che l'aveva
+    const f = listaCarrello.contains(document.activeElement) ? document.activeElement : null;
+    const chiave = f && ['data-apri-camicia', 'data-togli-camicia', 'data-annulla-camicia'].find((a) => f.hasAttribute(a));
+    listaCarrello.innerHTML = html;
+    listaCarrello.dataset.html = html;
+    if (chiave) listaCarrello.querySelector(`[${chiave}="${CSS.escape(f.getAttribute(chiave))}"]`)?.focus({ preventScroll: true });
   }
   /** Passa a un'altra camicia dell'elenco: i suoi campi nel passo Camicia, e la camicia in vista diventa lei. */
   function apriCamicia(i, { porta = true } = {}) {
@@ -518,37 +534,92 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (a.top < su) scorri(a.top - su);
     else if (b.bottom > giu) scorri(b.bottom - giu);
   }
-  function togliCamicia(i) {
+  // «Togli» e «Annulla» (proprietario, 2026-11-29: «Sì, con «Annulla»»). Tolta una camicia, per qualche secondo al suo
+  // posto c'è «Camicia tolta · Annulla»: «Annulla» la rimette allo stesso posto, con le sue scelte, e la camicia in vista
+  // resta quella che si sta creando. La riga se ne va dopo sei secondi, o appena si fa altro nell'elenco («Modifica»,
+  // un altro «Togli», «Aggiungi») o si cambia passo. Con la tastiera il fuoco va su «Annulla», e lì la riga aspetta:
+  // se ne va quando il fuoco passa altrove (chi usa un lettore di schermo sente la frase e poi il tasto, sei secondi non
+  // gli bastano).
+  const TEMPO_ANNULLA = 6000;
+  const annullaInVista = () => document.activeElement?.matches?.('[data-annulla-camicia]');
+  function togliCamicia(i, { tastiera = false } = {}) {
+    chiudiTolta({ rifai: false });
     const lista = camicieOra();
     if (lista.length < 2 || !lista[i]) return;
+    // (la riga di «Annulla» alta come la camicia che prende il posto: l'elenco sotto non salta)
+    const alta = listaCarrello.querySelector(`[data-togli-camicia="${i}"]`)?.closest('li')?.offsetHeight || 0;
     elenco = lista;
-    elenco.splice(i, 1);
+    const [via] = elenco.splice(i, 1);
     if (i === corrente) { corrente = Math.min(i, elenco.length - 1); scriviCamicia(elenco[corrente]); } else if (i < corrente) corrente--;
+    tolta = { camicia: via, i, alta, timer: setTimeout(function scade() {
+      // (con il fuoco su «Annulla» la riga aspetta che il fuoco se ne vada)
+      if (tolta && annullaInVista()) tolta.timer = setTimeout(scade, 500); else chiudiTolta();
+    }, TEMPO_ANNULLA) };
     aggiorna(); salva();
-    annuncia(K.tolta);
-    // Il fuoco mai su un «Togli»: un secondo Invio toglieva anche la camicia dopo (revisione del 2026-11-29). Va al suo
-    // «Modifica»; se la camicia dopo è quella in vista (che «Modifica» non l'ha), al titolo «Le tue camicie»; se
-    // l'elenco è sparito (ne resta una), al titolo del passo, senza spostare la pagina.
+    annuncia(riempi(K.tolta, { n: i + 1 }));
+    // Il fuoco mai su un «Togli»: un secondo Invio toglieva anche la camicia dopo (revisione del 2026-11-29). Con la
+    // tastiera va su «Annulla»; col dito o col mouse sul «Modifica» della camicia dopo, o (se la camicia dopo è quella
+    // in vista, che «Modifica» non l'ha) sul titolo «Le tue camicie», senza spostare la pagina.
+    const annulla = listaCarrello.querySelector('[data-annulla-camicia]');
     const k = Math.min(i, elenco.length - 1);
-    const modifica = listaCarrello.querySelectorAll('.carrello__voce')[k]?.querySelector('[data-apri-camicia]');
-    if (boxCarrello.hidden) sezioni.camicia.querySelector('.passo__titolo')?.focus({ preventScroll: true });
-    else (k !== corrente && modifica ? modifica : boxCarrello.querySelector('.carrello__titolo'))?.focus({ preventScroll: true });
+    const modifica = listaCarrello.querySelector(`[data-apri-camicia="${k}"]`);
+    (tastiera ? annulla : k !== corrente && modifica ? modifica : boxCarrello.querySelector('.carrello__titolo'))?.focus({ preventScroll: true });
+  }
+  /** «Annulla»: la camicia tolta torna al suo posto. */
+  function rimettiCamicia() {
+    if (!tolta) return;
+    const { camicia: via, i } = tolta;
+    chiudiTolta({ rifai: false });
+    const lista = camicieOra();
+    if (lista.length >= MASSIMO_CAMICIE) { aggiorna(); return; }
+    elenco = lista;
+    const k = Math.min(i, elenco.length);
+    elenco.splice(k, 0, via);
+    // (la camicia in vista resta lei: se sta dopo, il suo numero cresce di uno)
+    if (k <= corrente) corrente++;
+    aggiorna(); salva();
+    annuncia(riempi(K.rimessa, { n: k + 1 }));
+    listaCarrello.querySelector(`[data-apri-camicia="${k}"]`)?.focus({ preventScroll: true });
+  }
+  /** Via la riga «Camicia tolta · Annulla» (`rifai`: e l'elenco si ridisegna senza). Se con lei se ne va l'elenco (ne
+   *  resta una) e il fuoco era lì, va al titolo del passo. */
+  function chiudiTolta({ rifai = true } = {}) {
+    if (!tolta) return;
+    clearTimeout(tolta.timer);
+    tolta = null;
+    if (!rifai) return;
+    const dentro = boxCarrello.contains(document.activeElement);
+    aggiorna();
+    if (dentro && (boxCarrello.hidden || !boxCarrello.contains(document.activeElement))) sezioni.camicia.querySelector('.passo__titolo')?.focus({ preventScroll: true });
   }
   // Un doppio clic, o un doppio tocco, su «Togli» toglieva due camicie: dopo il primo l'elenco si ridisegna e il
-  // «Togli» della camicia dopo sale sotto il dito (revisione del 2026-11-29). Per mezzo secondo dopo una camicia tolta un
-  // altro «Togli» non conta. A tempo, non con e.detail: al doppio tocco di iOS non dice sempre che è il secondo.
+  // «Togli» della camicia dopo sale sotto il dito (revisione del 2026-11-29). E con due camicie l'elenco sparisce, e il
+  // secondo tocco cadeva sul Tessuto e apriva la finestra dei tessuti (seconda verifica del 29); ora sotto il dito può
+  // esserci «Annulla». Per mezzo secondo dopo una camicia tolta nessun clic nel passo Camicia conta, e nessun tocco ci
+  // sposta il fuoco: si fermano qui, prima di arrivare al loro tasto. A tempo, non con e.detail: al doppio tocco di iOS
+  // non dice sempre che è il secondo.
   let toltaIl = -Infinity;
+  const fermo = (e) => {
+    if (performance.now() - toltaIl >= 500 || !e.target.closest?.('[data-passo="camicia"]')) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  };
+  form.addEventListener('mousedown', fermo, true);
+  form.addEventListener('click', fermo, true);
   form.addEventListener('click', (e) => {
-    const apri = e.target.closest('[data-apri-camicia]');
-    if (apri) { apriCamicia(Number(apri.dataset.apriCamicia)); return; }
+    const annulla = e.target.closest('[data-annulla-camicia]');
+    if (annulla) { rimettiCamicia(); return; }
     const togli = e.target.closest('[data-togli-camicia]');
     if (togli) {
-      if (performance.now() - toltaIl < 500) return;
       toltaIl = performance.now();
-      togliCamicia(Number(togli.dataset.togliCamicia));
+      // (un clic dalla tastiera, o da un lettore di schermo, non ha punti: e.detail è 0)
+      togliCamicia(Number(togli.dataset.togliCamicia), { tastiera: e.detail === 0 });
       return;
     }
-    if (e.target.closest('[data-aggiungi]')) aggiungiCamicia();
+    const apri = e.target.closest('[data-apri-camicia]');
+    if (apri) { chiudiTolta(); apriCamicia(Number(apri.dataset.apriCamicia)); return; }
+    if (e.target.closest('[data-aggiungi]')) { chiudiTolta(); aggiungiCamicia(); }
   });
   form.addEventListener('input', (e) => {
     if (e.target.closest('dialog')) return;
@@ -644,6 +715,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
    *  entra nella cronologia del browser, così il tasto Indietro torna al passo di prima e non alla pagina di prima. */
   function vai(id, { porta = true, storia = true } = {}) {
     if (!sezioni[id] || inviando) return;
+    // (lasciando il passo Camicia la camicia tolta resta tolta: l'elenco si ridisegna senza «Annulla», qui sotto)
+    if (id !== 'camicia') chiudiTolta({ rifai: false });
     const prima = attivo;
     attivo = id;
     fino = Math.max(fino, indice(id));

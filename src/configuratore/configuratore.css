@@ -1942,6 +1942,27 @@ html:not(.js) .configura__fondo {
   border-radius: 6px;
 }
 
+/* la camicia appena tolta: per qualche secondo, al suo posto, «Camicia tolta · Annulla» (proprietario, 2026-11-29) */
+.carrello__tolta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 5px 11px;
+  border: 1px dashed rgba(251, 249, 244, 0.28);
+  border-radius: 14px;
+  font-size: 0.8125rem;
+}
+
+.carrello__tolta-testo {
+  color: var(--tenue);
+}
+
+.carrello__tolta .carrello__azione {
+  margin: 0;
+  font-weight: 600;
+}
+
 .carrello__aggiungi {
   display: grid;
   justify-items: start;
