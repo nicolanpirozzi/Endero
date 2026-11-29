@@ -1878,20 +1878,44 @@ html:not(.js) .configura__fondo {
   grid-area: testo;
   display: grid;
   min-width: 0;
+  /* (taglia a sinistra il «·» della quantità quando va a capo: vedi .carrello__nome) */
+  overflow: hidden;
 }
 
+/* Il nome e, sulla stessa riga, quante camicie di questa: la riga non si taglia (in fondo alla riga di tessuto e collo
+   la quantità spariva dietro i puntini: revisione del 2026-11-29). Dove non ci sta (a 320-340 punti, «Camicia 10» e
+   «× 999» accanto a un prezzo a cinque cifre) la quantità va sotto, e il «·» non deve cominciare la riga (seconda
+   verifica del 29): ogni pezzo ha davanti uno spazio largo quanto il «·», e la riga è spostata a sinistra di altrettanto,
+   dentro .carrello__testo che taglia ciò che esce. Così il «·» si vede fra il nome e la quantità, e il pezzo che va a
+   capo lo lascia fuori. */
 .carrello__nome {
+  --punto: 0.95em;
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: calc(var(--punto) * -1);
   font-size: 0.8125rem;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
 
-/* quante camicie di questa: sulla riga del nome, che non si taglia (in fondo alla riga di tessuto e collo spariva
-   dietro i puntini: revisione del 2026-11-29) */
+.carrello__nome > span {
+  position: relative;
+  padding-left: var(--punto);
+  white-space: nowrap;
+}
+
 .carrello__quante {
   font-weight: 500;
   color: var(--tenue);
-  white-space: nowrap;
+}
+
+.carrello__quante::before {
+  content: "·";
+  content: "·" / "";
+  position: absolute;
+  left: 0;
+  width: var(--punto);
+  text-align: center;
 }
 
 .carrello__dettagli {
@@ -1940,6 +1964,27 @@ html:not(.js) .configura__fondo {
   outline: 2px solid var(--filo);
   outline-offset: 2px;
   border-radius: 6px;
+}
+
+/* la camicia appena tolta: per qualche secondo, al suo posto, «Camicia tolta · Annulla» (proprietario, 2026-11-29) */
+.carrello__tolta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 5px 11px;
+  border: 1px dashed rgba(251, 249, 244, 0.28);
+  border-radius: 14px;
+  font-size: 0.8125rem;
+}
+
+.carrello__tolta-testo {
+  color: var(--tenue);
+}
+
+.carrello__tolta .carrello__azione {
+  margin: 0;
+  font-weight: 600;
 }
 
 .carrello__aggiungi {

@@ -60,6 +60,11 @@ function promo() {
   ogniMinuto = setInterval(guarda, 60e3);
   addEventListener('pageshow', guarda);
   document.addEventListener('visibilitychange', guarda);
+
+  // -- dal configuratore (src/configuratore/scheda.js): quando l'orologio del telefono è sbagliato i conti si fanno con
+  // l'ora del Worker, e se per quell'ora la Promo è finita se ne va anche la barra, che restava sopra un riepilogo senza
+  // Promo (seconda verifica del 2026-11-29)
+  document.addEventListener('endero:promo-finita', () => { if (barra.isConnected) togli(); }, { once: true });
 }
 
 // ---------------------------------------------------------------- scorrimento morbido

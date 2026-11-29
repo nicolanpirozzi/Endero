@@ -195,25 +195,37 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       const dopo = await voci(page);
       controlla(`${formato}: ${opzioni.hasTouch ? 'doppio tocco' : 'doppio clic'} su «Togli» della camicia 2: ne sparisce una sola (${prima.length} → ${dopo.length})`, prima.length === 4 && dopo.length === 3 && dopo.join() === [prima[0], prima[2], prima[3]].join(), JSON.stringify(dopo));
       if (!opzioni.hasTouch) {
-        // con la tastiera: «Togli» di una camicia che non è in vista → il fuoco sul «Modifica» della dopo
+        // Con la tastiera: dopo «Togli» il fuoco va su «Annulla» (seconda verifica del 29: «Togli» si può annullare),
+        // mai su un «Togli»; un secondo Invio subito dopo non conta, uno dopo mezzo secondo rimette la camicia
         await ordinePronto(page, [1, 1, 1, 1], { passo: 'camicia' });
+        const prima4 = await voci(page);
         await page.focus('[data-togli-camicia="0"]');
         await page.keyboard.press('Enter');
         await page.waitForTimeout(100);
-        let f = await page.evaluate(() => ({ togli: !!document.activeElement.closest('[data-togli-camicia]'), modifica: document.activeElement.dataset.apriCamicia ?? null, voci: document.querySelectorAll('.carrello__voce').length }));
-        controlla(`${formato}: Invio su «Togli» della camicia 1: il fuoco va su «Modifica» della camicia dopo, non su un «Togli»`, f.voci === 3 && !f.togli && f.modifica === '0', JSON.stringify(f));
-        // «Togli» della camicia in vista (l'ultima) → il fuoco sul titolo «Le tue camicie»; un secondo Invio non toglie nulla
-        await page.waitForTimeout(600);
-        await page.focus('[data-togli-camicia="2"]');
+        const fuoco = () => page.evaluate(() => ({ togli: !!document.activeElement.closest('[data-togli-camicia]'), annulla: document.activeElement.matches('[data-annulla-camicia]'), modifica: document.activeElement.dataset.apriCamicia ?? null, etichetta: document.activeElement.getAttribute('aria-label') || document.activeElement.tagName, voci: document.querySelectorAll('.carrello__voce').length, tolta: !!document.querySelector('.carrello__tolta') }));
+        let f = await fuoco();
+        controlla(`${formato}: Invio su «Togli» della camicia 1: il fuoco va su «${f.etichetta}», non su un «Togli»`, f.voci === 3 && !f.togli && f.annulla && f.etichetta === 'Annulla: rimetti la camicia 1', JSON.stringify(f));
         await page.keyboard.press('Enter');
         await page.waitForTimeout(100);
-        f = await page.evaluate(() => ({ titolo: document.activeElement.classList.contains('carrello__titolo'), voci: document.querySelectorAll('.carrello__voce').length }));
+        const subito = await fuoco();
         await page.waitForTimeout(600);
         await page.keyboard.press('Enter');
-        await page.waitForTimeout(200);
-        // (con una camicia sola l'elenco si nasconde e non si ridisegna)
-        const restano = await page.evaluate(() => (document.querySelector('[data-carrello]').hidden ? 1 : document.querySelectorAll('.carrello__voce').length));
-        controlla(`${formato}: Invio su «Togli» della camicia in vista: il fuoco sul titolo «Le tue camicie», e un secondo Invio non toglie nulla (${f.voci} → ${restano})`, f.titolo && f.voci === 2 && restano === 2, JSON.stringify({ f, restano }));
+        await page.waitForTimeout(150);
+        f = await fuoco();
+        const dopo4 = await voci(page);
+        controlla(`${formato}: un secondo Invio subito dopo non conta (${subito.voci} camicie), uno dopo mezzo secondo rimette la camicia al suo posto (${f.voci}), con il fuoco su «${f.etichetta}»`, subito.voci === 3 && subito.tolta && f.voci === 4 && !f.tolta && dopo4.join() === prima4.join() && f.modifica === '0', JSON.stringify({ subito, f, dopo4 }));
+        // «Togli» della camicia in vista: con il fuoco su «Annulla» la riga aspetta anche oltre i sei secondi (chi usa un
+        // lettore di schermo sente prima la frase); quando il fuoco passa altrove se ne va, e il fuoco non si perde
+        await ordinePronto(page, [1, 1, 1, 1], { passo: 'camicia' });
+        await page.focus('[data-togli-camicia="3"]');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(7000);
+        const aspetta = await fuoco();
+        await page.keyboard.press('Tab');
+        await page.waitForTimeout(900);
+        f = await fuoco();
+        const altrove = await page.evaluate(() => document.activeElement !== document.body && !!document.activeElement.closest('[data-passo="camicia"]'));
+        controlla(`${formato}: «Togli» della camicia in vista: dopo 7 s con il fuoco su «Annulla» la riga c'è ancora; con Tab se ne va (camicie: ${f.voci}) e il fuoco resta nel passo`, aspetta.tolta && aspetta.annulla && aspetta.voci === 3 && !f.tolta && f.voci === 3 && altrove, JSON.stringify({ aspetta, f, altrove }));
       }
       controlla(`${formato}: nessun errore nella console («Togli»)`, !errori.length, errori.join(' | ').slice(0, 300));
       await contesto.close();
@@ -273,26 +285,54 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     {
       const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
       // (6) il prezzo pieno barrato si legge «Prezzo pieno» (anche dopo che prezzi() l'ha riscritto); la frase dello
-      // sconto si annuncia quando lo sconto cambia, non a ogni +
-      await ordinePronto(page, [2], { passo: 'camicia' });
+      // sconto si annuncia quando lo sconto cambia, non a ogni +. Con gli sconti del 29 (da 3 −10%, da 4 −15%) lo
+      // stesso sconto con una frase diversa è da 1 a 2 camicie (nessuno sconto, con e senza la Promo)
+      await ordinePronto(page, [1], { passo: 'camicia' });
+      const leggiSpinta = () => page.evaluate(() => ({ s: document.querySelector('[data-conto-listino]').textContent.replace(/\s/g, ' ').trim(), nascosto: document.querySelector('[data-conto-listino] .nascosto')?.textContent.trim(), annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
       await page.click('[data-quanti="1"]');
       await page.waitForTimeout(200);
-      let a = await page.evaluate(() => ({ s: document.querySelector('[data-conto-listino]').textContent.replace(/\s/g, ' ').trim(), nascosto: document.querySelector('[data-conto-listino] .nascosto')?.textContent.trim(), annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
-      controlla(`computer: con lo sconto il barrato si legge «${a.s}»; passando a 3 camicie si annuncia «${a.annuncio}»`, a.nascosto === 'Prezzo pieno' && a.s === 'Prezzo pieno 80 €' && !!a.spinta && a.annuncio === a.spinta, JSON.stringify(a));
+      const b = await leggiSpinta();
+      controlla(`computer: da 1 a 2 camicie (stesso sconto) la frase cambia («${b.spinta}») ma non si annuncia`, b.annuncio === '' && b.spinta === 'Ancora una camicia e hai il 10% di sconto su tutte.', JSON.stringify(b));
       await page.click('[data-quanti="1"]');
       await page.waitForTimeout(200);
-      const b = await page.evaluate(() => ({ annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
-      controlla('computer: da 3 a 4 camicie (stesso sconto) la frase cambia ma non si annuncia di nuovo', b.annuncio === a.annuncio && b.spinta !== a.spinta, JSON.stringify(b));
-      // (8) la quantità sulla riga del nome, intera; tessuto e collo sulla riga che si taglia
+      let a = await leggiSpinta();
+      controlla(`computer: con lo sconto il barrato si legge «${a.s}»; passando a 3 camicie si annuncia «${a.annuncio}»`, a.nascosto === 'Prezzo pieno' && a.s === 'Prezzo pieno 80 €' && a.spinta === 'Ancora una camicia e hai il 15% di sconto su tutte.' && a.annuncio === a.spinta, JSON.stringify(a));
+      // (8) la quantità sulla riga del nome, intera; tessuto e collo sulla riga che si taglia. Le righe del nome si
+      // contano sul testo, un Range per ogni pezzo (i rettangoli del blocco erano sempre uno: la prova non vedeva il
+      // «· × 999» andato a capo a 320 punti, seconda verifica del 29). Dove la quantità non ci sta va sotto, e il «·»
+      // non comincia la riga: resta fuori, a sinistra del riquadro che lo taglia
+      const righeNome = () => page.evaluate(() => [...document.querySelectorAll('.carrello__voce')].map((x) => {
+        const q = x.querySelector('.carrello__quante'), n = x.querySelector('.carrello__nome'), t = x.querySelector('.carrello__testo').getBoundingClientRect(), r = q?.getBoundingClientRect();
+        const alte = [];
+        const giro = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+        for (let z = giro.nextNode(); z; z = giro.nextNode()) {
+          if (!z.data.trim()) continue;
+          const rg = document.createRange();
+          rg.selectNodeContents(z);
+          for (const k of rg.getClientRects()) if (k.width > 0) alte.push(k.top);
+        }
+        const righe = alte.sort((p, s) => p - s).filter((v, i, tutte) => !i || v - tutte[i - 1] > 3).length;
+        const aCapo = !!r && r.top > n.firstElementChild.getBoundingClientRect().top + 3;
+        // il «·» sta nei primi punti della quantità: si vede se la quantità comincia dentro il riquadro del testo
+        const punto = !!r && r.left >= t.left - 0.5;
+        return { nome: n.textContent.replace(/\s+/g, ' ').trim(), q: q?.textContent.replace(/\s/g, ' ') || '', righe, aCapo, punto, intera: !!r && r.right <= t.right + 1, dettagli: x.querySelector('.carrello__dettagli').textContent };
+      }));
       await ordinePronto(page, [1, 22, 3], { passo: 'camicia' });
       for (const [formato, larga] of [['computer', 1440], ['telefono', 390]]) {
         await page.setViewportSize({ width: larga, height: larga === 390 ? 844 : 900 });
         await page.waitForTimeout(200);
-        a = await page.evaluate(() => [...document.querySelectorAll('.carrello__voce')].map((x) => {
-          const q = x.querySelector('.carrello__quante'), n = x.querySelector('.carrello__nome'), t = x.querySelector('.carrello__testo').getBoundingClientRect(), r = q?.getBoundingClientRect();
-          return { q: q?.textContent.replace(/\s/g, ' ').replace(/^· /, '') || '', intera: !!r && r.right <= t.right + 1 && new Set([...n.getClientRects()].map((z) => Math.round(z.top))).size === 1, dettagli: x.querySelector('.carrello__dettagli').textContent };
-        }));
-        controlla(`${formato}: nell'elenco la quantità sta sulla riga del nome, intera (${a.map((x) => x.q).join(', ')}), e non in fondo a tessuto e collo`, a.map((x) => x.q).join() === '× 1,× 22,× 3' && a.every((x) => x.intera && !/×/.test(x.dettagli)), JSON.stringify(a));
+        a = await righeNome();
+        controlla(`${formato}: nell'elenco la quantità sta sulla riga del nome, intera, con il «·» davanti (${a.map((x) => x.q).join(', ')}), e non in fondo a tessuto e collo`, a.map((x) => x.q).join() === '× 1,× 22,× 3' && a.every((x) => x.intera && x.righe === 1 && x.punto && !x.aCapo && !/×/.test(x.dettagli)), JSON.stringify(a));
+      }
+      // dieci camicie, quantità a tre cifre, prezzi a cinque: a 320 punti «Camicia 10» e «× 999» non ci stanno
+      const DIECI = [1, 22, 99, 999, 5, 22, 99, 999, 9, 999];
+      await ordinePronto(page, DIECI, { passo: 'camicia' });
+      for (const larga of [320, 390]) {
+        await page.setViewportSize({ width: larga, height: 844 });
+        await page.waitForTimeout(200);
+        a = await righeNome();
+        const aCapo = a.filter((x) => x.aCapo).map((x) => x.nome);
+        controlla(`${larga} punti, dieci camicie fino a «× 999»: la quantità intera, a capo solo dove non ci sta (${aCapo.join(', ') || 'mai'}) e mai con il «·» a inizio riga; ${larga === 320 ? '«Camicia 10 × 999» va a capo' : 'tutte su una riga'}`, a.length === 10 && a.every((x) => x.intera && x.righe === (x.aCapo ? 2 : 1) && x.punto === !x.aCapo) && (larga === 320 ? aCapo.includes('Camicia 10 × 999') : !aCapo.length), JSON.stringify(a.map((x) => [x.nome, x.righe, x.aCapo, x.punto, x.intera])));
       }
       // (9) al Pagamento: con più camicie diverse la barra non dice «a camicia» (nemmeno sul computer); con una sì
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -371,14 +411,22 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         await consenso(page);
         let c = await contiInVista(page);
         const prima = c.totale;
+        const barraPromo = () => page.evaluate(() => ({ barra: !!document.querySelector('[data-promo-barra]'), promo: document.documentElement.hasAttribute('data-promo') }));
+        const barraPrima = await barraPromo();
         await avanti(page);
         await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 5000 }).catch(() => {});
         await page.waitForTimeout(400);
         // (se il pagamento si è aperto, il resto non si può provare)
         const aperto = /stripe-finto/.test(page.url());
         c = aperto ? {} : await contiInVista(page);
-        controlla(`${formato}: il Worker conta 340 € (per lui la Promo è finita), la pagina ${prima}: il pagamento non si apre, «${c.esito}», riepilogo e barra a ${c.totale}`, !aperto && prima === euro(280) && ordini.length === 1 && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €: controlla e conferma di nuovo\.$/.test(c.esito) && c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && c.tasto, aperto ? page.url() : JSON.stringify(c));
+        // (la frase dice il nome del tasto da premere: prima diceva «conferma di nuovo», seconda verifica del 29)
+        controlla(`${formato}: il Worker conta 340 € (per lui la Promo è finita), la pagina ${prima}: il pagamento non si apre, «${c.esito}», riepilogo e barra a ${c.totale}`, !aperto && prima === euro(280) && ordini.length === 1 && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €\. Se va bene, premi «Vai al pagamento»\.$/.test(c.esito) && c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && c.tasto, aperto ? page.url() : JSON.stringify(c));
         if (aperto) { await contesto.close(); continue; }
+        // per l'ora del Worker la Promo è finita: se ne va anche la barra in cima, che diceva ancora «Promo Natale» sopra
+        // il riepilogo senza (seconda verifica del 29)
+        const barraDopo = await barraPromo();
+        controlla(`${formato}: con l'ora del Worker la barra della Promo in cima se ne va (prima ${barraPrima.barra ? 'c\'era' : 'non c\'era'}, dopo ${barraDopo.barra ? 'c\'è ancora' : 'non c\'è'})`, barraPrima.barra && barraPrima.promo && !barraDopo.barra && !barraDopo.promo, JSON.stringify({ barraPrima, barraDopo }));
+        if (formato === 'computer') await perLui(page, 'totale-cambiato-computer');
         if (formato === 'telefono') {
           await foto(page, 'configuratore-totale-cambiato-telefono');
           await perLui(page, 'totale-cambiato-telefono');
@@ -401,7 +449,153 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         await contesto.close();
       }
     }
+    await seconda();
   }
+
+  // ------------------------------------------------ dalla seconda verifica del 2026-11-29
+  /** L'elenco delle camicie come lo vede chi guarda: una riga per camicia (tessuto e collo | quante, «*» quella in vista)
+   *  e «TOLTA» per «Camicia tolta · Annulla». */
+  const comeElenco = (page) => page.evaluate(() => {
+    const li = [...document.querySelectorAll('[data-carrello-elenco] > li')];
+    const voci = li.filter((x) => !x.classList.contains('carrello__tolta'));
+    return {
+      visto: !document.querySelector('[data-carrello]').hidden,
+      righe: li.map((x) => (x.classList.contains('carrello__tolta') ? 'TOLTA' : `${x.querySelector('.carrello__dettagli').textContent}|${x.querySelector('.carrello__quante').textContent.replace(/\s/g, ' ')}`)),
+      inVista: voci.findIndex((x) => x.classList.contains('carrello__voce--corrente')),
+      nomeInVista: voci.find((x) => x.classList.contains('carrello__voce--corrente'))?.querySelector('.carrello__dettagli').textContent || '',
+      tolta: li.find((x) => x.classList.contains('carrello__tolta'))?.textContent.replace(/\s+/g, ' ').trim() || '',
+      etichetta: document.querySelector('[data-annulla-camicia]')?.getAttribute('aria-label') || '',
+      togli: document.querySelectorAll('[data-togli-camicia]').length,
+      annuncio: document.querySelector('[data-annuncio]').textContent,
+      totale: document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' '),
+      sconto: document.querySelector('[data-conto-sconto]').hidden ? '' : document.querySelector('[data-conto-sconto]').textContent,
+      prezzi: voci.map((x) => x.querySelector('.carrello__prezzo').textContent.replace(/\s/g, ' ')),
+      tessuto: document.querySelector('form[data-configuratore] [name="tessuto"]:not(select)')?.value ?? '',
+      camicia: window.__camicia.at(-1)?.tessuto || '',
+      dialogo: document.querySelector('dialog[open]')?.id || '',
+      salvate: JSON.parse(sessionStorage.getItem('endero-configuratore') || '{}').camicie?.length ?? 1,
+      alte: li.map((x) => Math.round(x.getBoundingClientRect().height)),
+      largo: document.documentElement.scrollWidth <= innerWidth,
+    };
+  });
+  async function seconda() {
+    console.log('\nDalla seconda verifica del 2026-11-29: «Annulla» dopo «Togli», il fermo dopo «Togli», il totale del Worker che non torna, gli sconti nuovi');
+    const FINE = Date.parse(PROMO.fine);
+    const RICARICA = leggiJson('contenuti/it/configuratore.json').scheda.pagamento.ricarica;
+
+    // (1) «Togli» e poi «Annulla» (proprietario, 2026-11-29: «Sì, con «Annulla»»): la camicia torna al suo posto, con le
+    // sue scelte, i prezzi e lo sconto di prima; la camicia in vista resta quella. Con 2, 3 e 4 camicie, togliendo anche
+    // quella in vista. E dopo sei secondi «Annulla» non c'è più
+    for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
+      const { contesto, page, errori } = await nuovo(opzioni);
+      const tocca = (sel) => (opzioni.hasTouch ? page.tap(sel) : page.click(sel));
+      // ([quante di ogni camicia, quale si toglie, si aspetta che «Annulla» se ne vada])
+      for (const [quante, i, aspetta] of [[[1, 1], 1], [[2, 2, 1], 0], [[1, 1, 1, 1], 3], [[1, 1, 1], 1, true], [[1, 1], 0, true]]) {
+        await ordinePronto(page, quante, { passo: 'camicia' });
+        const prima = await comeElenco(page);
+        const totale = quante.reduce((t, q) => t + q, 0);
+        await tocca(`[data-togli-camicia="${i}"]`);
+        await page.waitForTimeout(150);
+        const via = await comeElenco(page);
+        const resta = totale - quante[i];
+        const attesaVia = prima.righe.map((r, k) => (k === i ? 'TOLTA' : r));
+        const titolo = `${formato}, ${quante.length} camicie (${quante.join(' + ')}), «Togli» della ${i + 1}${i === quante.length - 1 ? ', quella in vista' : ''}`;
+        // (alta come la camicia tolta, così l'elenco sotto non salta)
+        controlla(`${titolo}: al suo posto «${via.tolta}», alta come lei (${via.alte[i]} e ${prima.alte[i]}), annunciata («${via.annuncio}»); totale ${via.totale}`, via.visto && via.righe.join() === attesaVia.join() && Math.abs(via.alte[i] - prima.alte[i]) <= 1 && via.tolta === 'Camicia tolta · Annulla' && via.etichetta === `Annulla: rimetti la camicia ${i + 1}` && via.annuncio.includes(`Camicia ${i + 1} tolta: puoi annullare.`) && via.togli === (quante.length > 2 ? quante.length - 1 : 0) && via.totale === euro(resta * scontato(80, resta)) && via.salvate === quante.length - 1 && via.largo, JSON.stringify(via));
+        if (i === 1 && quante.length === 2) { await perLui(page, `annulla-${formato}`); await foto(page, `configuratore-annulla-${formato}`); }
+        if (aspetta) {
+          // senza toccare nulla, dopo sei secondi «Annulla» non c'è più (e la camicia resta tolta); se ne resta una,
+          // l'elenco se ne va con lui
+          await page.waitForTimeout(6300);
+          const dopo = await comeElenco(page);
+          const restano = quante.length - 1;
+          controlla(`${titolo}: dopo sei secondi «Annulla» non c'è più; ${restano > 1 ? `le camicie restano ${dopo.righe.length}` : 'ne resta una e l\'elenco non c\'è più'}`, !dopo.tolta && !dopo.etichetta && dopo.salvate === restano && (restano > 1 ? dopo.visto && dopo.righe.join() === prima.righe.filter((_, k) => k !== i).join() : !dopo.visto && !dopo.righe.length), JSON.stringify(dopo));
+          continue;
+        }
+        await page.waitForTimeout(600);
+        // (senza «Annulla» il resto non si può provare)
+        if (!(await page.locator('[data-annulla-camicia]').count())) { controlla(`${titolo}: c'è «Annulla»`, false); continue; }
+        await tocca('[data-annulla-camicia]');
+        await page.waitForTimeout(200);
+        const dopo = await comeElenco(page);
+        controlla(`${titolo}: «Annulla» la rimette al suo posto con le sue scelte (${dopo.righe.length} camicie, «${dopo.annuncio}»), prezzi, sconto e totale di prima (${dopo.totale}${dopo.sconto ? ' ' + dopo.sconto : ''})`, dopo.righe.join() === prima.righe.join() && !dopo.tolta && dopo.annuncio.includes(`Camicia ${i + 1} rimessa.`) && dopo.totale === prima.totale && dopo.totale === euro(totale * scontato(80, totale)) && dopo.sconto === prima.sconto && dopo.prezzi.join() === prima.prezzi.join() && dopo.salvate === quante.length, JSON.stringify({ prima, dopo }));
+        controlla(`${titolo}: dopo «Annulla» la camicia in vista resta quella di prima di «Annulla» («${dopo.nomeInVista}»), anche sulla camicia`, dopo.nomeInVista === via.nomeInVista && dopo.tessuto === via.tessuto && dopo.camicia === via.camicia && (i === quante.length - 1 || dopo.inVista === prima.inVista), JSON.stringify({ via: [via.nomeInVista, via.camicia], dopo: [dopo.nomeInVista, dopo.camicia, dopo.inVista, prima.inVista] }));
+      }
+
+      // Il fermo dopo «Togli» vale per ogni clic del passo Camicia: con due camicie l'elenco spariva e il secondo tocco
+      // di un doppio tocco cadeva sul Tessuto, e apriva la finestra dei tessuti (seconda verifica del 29); ora sotto il
+      // dito c'è anche «Annulla», che non deve scattare
+      for (const i of [1, 0]) {
+        await ordinePronto(page, [1, 1], { passo: 'camicia' });
+        await page.locator(`[data-togli-camicia="${i}"]`).scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        const b = await page.locator(`[data-togli-camicia="${i}"]`).boundingBox();
+        const x = b.x + b.width / 2, y = b.y + b.height / 2;
+        if (opzioni.hasTouch) { await page.touchscreen.tap(x, y); await page.waitForTimeout(120); await page.touchscreen.tap(x, y); } else await page.mouse.dblclick(x, y, { delay: 0 });
+        await page.waitForTimeout(800);
+        const d = await comeElenco(page);
+        controlla(`${formato}: due camicie, ${opzioni.hasTouch ? 'doppio tocco' : 'doppio clic'} su «Togli» della ${i + 1}: nessuna finestra aperta${d.dialogo ? ` (${d.dialogo})` : ''}, la camicia è tolta una volta e «Annulla» non è scattato`, !d.dialogo && d.salvate === 1 && d.righe.length === 2 && d.righe[i] === 'TOLTA', JSON.stringify(d));
+      }
+      controlla(`${formato}: nessun errore nella console («Annulla»)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
+    // (3) il Worker rimanda un totale diverso, e con la sua ora i conti della pagina non tornano lo stesso: non è
+    // l'orologio, sono i prezzi della pagina (rimasta aperta con quelli di prima). Prima si apriva il pagamento con un
+    // totale diverso da quello del riepilogo: ora si chiede di ricaricare, e il tasto non manda altri ordini
+    for (const [formato, opzioni] of [FORMATI[2], FORMATI[0]]) {
+      const { contesto, page, errori } = await nuovo(opzioni);
+      const ordini = [];
+      await page.route('**/api/ordine', (r) => {
+        const corpo = JSON.parse(r.request().postData() || '{}');
+        ordini.push(corpo);
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: `/stripe-finto/sessione-${ordini.length}`, totale: totaleFinto(corpo, Date.now()) + 3000, adesso: Date.now() }) });
+      });
+      await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+      await ordinePronto(page, [5]);
+      await consenso(page);
+      const prima = await contiInVista(page);
+      await avanti(page);
+      await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const aperto = /stripe-finto/.test(page.url());
+      const c = aperto ? {} : await contiInVista(page);
+      controlla(`${formato}: il Worker conta 30 € in più anche alla sua ora: il pagamento non si apre, «${c.esito}», riepilogo e barra restano a ${c.totale}`, !aperto && ordini.length === 1 && c.esito === RICARICA && c.totale === prima.totale && c.conti === prima.conti && c.tasto, aperto ? page.url() : JSON.stringify({ prima, c }));
+      if (aperto) { await contesto.close(); continue; }
+      await perLui(page, `ricarica-${formato}`);
+      await foto(page, `configuratore-ricarica-${formato}`);
+      await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 3000 }).catch(() => {}), avanti(page)]);
+      await page.waitForTimeout(300);
+      const d = /stripe-finto/.test(page.url()) ? { aperto: page.url() } : await contiInVista(page);
+      controlla(`${formato}: al clic dopo nessun ordine in più (ordini: ${ordini.length}), nessun pagamento, la stessa frase`, !d.aperto && ordini.length === 1 && d.esito === RICARICA, JSON.stringify(d));
+      controlla(`${formato}: nessun errore nella console (prezzi della pagina vecchi)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
+    // (6) gli sconti per quantità del 29 (da 3 −10%, da 4 −15%, da 10 −20%; la Promo Natale da 5 −30%): la frase che
+    // dice quanto manca e la pillola nella barra, con la Promo e dopo la sua fine
+    const SPINTE = [
+      ['con la Promo', FINE - 864e5, { 1: ['Ancora 2 camicie e hai il 10% di sconto su tutte.', ''], 2: ['Ancora una camicia e hai il 10% di sconto su tutte.', ''], 3: ['Ancora una camicia e hai il 15% di sconto su tutte.', '−10%'], 4: ['Promo Natale: ancora una camicia e hai il 30% di sconto su tutte.', '−15%'], 5: ['Promo Natale: hai il 30% di sconto su tutte le camicie.', '−30%'], 10: ['Promo Natale: hai il 30% di sconto su tutte le camicie.', '−30%'] }],
+      ['dopo la Promo', FINE + 864e5, { 2: ['Ancora una camicia e hai il 10% di sconto su tutte.', ''], 3: ['Ancora una camicia e hai il 15% di sconto su tutte.', '−10%'], 4: ['Ancora 6 camicie e hai il 20% di sconto su tutte.', '−15%'], 9: ['Ancora una camicia e hai il 20% di sconto su tutte.', '−15%'], 10: ['Hai il 20% di sconto su tutte le camicie.', '−20%'] }],
+    ].filter(([quando]) => PROMO.attiva !== false || quando !== 'con la Promo');
+    for (const [quando, ora, attese] of SPINTE) {
+      const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
+      await page.clock.install({ time: new Date(ora) });
+      await ordinePronto(page, [1], { passo: 'camicia' });
+      const viste = [];
+      for (let q = 1; q <= 10; q++) {
+        if (attese[q]) viste.push([q, ...(await page.evaluate(() => [document.querySelector('[data-spinta]').hidden ? '' : document.querySelector('[data-spinta]').textContent, document.querySelector('[data-conto-sconto]').hidden ? '' : document.querySelector('[data-conto-sconto]').textContent, document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' ')]))]);
+        await page.click('[data-quanti="1"]');
+        await page.waitForTimeout(80);
+      }
+      const sbagliate = viste.filter(([q, s, p]) => s !== attese[q][0] || p !== attese[q][1]);
+      const quattro = viste.find(([q]) => q === 4)?.[3];
+      controlla(`${quando}: la frase dello sconto e la pillola seguono gli sconti nuovi (${viste.map(([q, s, p]) => `${q}: ${p || '—'}`).join(', ')}); con 4 camicie ${quattro}`, !sbagliate.length && quattro === euro(4 * 68), JSON.stringify(sbagliate));
+      controlla(`${quando}: nessun errore nella console (sconti)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+  }
+  if (process.env.SOLO === 'seconda') { await seconda(); return fine(); }
   if (process.env.SOLO === 'revisione') { await revisione(); return fine(); }
 
   for (const [formato, opzioni] of FORMATI.filter(([f]) => !process.env.FORMATO || f === process.env.FORMATO)) {
