@@ -1,8 +1,8 @@
 // Controlla la barra della promozione in cima a ogni pagina (Promo Natale, proprietario 2026-11-28; testi e scadenza in
 // contenuti/it/promo.json, la barra in src/parti/telaio.mjs, src/stili/sito.css e src/sito.js), su computer e telefono:
 // che stia in cima con la testata sotto (anche scorrendo, e con la testata che si ritira o torna), che niente le finisca
-// sotto (selettore, filtro del lookbook, film dell'apertura, camicia del configuratore), il nome della regione e del
-// tasto, la tastiera, la pagina del configuratore senza tasto, senza JavaScript, con il movimento ridotto, e la data:
+// sotto (selettore, filtro del lookbook, film dell'apertura, camicia del configuratore), il nome della regione e
+// dell'invito, la tastiera, la pagina del configuratore senza invito, senza JavaScript, con il movimento ridotto, e la data:
 // passata la fine non c'è (l'orologio del browser si sposta con page.clock), allo scoccare della fine se ne va da sola.
 // Se la pagina è stata costruita dopo la fine, o con «attiva»: false, controlla solo che la barra non ci sia.
 //
@@ -121,8 +121,8 @@ function controlla(nome, vero, dettaglio = '') {
       const primo = await page.evaluate(() => document.activeElement.textContent.trim());
       await page.keyboard.press('Tab');
       const secondo = await page.evaluate(() => { const a = document.activeElement, c = getComputedStyle(a); return { promo: !!a.closest('[data-promo-barra]'), stile: c.outlineStyle, colore: c.outlineColor }; });
-      controlla(`${nome}: «Vai al contenuto» è il primo, il tasto della promo il secondo, con l'anello del fuoco chiaro`,
-        primo === 'Vai al contenuto' && secondo.promo && secondo.stile !== 'none' && secondo.colore === 'rgb(251, 249, 244)', JSON.stringify({ primo, secondo }));
+      controlla(`${nome}: «Vai al contenuto» è il primo, l'invito della promo il secondo, con l'anello del fuoco blu sull'etichetta`,
+        primo === 'Vai al contenuto' && secondo.promo && secondo.stile !== 'none' && secondo.colore === 'rgb(15, 40, 94)', JSON.stringify({ primo, secondo }));
       if (opzioni.isMobile) {
         const zona = await page.evaluate(() => { const a = document.querySelector('.promo__link'), d = getComputedStyle(a, '::after'); return a.getBoundingClientRect().height - 2 * parseFloat(d.top); });
         controlla('telefono: la zona da toccare dell\'invito è alta almeno 44 punti', zona >= 44, String(zona));

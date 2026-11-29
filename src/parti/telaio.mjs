@@ -35,23 +35,20 @@ export function testata(sito) {
  * la mette solo se la promo è «attiva» e la sua «fine» non è passata (build/costruisci.mjs, `sito.promo`).
  * Se la pagina si apre dopo la fine, lo script in linea di <head> toglie `data-promo` da <html> prima di disegnare
  * (niente lampo né spostamento) e src/sito.js la toglie del tutto.
- * Sul computer: etichetta, frase intera, scadenza e tasto; sul telefono una riga sola con la frase breve e il tasto
- * breve. La frase intera e la scadenza restano per i lettori di schermo; il nome del tasto contiene sempre ciò che
- * si vede. Nella pagina del configuratore il tasto non c'è: porterebbe alla pagina in cui si è già.
+ * Sul computer: sconto, etichetta, frase intera, scadenza e invito; sul telefono una riga sola con lo sconto, la frase
+ * breve e l'invito breve. Ciò che si nasconde resta per i lettori di schermo; il nome dell'invito contiene sempre ciò
+ * che si vede. Nella pagina del configuratore l'invito non c'è: porterebbe alla pagina in cui si è già.
  */
 export function barraPromo(promo, percorso = '') {
   const b = promo?.barra;
   if (!b) return '';
   // nella pagina del configuratore l'invito non serve: porterebbe dove si è già
   const qui = b.href === percorso;
-  const punto = logo('simbolo', { classe: 'promo__punto' });
-  // il nastro (versione B): un giro con etichetta, frase, scadenza e invito, ripetuto per chiudere il movimento. È solo
-  // da guardare: chi usa un lettore di schermo legge la riga
-  const giro = `<span class="promo__giro"><b>${esc(b.etichetta)}</b>${punto}<span>${esc(b.testo)}</span>${punto}<span>${esc(b.scadenza)}</span>${punto}${qui ? '' : `<span class="promo__invito">${esc(b.invito)}${icona.destra}</span>${punto}`}</span>`;
   const invito = qui ? '' : `
     <a class="promo__link" href="${esc(b.href)}"><span class="promo__link-intero">${esc(b.invito)}</span><span class="promo__link-breve" aria-hidden="true">${esc(b.invito_breve)}</span>${icona.destra}</a>`;
-  return `<section class="promo promo--a${qui ? ' promo--senza-invito' : ''}" aria-label="${esc(b.regione)}" data-promo-barra data-fine="${esc(promo.fine)}">
-  <span class="promo__nastro" aria-hidden="true"><span class="promo__binario">${giro}${giro}${giro}</span></span>
+  // l'etichetta cucita (versione C scelta dal proprietario il 2026-11-28 fra tre): «−30%» in un riquadro blu, la frase,
+  // la scadenza e l'invito piccolo
+  return `<section class="promo" aria-label="${esc(b.regione)}" data-promo-barra data-fine="${esc(promo.fine)}">
   <p class="promo__riga">
     <span class="promo__sconto" aria-hidden="true">−${esc(promo.sconto)}%</span>
     <span class="promo__etichetta">${esc(b.etichetta)}</span>

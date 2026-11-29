@@ -18,14 +18,6 @@ function promo() {
   const radice = document.documentElement;
   const barra = document.querySelector('[data-promo-barra]');
   if (!barra) return;
-  // la versione da provare (?barra=a|b|c), ricordata per la visita: tre versioni da far scegliere al proprietario
-  // (2026-11-28, «non mi piace l'header, banale, scontato e soprattutto il tasto CTA è enorme»)
-  let versione = new URLSearchParams(location.search).get('barra');
-  try {
-    if (/^[abc]$/.test(versione || '')) sessionStorage.setItem('endero-barra', versione);
-    else versione = sessionStorage.getItem('endero-barra');
-  } catch { /* scheda privata: vale solo questa pagina */ }
-  if (/^[abc]$/.test(versione || '')) barra.className = barra.className.replace(/\bpromo--[abc]\b/, `promo--${versione}`);
   let osserva = null;
   const misura = () => {
     altoPromo = barra.getBoundingClientRect().height;
