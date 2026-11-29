@@ -376,7 +376,7 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
     </div>
     <div class="configura__fondo" data-fondo>
       <p class="conto" data-conto>
-        <span class="conto__camicia"><s class="conto__listino" data-conto-listino hidden></s> <span data-conto-camicia>${esc(`${pr.base} €`)}</span> ${esc(pr.a_camicia)}</span>
+        <span class="conto__camicia"><s class="conto__listino" data-conto-listino hidden><span class="nascosto">${esc(pr.prezzo_pieno)} </span><span data-conto-listino-cifra></span></s> <span data-conto-camicia>${esc(`${pr.base} €`)}</span> ${esc(pr.a_camicia)}</span>
         <span class="conto__totale"><span class="conto__etichetta">${esc(pr.totale)}</span> <span class="conto__sconto" data-conto-sconto hidden></span> <strong data-conto-totale>${esc(`${pr.base} €`)}</strong></span>
       </p>
       <div class="configura__tasti">

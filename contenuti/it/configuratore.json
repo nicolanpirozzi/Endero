@@ -684,6 +684,7 @@
       "_sconti": "Sconti per quantità sulle camicie, non sulla spedizione (proprietario, 2026-11-28: «Il prezzo delle camicie si riduce con l'aumentare delle quantità. Applica tu una logica sensata»; ha scelto «3 −10%, 5 −15%, 10 −20%»). Contano tutte le camicie dell'ordine, anche diverse. Durante la Promo Natale (promo.json) da 5 camicie in su vale il suo 30%.",
       "valuta": "EUR",
       "a_camicia": "a camicia",
+      "prezzo_pieno": "Prezzo pieno",
       "camicie": "{n} camicie",
       "una": "1 camicia",
       "totale": "Totale",

@@ -244,6 +244,23 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       await contesto.close();
     }
 
+    {
+      const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
+      // (6) il prezzo pieno barrato si legge «Prezzo pieno» (anche dopo che prezzi() l'ha riscritto); la frase dello
+      // sconto si annuncia quando lo sconto cambia, non a ogni +
+      await ordinePronto(page, [2], { passo: 'camicia' });
+      await page.click('[data-quanti="1"]');
+      await page.waitForTimeout(200);
+      let a = await page.evaluate(() => ({ s: document.querySelector('[data-conto-listino]').textContent.replace(/\s/g, ' ').trim(), nascosto: document.querySelector('[data-conto-listino] .nascosto')?.textContent.trim(), annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
+      controlla(`computer: con lo sconto il barrato si legge «${a.s}»; passando a 3 camicie si annuncia «${a.annuncio}»`, a.nascosto === 'Prezzo pieno' && a.s === 'Prezzo pieno 80 €' && !!a.spinta && a.annuncio === a.spinta, JSON.stringify(a));
+      await page.click('[data-quanti="1"]');
+      await page.waitForTimeout(200);
+      const b = await page.evaluate(() => ({ annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
+      controlla('computer: da 3 a 4 camicie (stesso sconto) la frase cambia ma non si annuncia di nuovo', b.annuncio === a.annuncio && b.spinta !== a.spinta, JSON.stringify(b));
+      controlla('computer: nessun errore nella console (barra, elenco)', !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
     // (1) la Promo Natale finisce con la pagina aperta sul Pagamento e il consenso già spuntato (l'orologio della pagina
     // portato a dieci minuti dalla fine): il riepilogo restava al 30% e il Worker faceva pagare di più
     if (PROMO.attiva !== false) {

@@ -281,6 +281,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const contoCamicia = form.querySelector('[data-conto-camicia]');
   const contoTotale = form.querySelector('[data-conto-totale]');
   const contoListino = form.querySelector('[data-conto-listino]');
+  const contoListinoCifra = form.querySelector('[data-conto-listino-cifra]') || contoListino;
   const contoSconto = form.querySelector('[data-conto-sconto]');
   const scriviSe = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
   function prezzi() {
@@ -289,10 +290,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const c = conti(d, { adesso: ora });
     promoVista = promoAttiva(ora);
     totaleVisto = c.totale;
-    // la camicia che si sta creando: quanto costa una, già scontata, e (con lo sconto) il prezzo pieno barrato
+    // la camicia che si sta creando: quanto costa una, già scontata, e (con lo sconto) il prezzo pieno barrato. Nel
+    // barrato c'è anche «Prezzo pieno», nascosto, per chi usa un lettore di schermo (che lo leggeva come un secondo
+    // prezzo: revisione del 2026-11-29); qui si scrive solo la cifra, accanto
     const riga = c.righe[elenco.length ? corrente : 0] || c.righe[0];
     scriviSe(contoCamicia, euro(riga.unitario));
-    if (contoListino) { contoListino.hidden = !c.sconto.percento; scriviSe(contoListino, c.sconto.percento ? euro(riga.prezzo * 100) : ''); }
+    if (contoListino) { contoListino.hidden = !c.sconto.percento; scriviSe(contoListinoCifra, c.sconto.percento ? euro(riga.prezzo * 100) : ''); }
     if (contoSconto) { contoSconto.hidden = !c.sconto.percento; scriviSe(contoSconto, c.sconto.percento ? `−${c.sconto.percento}%` : ''); }
     scriviSe(contoTotale, euro(c.totale));
     // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia)
@@ -399,8 +402,15 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const tastoAggiungi = form.querySelector('[data-aggiungi]');
   const notaAggiungi = form.querySelector('[data-aggiungi-nota]');
   const spinta = form.querySelector('[data-spinta]');
+  let scaglioneVisto = null;     // lo sconto dell'ultima frase in vista (vedi mostraCarrello)
   const annuncio = form.querySelector('[data-annuncio]');
-  const annuncia = (frase) => { if (!annuncio) return; annuncio.textContent = ''; requestAnimationFrame(() => { annuncio.textContent = frase; }); };
+  // (le frasi che arrivano nello stesso momento, come lo sconto nuovo e «Camicia 3 aggiunta», si leggono insieme)
+  let daDire = [];
+  const annuncia = (frase) => {
+    if (!annuncio || !frase) return;
+    if (!daDire.length) { annuncio.textContent = ''; requestAnimationFrame(() => { annuncio.textContent = daDire.join(' '); daDire = []; }); }
+    daDire.push(frase);
+  };
   const nomeCollo = (id) => S.camicia.campi.find((x) => x.nome === 'collo')?.opzioni?.find((o) => o.id === id)?.nome || '';
   /** Una riga che dice com'è una camicia: tessuto, collo, quante. */
   const riassunto = (x) => [campioni.get(x.tessuto)?.nome || K.senza_tessuto, nomeCollo(x.collo) && `collo ${nomeCollo(x.collo).toLowerCase()}`, `× ${Number.parseInt(x.quantita, 10) || 1}`].filter(Boolean).join(' · ');
@@ -427,6 +437,10 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     spinta.hidden = !frase;
     scriviSe(spinta, frase);
     spinta.classList.toggle('carrello__spinta--promo', !!(c.sconto.promo || /Promo/.test(frase)));
+    // chi usa un lettore di schermo sente la frase quando lo sconto cambia (non a ogni + o −: parlerebbe di continuo)
+    const scaglione = `${c.sconto.percento}${c.sconto.promo ? 'p' : ''}`;
+    if (scaglioneVisto !== null && scaglione !== scaglioneVisto) annuncia(frase);
+    scaglioneVisto = scaglione;
     boxCarrello.hidden = lista.length < 2;
     if (lista.length < 2) return;
     const html = lista.map((x, i) => {
