@@ -179,6 +179,24 @@ console.log('Ordine del configuratore (dati inventati)');
     const promo2 = ordinePerCliente({ ...d2, ordine: { ...o2, conti: { ...o2.conti, sconto: { percento: 30, promo: true } } } });
     controlla('la Promo Natale ha il suo nome nella riga dello sconto', /Promo Natale: sconto 30%/.test(promo2.html));
     controlla('una miniatura che manca: la camicia resta, senza foto', (() => { const x = ordinePerEndero({ ...d2, miniature: [undefined, M] }); return x.allegati.length === 1 && x.allegati[0].content_id === 'camicia-endero-2' && /Camicia 1 di 2/.test(x.html) && !x.html.includes('src="cid:camicia-endero"'); })());
+    {
+      // Gmail taglia un'email oltre i 102 KB circa (revisione del 2026-11-29): con più camicie misure, cliente, consegna
+      // e importi vengono prima delle camicie, così il taglio cade solo fra le camicie. Con una camicia sola l'ordine di
+      // prima, approvato: la camicia, poi il resto
+      const dieci = Array.from({ length: 10 }, (_, k) => ({ ...camicia1, quantita: 1, collo: k % 2 ? 'italiano' : 'francese' }));
+      const o10 = { ...o2, camicie: dieci, conti: { ...o2.conti, righe: dieci.map(() => ({ personalizzazioni: [], prezzo: 80, unitario: 6400, quantita: 1, importo: 6400 })), quantita: 10, sconto: { percento: 20, promo: false }, capi: 64000, totale: 64000 } };
+      const e10 = ordinePerEndero({ ...d2, ordine: o10, miniature: dieci.map(() => M), pagatoCentesimi: 64000, totaleCentesimi: 64000 });
+      const dove = (x, cosa) => x.indexOf(cosa);
+      const prima = (x, ...cose) => cose.every((c, k) => dove(x, c) >= 0 && (k === 0 || dove(x, cose[k - 1]) < dove(x, c)));
+      // (i titoli dei riquadri: nell'HTML fra due tag, nel testo su una riga loro)
+      const html = (...t) => t.map((x) => (/ di \d+$/.test(x) ? x : `>${x}<`)), testo = (...t) => t.map((x) => `\n${x.toUpperCase()}${/^Misure/.test(x) ? ' ·' : '\n'}`);
+      const sezioni = ['Misure della camicia del cliente', 'Il cliente', 'Ritiro o spedizione', 'Importi'];
+      controlla('10 camicie, a Endero: misure, cliente, consegna e importi prima di «Camicia 1 di 10» (nell\'HTML e nel testo)', prima(e10.html, ...html(...sezioni, 'Camicia 1 di 10', 'Camicia 10 di 10'))
+        && prima(e10.testo, ...testo(...sezioni, 'Camicia 1 di 10', 'Camicia 10 di 10')), `${dove(e10.html, '>Importi<')} ${dove(e10.html, 'Camicia 1 di 10')}`);
+      const finoAlleCamicie = Buffer.byteLength(e10.html.slice(0, dove(e10.html, 'Camicia 1 di 10')));
+      controlla('… quindi gli importi stanno nei primi 102 KB anche se l\'email è più lunga', finoAlleCamicie < 102 * 1024 && dove(e10.html, '>Importi<') < dove(e10.html, 'Camicia 1 di 10') && Buffer.byteLength(e10.html) > 102 * 1024, `${finoAlleCamicie} su ${Buffer.byteLength(e10.html)} byte`);
+      controlla('una camicia sola, a Endero: prima la camicia, poi misure, cliente, consegna e importi (come prima)', prima(a.html, ...html('La camicia', ...sezioni)) && prima(a.testo, ...testo('La camicia', ...sezioni)));
+    }
   }
 
   const spedite2 = [];

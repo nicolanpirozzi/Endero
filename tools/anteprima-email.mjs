@@ -4,10 +4,10 @@
 //   node tools/anteprima-email.mjs <cartella>
 //
 // L'ordine completo ha la miniatura della camicia (src/configuratore/miniatura.js), quello base no (in cima la foto di
-// sempre); quello con due camicie (2026-11-28) ha una miniatura per camicia. La miniatura la fa il configuratore del
-// sito locale (SITO=<indirizzo>, di serie http://127.0.0.1:8766, con
-// il sito costruito) con le stesse scelte dell'ordine d'esempio; MINIATURA=<file .jpg> ne usa una già fatta. Se il sito
-// non risponde, c'è un'immagine di prova (e lo si scrive).
+// sempre); quelli con due e tre camicie (2026-11-28 e 29) hanno una miniatura per camicia. La miniatura la fa il
+// configuratore del sito locale (SITO=<indirizzo>, di serie http://127.0.0.1:8766, con il sito costruito) con le
+// stesse scelte dell'ordine d'esempio; MINIATURA=<file .jpg> ne usa una già fatta. Se il sito non risponde, c'è
+// un'immagine di prova (e lo si scrive).
 //
 // Le immagini nelle email puntano al sito vero (endero.men/email/…): qui si leggono da public/email/, così si vedono
 // anche prima di pubblicarle.
@@ -65,6 +65,12 @@ const ORDINI = {
 // due camicie diverse nello stesso ordine (5 in tutto: con la Promo Natale il 30%)
 ORDINI['ordine-due-camicie'] = { ...BASE, giro_collo: '41', nome: 'Mario Rossi', telefono: '333 123 4567', email: 'mario.rossi@esempio.it',
   camicie: [{ ...BASE, quantita: '2', tessuto: 't0501', collo: 'francese' }, { ...BASE, quantita: '3', tessuto: 't0502', collo: 'italiano', taschino: 'si', taschino_tessuto: 't0502' }] };
+// tre camicie diverse (4 in tutto: −10%) con la spedizione: a Endero misure, cliente, consegna e importi vengono prima
+// delle camicie (2026-11-29: Gmail taglia le email lunghe)
+ORDINI['ordine-tre-camicie'] = { ...BASE, nome: 'Luca Esposito', telefono: '+39 347 765 4321', email: 'luca.esposito@esempio.it',
+  spedizione: 'sette', destinatario: 'Luca Esposito', indirizzo: 'Via dei Mille 10, scala B', cap: '80121', citta: 'Napoli', provincia: 'NA', note_consegna: 'Citofono Esposito, terzo piano',
+  camicie: [{ ...BASE, quantita: '2', tessuto: 't0501', collo: 'francese' }, { ...BASE, quantita: '1', tessuto: 't0502', collo: 'italiano', taschino: 'si', taschino_tessuto: 't0502' },
+    { ...BASE, quantita: '1', tessuto: 't2507', collo: 'button_down', iniziali: 'si', iniziali_posizione: 'polso', iniziali_lettere: 'LE', iniziali_colore: 'panna' }] };
 const VERI = {
   t0501: { articolo: 'Articolo d\'esempio', codice: '1001-01', cartella: 'Cartella d\'esempio A', posizione: 'riga 1, colonna 1', composizione: '100% cotone' },
   t0502: { articolo: 'Articolo d\'esempio', codice: '1001-07', cartella: 'Cartella d\'esempio A', posizione: 'riga 2, colonna 3', composizione: '100% cotone' },
@@ -104,13 +110,16 @@ if (!jpeg) {
 }
 const fileMiniatura = join(uscita, 'miniatura.jpg');
 writeFileSync(fileMiniatura, jpeg);
-// le due camicie dell'ordine con più camicie, una miniatura ciascuna
-const due = [];
-for (const [k, c] of ORDINI['ordine-due-camicie'].camicie.entries()) {
-  const m = process.env.MINIATURA ? jpeg : (await faiMiniatura(c)) || prova;
-  const f = join(uscita, `miniatura-due-${k + 1}.jpg`);
-  writeFileSync(f, m);
-  due.push({ jpeg: m, file: f });
+// le camicie degli ordini con più camicie, una miniatura ciascuna
+const perCamicia = {};
+for (const tipo of Object.keys(ORDINI).filter((x) => ORDINI[x].camicie)) {
+  perCamicia[tipo] = [];
+  for (const [k, c] of ORDINI[tipo].camicie.entries()) {
+    const m = process.env.MINIATURA ? jpeg : (await faiMiniatura(c)) || prova;
+    const f = join(uscita, `miniatura-${tipo.replace(/^ordine-/, '')}-${k + 1}.jpg`);
+    writeFileSync(f, m);
+    perCamicia[tipo].push({ jpeg: m, file: f });
+  }
 }
 // nelle pagine HTML le immagini «cid:» diventano i file: la prima camicia è «camicia-endero», le altre «camicia-endero-2»…
 let cid = { 'camicia-endero': fileMiniatura };
@@ -131,8 +140,9 @@ for (const [tipo, r] of Object.entries(ESEMPI)) {
   scrivi(`${tipo}-endero`, perEndero(r, { arrivo: new Date('2026-11-25T19:49:00Z') }));
 }
 for (const [i, [tipo, d]] of Object.entries(ORDINI).entries()) {
-  const miniature = tipo === 'ordine-completo' ? [jpeg.toString('base64')] : tipo === 'ordine-due-camicie' ? due.map((x) => x.jpeg.toString('base64')) : [];
-  cid = tipo === 'ordine-due-camicie' ? { 'camicia-endero': due[0].file, 'camicia-endero-2': due[1].file } : { 'camicia-endero': fileMiniatura };
+  const lista = perCamicia[tipo];
+  const miniature = tipo === 'ordine-completo' ? [jpeg.toString('base64')] : lista ? lista.map((x) => x.jpeg.toString('base64')) : [];
+  cid = lista ? Object.fromEntries(lista.map((x, k) => [k ? `camicia-endero-${k + 1}` : 'camicia-endero', x.file])) : { 'camicia-endero': fileMiniatura };
   const dati = datiOrdine(d, i + 3, miniature);
   scrivi(`${tipo}-cliente`, ordinePerCliente(dati));
   scrivi(`${tipo}-endero`, ordinePerEndero(dati));
