@@ -826,25 +826,59 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     controlla(`${formato}: 3 personalizzazioni (taschino, asola, iniziali) + bottone contrasto → 120 €`, (await prezzo()) === euro(120), await prezzo());
     // il bottone personalizzato solo su richiesta, e al più 100 camicie online (proprietario, 2026-11-29: «Contattaci per
     // ordini superiori ai 100 pz per un'offerta dedicata», «Si ferma: solo contatto», bottone «Solo su richiesta»)
-    const richiesta = () => page.evaluate(() => { const b = document.querySelector('[data-richiesta]'); return { visto: !!b && !b.hidden && b.getBoundingClientRect().height > 0, testo: b?.querySelector('[data-richiesta-testo]')?.textContent || '', wa: b?.querySelector('[data-richiesta-wa]')?.getAttribute('href') || '', email: b?.querySelector('[data-richiesta-email]')?.getAttribute('href') || '' }; });
+    // I riquadri stanno sotto il campo che li fa scattare (revisione del 2026-11-29: in fondo al passo nessuno li vedeva)
+    const richiesta = (quale) => page.evaluate((quale) => {
+      const b = document.querySelector(`[data-richiesta="${quale}"]`);
+      const r = b?.getBoundingClientRect();
+      const campo = (quale === 'pezzi' ? document.getElementById('campo-quantita') : document.querySelector('fieldset[data-campo="bottone"] .pillole'))?.getBoundingClientRect();
+      const su = document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0;
+      const giu = document.querySelector('[data-fondo]')?.getBoundingClientRect().top || innerHeight;
+      const tasti = [...(b?.querySelectorAll('.richiesta__tasto') || [])].map((x) => x.getBoundingClientRect());
+      return {
+        visto: !!b && !b.hidden && r.height > 0, testo: b?.querySelector('.richiesta__testo')?.textContent || '',
+        wa: b?.querySelector('[data-richiesta-wa]')?.getAttribute('href') || '', email: b?.querySelector('[data-richiesta-email]')?.getAttribute('href') || '',
+        vicino: !!campo && r.top >= campo.bottom - 1 && r.top - campo.bottom < 120,
+        inVista: !!r && r.height > 0 && r.top >= su - 1 && r.bottom <= giu + 1,
+        dentro: !!r && tasti.every((x) => x.left >= r.left - 0.5 && x.right <= r.right + 0.5),
+        descritti: [...(b?.querySelectorAll('.richiesta__tasto') || [])].every((x) => document.getElementById(x.getAttribute('aria-describedby'))?.textContent === b.querySelector('.richiesta__testo').textContent),
+        fuoco: !!b && b.contains(document.activeElement) && document.activeElement.matches('[data-richiesta-wa]'),
+      };
+    }, quale);
+    const fondoConto = () => page.evaluate(() => { const v = (s) => { const x = document.querySelector(s); return !!x && x.getClientRects().length > 0 && getComputedStyle(x).display !== 'none'; }; return { offerta: v('[data-conto-richiesta]'), totale: v('.conto__totale'), camicia: v('.conto__camicia'), testo: document.querySelector('[data-conto-richiesta]')?.textContent }; });
     await sceglieRadio(page, 'bottone', 'personalizzato');
-    a = await page.evaluate(() => [...document.querySelectorAll('.voce__avviso')].filter((x) => !x.hidden).map((x) => x.textContent).join());
-    controlla(`${formato}: «Personalizzato» mostra «${a}»`, /su richiesta/i.test(a), a);
-    let r = await richiesta();
-    controlla(`${formato}: con il bottone personalizzato compare il riquadro per l'offerta dedicata, con WhatsApp ed email`, r.visto && /bottone personalizzato/i.test(r.testo) && /^https:\/\/wa\.me\/\d+\?text=/.test(r.wa) && /bottone%20personalizzato/.test(r.wa) && /^mailto:/.test(r.email), JSON.stringify(r));
+    a = await page.evaluate(() => [...document.querySelectorAll('.voce__avviso')].filter((x) => !x.hidden && x.getClientRects().length).map((x) => x.textContent).join());
+    controlla(`${formato}: «Personalizzato»: niente avviso a parte, lo dice il riquadro`, !a, a);
+    let r = await richiesta('bottone');
+    controlla(`${formato}: con il bottone personalizzato compare, subito sotto il Bottone, il riquadro per l'offerta dedicata con WhatsApp ed email`, r.visto && r.vicino && /bottone personalizzato si fa su richiesta.*o scegli un altro bottone\.$/.test(r.testo) && /^https:\/\/wa\.me\/\d+\?text=/.test(r.wa) && /bottone%20personalizzato/.test(r.wa) && /^mailto:/.test(r.email) && r.descritti, JSON.stringify(r));
     await avanti(page);
+    await page.waitForTimeout(200);
     v = await avviso(page, 'bottone');
-    controlla(`${formato}: con il bottone personalizzato «Continua» si ferma: «${v.testo}»`, /su richiesta/.test(v.testo) && v.invalido && (await stato(page)).passi.join() === 'camicia', JSON.stringify(v));
+    r = await richiesta('bottone');
+    controlla(`${formato}: con il bottone personalizzato «Continua» si ferma, senza un secondo avviso rosso: il riquadro in vista e il fuoco su WhatsApp`, !v.testo && (await stato(page)).passi.join() === 'camicia' && r.inVista && r.fuoco, JSON.stringify({ v, r }));
+    // (l'annuncio per i lettori di schermo, nascosto alla vista, non conta)
+    a = await page.evaluate(() => [...document.querySelectorAll('.configura__scheda p')].filter((x) => !x.closest('.nascosto') && !x.matches('.nascosto') && x.getClientRects().length && /su richiesta/i.test(x.textContent)).length);
+    controlla(`${formato}: la frase del bottone una volta sola`, a === 1, String(a));
     await sceglieRadio(page, 'bottone', 'contrasto');
+    r = await richiesta('bottone');
+    controlla(`${formato}: tornando al bottone a contrasto il riquadro sparisce`, !r.visto, JSON.stringify(r));
     await page.fill('#campo-quantita', '100');
-    r = await richiesta();
-    controlla(`${formato}: 100 camicie con il bottone a contrasto: niente riquadro`, !r.visto, JSON.stringify(r));
+    r = await richiesta('pezzi');
+    a = await fondoConto();
+    controlla(`${formato}: 100 camicie con il bottone a contrasto: niente riquadro, il totale in fondo`, !r.visto && a.totale && !a.offerta, JSON.stringify({ r, a }));
     await page.fill('#campo-quantita', '120');
-    r = await richiesta();
-    controlla(`${formato}: 120 camicie: la frase del proprietario e WhatsApp con «120 camicie» già scritto`, r.visto && r.testo === "Contattaci per ordini superiori ai 100 pz per un'offerta dedicata." && /120%20camicie/.test(r.wa), JSON.stringify(r));
+    r = await richiesta('pezzi');
+    controlla(`${formato}: 120 camicie: subito sotto la Quantità la frase del proprietario e WhatsApp con «120 camicie» già scritto`, r.visto && r.vicino && r.testo === "Contattaci per ordini superiori ai 100 pz per un'offerta dedicata." && /120%20camicie/.test(r.wa) && r.descritti && r.dentro, JSON.stringify(r));
+    a = await fondoConto();
+    controlla(`${formato}: 120 camicie: in fondo «${a.testo}» al posto di sconto e totale`, a.offerta && !a.totale && !a.camicia && a.testo === 'Offerta dedicata', JSON.stringify(a));
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     await avanti(page);
-    a = await page.evaluate(() => ({ passi: [...document.querySelectorAll('[data-passo]')].filter((x) => !x.hidden).map((x) => x.dataset.passo).join(), fuoco: document.activeElement?.matches?.('[data-richiesta-wa]') }));
-    controlla(`${formato}: 120 camicie: «Continua» si ferma e il fuoco va su WhatsApp`, a.passi === 'camicia' && a.fuoco, JSON.stringify(a));
+    await page.waitForTimeout(200);
+    r = await richiesta('pezzi');
+    a = await page.evaluate(() => [...document.querySelectorAll('[data-passo]')].filter((x) => !x.hidden).map((x) => x.dataset.passo).join());
+    controlla(`${formato}: 120 camicie: «Continua» si ferma, riporta su il riquadro e il fuoco va su WhatsApp`, a === 'camicia' && r.fuoco && r.inVista, JSON.stringify({ a, r }));
+    await page.fill('#campo-quantita', '100');
+    a = await fondoConto();
+    controlla(`${formato}: tornando a 100 il totale torna`, a.totale && !a.offerta && !(await richiesta('pezzi')).visto, JSON.stringify(a));
     await sceglieRadio(page, 'bottone', 'personalizzato');
     // 999 e oltre
     await page.fill('#campo-quantita', '999');

@@ -353,7 +353,9 @@ export async function ordine(request, env, ctx) {
   const errori = controllaOrdine(d, { tessuti: TESSUTI });
   if (Object.keys(errori).length) {
     if (vuoleJson) return json({ ok: false, errori }, 422);
-    return paginaSemplice('Ordine non inviato', Object.entries(errori).map(([c, f]) => (typeof f === 'string' ? `${ETICHETTE[c] || c}: ${f.charAt(0).toLowerCase()}${f.slice(1)}` : S.errori.camicie)), 422);
+    // (oltre 100 camicie la frase del proprietario, così com'è: «Contattaci per ordini superiori ai 100 pz…»)
+    const riga = ([c, f]) => (typeof f !== 'string' ? S.errori.camicie : c === 'pezzi' ? f : `${ETICHETTE[c] || c}: ${f.charAt(0).toLowerCase()}${f.slice(1)}`);
+    return paginaSemplice('Ordine non inviato', Object.entries(errori).map(riga), 422);
   }
 
   // pagamento spento (manca la chiave di Stripe, o il database come nell'anteprima): l'ordine è giusto, ma non parte.
@@ -777,8 +779,10 @@ const centesimiInEuro = (c) => `${(Number(c || 0) / 100).toFixed(2).replace('.',
 /** La pagina del pagamento di prova, nei colori del sito. Dice chiaro che non addebita nulla. Con `invio`: l'ordine è
  *  pagato ma non è arrivato a Endero ('non_partite', o 'in_corso' se un'altra richiesta lo sta ancora mandando), e il
  *  tasto lo rimanda. */
-function paginaProva({ numero, totale, o, t, invio = '' }, status = 200, intestazioni = {}) {
+function paginaProva({ numero, totale, o, t, invio = '', capi = 1 }, status = 200, intestazioni = {}) {
   const P = S.pagamento.prova;
+  // con più camicie «le camicie non vengono cucite», come nell'email (revisione del 2026-11-29)
+  const avviso = Number(capi) > 1 && P.avviso_camicie ? P.avviso_camicie : P.avviso;
   const errore = invio === 'non_partite' || invio === 'in_corso';
   const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${pulisci(P.titolo)} · Endero</title>
 <style>
@@ -798,7 +802,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #2a63f5;outline-offset:3p
 <body><main>
 <p class="etichetta">${pulisci(riempiProva(P.etichetta, { numero }))}</p>
 <h1>${pulisci(P.titolo)}</h1>
-<p class="avviso">${pulisci(P.avviso)}</p>
+<p class="avviso">${pulisci(avviso)}</p>
 <dl><dt>${pulisci(P.ordine)}</dt><dd>${pulisci(numero)}</dd><dt>${pulisci(P.totale)}</dt><dd class="totale">${pulisci(totale)}</dd></dl>
 ${invio === 'in_corso' ? `<p class="attesa" role="status">${pulisci(P.in_corso)}</p>\n` : errore ? `<p class="errore" role="alert">${pulisci(P.non_partito)}</p>\n` : ''}<form method="post" action="${PROVA}"><input type="hidden" name="o" value="${pulisci(o)}"><input type="hidden" name="t" value="${pulisci(t)}"><button type="submit">${pulisci(errore ? P.riprova : P.paga)}</button></form>
 ${errore
@@ -852,7 +856,7 @@ export async function pagamentoProva(request, env, ctx) {
   const dopo = async (invio) => {
     const esito = await aspettaInvio(env, o, invio);
     if (esito === 'inviate') return grazie();
-    const pagina = { numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, invio: esito };
+    const pagina = { numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, invio: esito, capi: riga.quantita };
     return esito === 'in_corso' ? paginaProva(pagina, 503, { 'Retry-After': '5' }) : paginaProva(pagina, 502);
   };
   if (riga.stato === 'pagato') {
@@ -862,7 +866,7 @@ export async function pagamentoProva(request, env, ctx) {
     return dopo(request.method === 'POST' ? await emailOrdine(env, ctx, o, { prova: true }) : await statoInvio(env, o));
   }
   if (riga.stato !== 'da_pagare') return fuori(P.non_trovato, 404);
-  if (request.method === 'GET') return paginaProva({ numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t });
+  if (request.method === 'GET') return paginaProva({ numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, capi: riga.quantita });
 
   // da pagare → pagato, una volta sola (con due clic insieme lo cambia uno solo)
   await env.DB.prepare(

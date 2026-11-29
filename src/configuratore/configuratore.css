@@ -1996,6 +1996,7 @@ html:not(.js) .configura__fondo {
 
 .carrello__aggiungi {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: 10px;
   margin-top: 24px;
@@ -2005,6 +2006,15 @@ html:not(.js) .configura__fondo {
 
 .carrello__tasto {
   gap: 8px;
+  /* a 320 px «Aggiungi un'altra camicia» non stava nel riquadro (revisione del 2026-11-29): va a capo */
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 45px;
+  padding-block: 8px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.25;
 }
 
 .carrello__tasto .icona {
@@ -2893,9 +2903,10 @@ html:not(.js) .configura__fondo {
 
 /* ------------------------------------------------------------------ l'offerta dedicata */
 /* Oltre 100 camicie nell'ordine, o con il bottone personalizzato, l'ordine online si ferma e qui si chiede un'offerta
-   (proprietario, 2026-11-29): la sua frase e due tasti, WhatsApp ed email, larghi quanto serve per il dito. */
+   (proprietario, 2026-11-29): la sua frase e due tasti, WhatsApp ed email, larghi quanto serve per il dito. Il riquadro
+   sta sotto il campo che lo fa scattare (Quantità o Bottone). */
 .richiesta {
-  margin: 4px 0 20px;
+  margin: 4px 0 0;
   padding: 16px;
   border: 1px solid rgba(251, 249, 244, 0.32);
   border-radius: 16px;
@@ -2922,6 +2933,32 @@ html:not(.js) .configura__fondo {
 .richiesta__tasto {
   flex: 1 1 12rem;
   justify-content: center;
+  /* a 320 px «Scrivici su WhatsApp» usciva dal riquadro (revisione del 2026-11-29): va a capo */
+  min-width: 0;
+  height: auto;
   min-height: 44px;
+  padding-block: 8px;
+  white-space: normal;
   text-align: center;
+  line-height: 1.25;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .richiesta:not([hidden]) {
+    animation: avviso-entra 220ms var(--morbido);
+  }
+}
+
+/* oltre 100 camicie la barra in fondo dice «Offerta dedicata» al posto di prezzo, sconto e totale */
+.conto__richiesta {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.conto__richiesta[hidden],
+.conto--richiesta .conto__camicia,
+.conto--richiesta .conto__totale {
+  display: none;
 }

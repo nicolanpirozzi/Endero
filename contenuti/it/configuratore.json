@@ -1,5 +1,5 @@
 {
-  "_nota": "Configuratore a passi (proprietario, 2026-11-25: «Dividi così la configurazione a step: Configurazione prodotto, misure, dati clienti, dati spedizione e pagamento. Divisi a step in modo chiaro»). Opzioni, prezzi e spedizione sono parole sue; come li abbiamo interpretati dove non erano univoci sta in docs/direzione-creativa.md, punto 16, ed è da fargli confermare. PASSO CAMICIA: quantità per prima (1); tessuto da una finestra con i campioni (contenuti/it/tessuti.json: nomi inventati da noi, i nomi veri delle cartelle colori non stanno nel repository e compaiono solo nell'email dell'ordine); collo, menu a tendina con nove colli (Italiano, Francese, Mezzo francese, Small, Button down, Small button down, Coreano, Diplomatico, Club; Small, Small button down e Club dal 2026-11-28), che cambia anche sulla camicia; taschino sì/no con il suo tessuto; asola sì/no con il colore; bottone tinta su tinta, contrasto o personalizzato («Ordine minimo 100 pz», 600 dal 2026-11-28: i pezzi si contano su tutte le camicie dell'ordine che hanno il bottone personalizzato); filato bottone, un colore; iniziali sì/no, posizione e al più tre lettere; interno collo, interno polso e polsino standard o personalizzati con il loro tessuto. «Colori ricamo carré» tolto («Elimina per ora»). 'parte' dice quale parte della camicia si evidenzia con lo zoom mentre si sceglie (public/camicia/opzioni/opzioni.json). 'personalizzazione': true per le otto voci che fanno salire il prezzo. PREZZI: 80 base (90 fino al 2026-11-28), 100 con una personalizzazione, 120 con tre, 150 con tutte (parole sue); due personalizzazioni valgono come una, da tre a sette come tre: confermato da lui il 2026-11-26. Gli sconti per quantità stanno in prezzi.sconti, la Promo Natale in contenuti/it/promo.json. SPEDIZIONE: ritiro in laboratorio, oppure 7 giorni lavorativi 15 euro, oppure 5 giorni lavorativi 30 euro, gratis da 200 euro di spesa compresi (il 26: «Gratis da 200 compresi»; il ritiro è in Viale del Toro 22, confermato lo stesso giorno) (nel messaggio del 25 gli importi erano scambiati: il 26 ha confermato «Sono invertiti»). Le regole stanno in src/configuratore/ordine.mjs e valgono uguali in pagina e nel Worker. MISURE: come prima (2026-11-21: la camicia che sta meglio, stesa su un tavolo); la finestra «Come prendere le misure» si apre entrando nel passo delle misure. Tra [[ ]] ciò che non è confermato. Al cliente poche informazioni, chiare e utili.",
+  "_nota": "Configuratore a passi (proprietario, 2026-11-25: «Dividi così la configurazione a step: Configurazione prodotto, misure, dati clienti, dati spedizione e pagamento. Divisi a step in modo chiaro»). Opzioni, prezzi e spedizione sono parole sue; come li abbiamo interpretati dove non erano univoci sta in docs/direzione-creativa.md, punto 16, ed è da fargli confermare. PASSO CAMICIA: quantità per prima (1); tessuto da una finestra con i campioni (contenuti/it/tessuti.json: nomi inventati da noi, i nomi veri delle cartelle colori non stanno nel repository e compaiono solo nell'email dell'ordine); collo, menu a tendina con nove colli (Italiano, Francese, Mezzo francese, Small, Button down, Small button down, Coreano, Diplomatico, Club; Small, Small button down e Club dal 2026-11-28), che cambia anche sulla camicia; taschino sì/no con il suo tessuto; asola sì/no con il colore; bottone tinta su tinta, contrasto o personalizzato (prima «Ordine minimo 100 pz», 600 dal 2026-11-28; dal 2026-11-29 solo su richiesta: con il personalizzato l'ordine online si ferma e compare il riquadro per l'offerta dedicata, scheda.richiesta); filato bottone, un colore; iniziali sì/no, posizione e al più tre lettere; interno collo, interno polso e polsino standard o personalizzati con il loro tessuto. «Colori ricamo carré» tolto («Elimina per ora»). 'parte' dice quale parte della camicia si evidenzia con lo zoom mentre si sceglie (public/camicia/opzioni/opzioni.json). 'personalizzazione': true per le otto voci che fanno salire il prezzo. PREZZI: 80 base (90 fino al 2026-11-28), 100 con una personalizzazione, 120 con tre, 150 con tutte (parole sue); due personalizzazioni valgono come una, da tre a sette come tre: confermato da lui il 2026-11-26. Gli sconti per quantità stanno in prezzi.sconti, la Promo Natale in contenuti/it/promo.json. SPEDIZIONE: ritiro in laboratorio, oppure 7 giorni lavorativi 15 euro, oppure 5 giorni lavorativi 30 euro, gratis da 200 euro di spesa compresi (il 26: «Gratis da 200 compresi»; il ritiro è in Viale del Toro 22, confermato lo stesso giorno) (nel messaggio del 25 gli importi erano scambiati: il 26 ha confermato «Sono invertiti»). Le regole stanno in src/configuratore/ordine.mjs e valgono uguali in pagina e nel Worker. MISURE: come prima (2026-11-21: la camicia che sta meglio, stesa su un tavolo); la finestra «Come prendere le misure» si apre entrando nel passo delle misure. Tra [[ ]] ciò che non è confermato. Al cliente poche informazioni, chiare e utili.",
   "meta": {
     "titolo": "Camicia su misura online · Crea la tua con Endero",
     "briciola": "Crea la tua camicia",
@@ -164,7 +164,6 @@
             {
               "id": "personalizzato",
               "nome": "Personalizzato",
-              "avviso": "Su richiesta: contattaci per un'offerta dedicata.",
               "su_richiesta": true
             }
           ]
@@ -641,9 +640,11 @@
       "nota": "Paghi con carta sulla pagina sicura di Stripe.",
       "prova": {
         "nota": "Pagamento di prova: non ti addebitiamo nulla e la camicia non viene cucita. Per ordinare ora, scrivici su WhatsApp.",
+      "nota_camicie": "Pagamento di prova: non ti addebitiamo nulla e le camicie non vengono cucite. Per ordinare ora, scrivici su WhatsApp.",
         "etichetta": "Ordine {numero}",
         "titolo": "Pagamento di prova",
         "avviso": "Questa è una prova del sito: non ti addebitiamo nulla e la camicia non viene cucita. L'ordine arriva a Endero segnato come prova.",
+      "avviso_camicie": "Questa è una prova del sito: non ti addebitiamo nulla e le camicie non vengono cucite. L'ordine arriva a Endero segnato come prova.",
         "ordine": "Ordine",
         "totale": "Totale",
         "paga": "Completa il pagamento di prova",
@@ -699,9 +700,10 @@
       "ritiro": "Ritiro in laboratorio"
     },
     "richiesta": {
-      "_nota": "Il riquadro per chiedere un'offerta dedicata (proprietario, 2026-11-29). «pezzi» è la sua frase; il resto sono frasi nostre, da far vedere al proprietario.",
+      "_nota": "Il riquadro per chiedere un'offerta dedicata (proprietario, 2026-11-29). «pezzi» è la sua frase; il resto sono frasi nostre, da far vedere al proprietario. Due riquadri: quello dei pezzi sotto la Quantità, quello del bottone sotto il Bottone (revisione del 2026-11-29: in fondo al passo nessuno li vedeva). «conto»: al posto del totale nella barra in fondo, oltre 100 camicie.",
       "pezzi": "Contattaci per ordini superiori ai 100 pz per un'offerta dedicata.",
-      "bottone": "Il bottone personalizzato si fa su richiesta: contattaci per un'offerta dedicata.",
+      "bottone": "Il bottone personalizzato si fa su richiesta: contattaci per un'offerta dedicata, o scegli un altro bottone.",
+      "conto": "Offerta dedicata",
       "whatsapp": "Scrivici su WhatsApp",
       "email": "Scrivici per email",
       "wa_pezzi": "Ciao Endero, vorrei un'offerta dedicata per {n} camicie su misura.",
@@ -740,7 +742,7 @@
       "con_promo": "Promo Natale: hai il {sconto}% di sconto su tutte le camicie."
     },
     "errori": {
-      "quantita": "Scrivi quante camicie vuoi, da 1 a 999.",
+      "quantita": "Scrivi quante camicie vuoi, da 1 a 100.",
       "tessuto": "Scegli il tessuto.",
       "collo": "Scegli il collo.",
       "taschino_tessuto": "Scegli il tessuto del taschino.",

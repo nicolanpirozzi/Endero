@@ -209,8 +209,8 @@ export function controllaCamicia(d, { tessuti = null } = {}) {
 }
 
 /**
- * Il bottone con un ordine minimo (il personalizzato: «Ordine minimo 600 pz», 2026-11-28): si contano tutte le camicie
- * dell'ordine che lo hanno, anche diverse tra loro. La frase dell'avviso se sono meno del minimo, '' se va bene.
+ * Il bottone che si fa solo su richiesta (il personalizzato, dal 2026-11-29; prima «Ordine minimo 600 pz»): basta una
+ * camicia dell'ordine che lo ha e l'ordine online si ferma. La frase da mostrare, '' se va bene.
  */
 export function bottoneSuRichiesta(lista) {
   // il bottone personalizzato si fa solo su richiesta (proprietario, 2026-11-29: «Solo su richiesta»; prima si ordinava

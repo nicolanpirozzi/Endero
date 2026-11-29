@@ -140,10 +140,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (Array.isArray(e.camicie) && e.camicie.some((x, i) => i !== corrente && x && Object.keys(x).length)) qui._altre = '1';
     if (typeof e.camicie === 'string') qui._camicie = e.camicie;
     if (e.pezzi) qui._pezzi = e.pezzi;
-    if (e.bottone) {
-      if (d.bottone === 'personalizzato') qui.bottone = qui.bottone || e.bottone;
-      else qui._bottone = e.bottone;
-    }
+    // il bottone su richiesta non diventa un avviso rosso sotto il campo: lo dice il riquadro con i tasti, che sta già
+    // lì sotto (revisione del 2026-11-29: tre frasi quasi uguali una sotto l'altra)
+    if (e.bottone) qui._bottone = e.bottone;
     return qui;
   }
 
@@ -415,24 +414,46 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   // dice di contattare Endero, con WhatsApp (il messaggio dice già quante camicie) ed email (proprietario, 2026-11-29:
   // «Contattaci per ordini superiori ai 100 pz per un'offerta dedicata», «Si ferma: solo contatto», bottone «Solo su
   // richiesta»). Lo stesso controllo lo fa il Worker (controllaOrdine).
+  // I riquadri stanno sotto il campo che li fa scattare: quello dei pezzi sotto la Quantità, quello del bottone sotto il
+  // Bottone, e compare con «Personalizzato» come i sotto-campi (`condizioni`). Oltre 100 camicie la barra in fondo dice
+  // «Offerta dedicata» al posto di sconto e totale: un prezzo che online non si può pagare non si mostra (revisione del
+  // 2026-11-29).
   const R = S.richiesta || {};
-  const boxRichiesta = form.querySelector('[data-richiesta]');
+  const boxPezzi = form.querySelector('[data-richiesta="pezzi"]');
+  const boxBottone = form.querySelector('[data-richiesta="bottone"]');
+  const contoRichiesta = form.querySelector('[data-conto-richiesta]');
+  const notaUna = form.querySelector('[data-nota-una]');
+  const notaPiu = form.querySelector('[data-nota-piu]');
   let richiestaPrima = '';
   function mostraRichiesta() {
-    if (!boxRichiesta) return;
-    const lista = camicieOra();
-    const n = pezziDi(lista);
-    const quale = n > MASSIMO_PEZZI ? 'pezzi' : bottoneSuRichiesta(lista) ? 'bottone' : '';
-    boxRichiesta.hidden = !quale;
-    // oltre le 100 camicie vale l'offerta dedicata: la riga che dice quanto manca allo sconto non serve
-    if (quale === 'pezzi' && spinta) spinta.hidden = true;
-    if (quale) {
-      boxRichiesta.querySelector('[data-richiesta-testo]').textContent = R[quale];
-      const wa = boxRichiesta.querySelector('[data-richiesta-wa]');
-      wa.href = `${wa.dataset.wa}?text=${encodeURIComponent((quale === 'pezzi' ? R.wa_pezzi : R.wa_bottone).replace('{n}', n))}`;
-      if (quale !== richiestaPrima) annuncia(R[quale]);
+    const n = pezziDi(camicieOra());
+    const troppe = n > MASSIMO_PEZZI;
+    if (boxPezzi) {
+      if (boxPezzi.hidden === troppe) { boxPezzi.hidden = !troppe; if (troppe) scoperti.push(boxPezzi); }
+      const wa = boxPezzi.querySelector('[data-richiesta-wa]');
+      if (troppe) wa.href = `${wa.dataset.wa}?text=${encodeURIComponent(R.wa_pezzi.replace('{n}', n))}`;
     }
+    if (contoRichiesta) {
+      contoRichiesta.hidden = !troppe;
+      contoRichiesta.parentElement.classList.toggle('conto--richiesta', troppe);
+    }
+    // oltre le 100 camicie vale l'offerta dedicata: la riga che dice quanto manca allo sconto non serve
+    if (troppe && spinta) spinta.hidden = true;
+    // il pagamento di prova: «la camicia non viene cucita», o «le camicie» se sono più di una
+    if (notaUna && notaPiu) { notaUna.hidden = n > 1; notaPiu.hidden = n <= 1; }
+    const quale = troppe ? 'pezzi' : boxBottone && !boxBottone.hidden ? 'bottone' : '';
+    if (quale && quale !== richiestaPrima) annuncia(R[quale]);
     richiestaPrima = quale;
+  }
+  /** «Continua» fermato da un riquadro: il riquadro in vista con il campo che lo ha fatto scattare, il fuoco su
+   *  WhatsApp, e la frase detta a chi usa un lettore di schermo (revisione del 2026-11-29). */
+  function fermaSuRichiesta(box, fuoco) {
+    if (!box) return;
+    if (fuoco) {
+      box.querySelector('[data-richiesta-wa]')?.focus({ preventScroll: true });
+      portaInVista(box.closest('.voce') || box);
+    }
+    annuncia(box.querySelector('.richiesta__testo')?.textContent || '');
   }
 
   // ------------------------------------------------------------------ l'elenco delle camicie, «Aggiungi»
@@ -742,9 +763,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       if (!altro) return true;
       const lista = camicieOra();
       if (e._pezzi) {
-        // troppe camicie per l'ordine online: il riquadro con i contatti, in vista
+        // troppe camicie per l'ordine online: il riquadro con i contatti, sotto la Quantità, in vista
         mostraRichiesta();
-        if (fuoco && boxRichiesta) { boxRichiesta.querySelector('[data-richiesta-wa]')?.focus({ preventScroll: true }); portaInVista(boxRichiesta); }
+        fermaSuRichiesta(boxPezzi, fuoco);
         return false;
       }
       if (e._altre) {
@@ -753,9 +774,17 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
         if (k >= 0) { apriCamicia(k, { porta: false }); return controllaPasso('camicia', { fuoco }); }
       }
       if (e._bottone) {
-        // il minimo del bottone personalizzato: l'avviso sotto il bottone di una camicia che lo ha
-        const k = lista.findIndex((x) => x.bottone === 'personalizzato');
-        if (k >= 0) { apriCamicia(k, { porta: false }); segna('bottone', e._bottone); if (fuoco) vaiAlCampo('bottone'); return false; }
+        // il bottone personalizzato si fa su richiesta: si apre la camicia che lo ha (prima quella in vista) e il suo
+        // riquadro, sotto il Bottone, va in vista
+        const su = new Set(lista.map((x, i) => (bottoneSuRichiesta([x]) ? i : -1)).filter((i) => i >= 0));
+        const k = su.has(corrente) ? corrente : [...su][0] ?? -1;
+        if (k >= 0) {
+          if (k !== corrente) apriCamicia(k, { porta: false });
+          condizioni();
+          mostraRichiesta();
+          fermaSuRichiesta(boxBottone, fuoco);
+          return false;
+        }
       }
       mostraEsito(e._camicie || S.errori.camicie);
       return false;
@@ -827,13 +856,19 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (form.dataset.fatto) return;
     // mentre l'ordine parte si resta al pagamento (il tasto Indietro rimette la voce del passo)
     if (inviando) { voce({ passo: attivo }); return; }
+    // dopo che il browser ha rimesso lo scorrimento della voce: se no, con il movimento ridotto, rimetteva la pagina
+    // dov'era e il riquadro (o il campo) portato in vista tornava fuori dallo schermo (revisione del 2026-11-29)
     const p = e.state?.passo;
+    requestAnimationFrame(() => cambiaPasso(p));
+  });
+  function cambiaPasso(p) {
+    if (form.dataset.fatto || inviando) return;
     if (!PASSI.includes(p) || p === attivo) return;
     // con Avanti del browser, come dai nomi in cima: ci si ferma al primo passo che non va
     const fermo = PASSI.slice(indice(attivo), indice(p)).find((x) => Object.keys(errori(x)).length);
     if (fermo) { if (fermo !== attivo) vai(fermo, { storia: false }); controllaPasso(fermo); return; }
     vai(p, { storia: false });
-  });
+  }
 
   /** Va a un passo più avanti passando da quelli di mezzo: si ferma al primo che non va. */
   function vaiFinoA(id) {

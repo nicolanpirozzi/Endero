@@ -66,7 +66,7 @@ function pillole(nome, opzioni, scelta, { classe = '' } = {}) {
 }
 
 /** Una riga del passo Camicia (e i suoi sotto-campi, che compaiono con «Sì» o «Personalizzato»). */
-function voceCamicia(c, S, tessuti) {
+function voceCamicia(c, S, tessuti, dopo = {}) {
   // (fino al 2026-11-26 qui c'era `data-parte`: lo zoom sulla parte della camicia mentre la si sceglie; il proprietario lo ha tolto)
   const parte = '';
   const nome = `${id(c.nome)}-nome`;
@@ -79,6 +79,7 @@ function voceCamicia(c, S, tessuti) {
           <button class="contatore__tasto" type="button" data-quanti="1" aria-label="${esc(c.piu)}" aria-controls="${id(c.nome)}">${ICONA.piu}</button>
         </div>
         ${riga(c.nome)}
+        ${dopo[c.nome] || ''}
       </div>`;
   }
   if (c.tipo === 'tessuto' || c.tipo === 'colore') {
@@ -115,8 +116,8 @@ function voceCamicia(c, S, tessuti) {
   const sotto = c.se_si ? `<div class="voce__sotto" data-se="${esc(c.nome)}" data-se-valore="${quando}">
         ${c.se_si.map((x) => voceCamicia(x, S, tessuti)).join('\n        ')}
       </div>` : '';
-  // un'opzione con un avviso (il bottone personalizzato: «Ordine minimo: 600 pezzi.», contati su tutte le camicie
-  // dell'ordine che lo hanno) lo mostra quando è scelta
+  // un'opzione con un avviso lo mostra quando è scelta (fino al 2026-11-29 il bottone personalizzato: «Ordine minimo:
+  // 600 pezzi.»; ora al suo posto c'è il riquadro per l'offerta dedicata, in `dopo`)
   const avvisi = (c.opzioni || []).filter((o) => o.avviso).map((o) => `<p class="voce__avviso" data-se="${esc(c.nome)}" data-se-valore="${esc(o.id)}">${t(o.avviso)}</p>`).join('');
   const lunga = c.tipo === 'scelta';
   return `<fieldset class="voce voce--${lunga ? 'scelta' : 'sino'} voce--${esc(c.tipo)}" id="${id(c.nome)}" data-campo="${esc(c.nome)}"${parte}${descritto(c.nome)}>
@@ -124,6 +125,7 @@ function voceCamicia(c, S, tessuti) {
         ${pillole(c.nome, opzioni, scelta, { classe: lunga ? 'pillole--larghe' : 'pillole--due' })}
         ${avvisi}
         ${riga(c.nome)}
+        ${dopo[c.nome] || ''}
         ${sotto}
       </fieldset>`;
 }
@@ -178,21 +180,26 @@ function aggiungi(S) {
     <p class="nascosto" role="status" data-annuncio></p>`;
 }
 
-/** Il riquadro per chiedere un'offerta dedicata (proprietario, 2026-11-29): oltre 100 camicie nell'ordine o con il
- *  bottone personalizzato l'ordine online si ferma e qui ci sono la frase e i tasti WhatsApp ed email. Lo accende lo
- *  script (src/configuratore/scheda.js), che scrive nel messaggio di WhatsApp quante camicie. */
-function richiesta(S, contatti = {}) {
+/** Il riquadro per chiedere un'offerta dedicata (proprietario, 2026-11-29): oltre 100 camicie nell'ordine
+ *  (`quale` 'pezzi', sotto la Quantità) o con il bottone personalizzato ('bottone', sotto il Bottone) l'ordine online si
+ *  ferma e lì, vicino al campo che lo ha fatto scattare, ci sono la frase e i tasti WhatsApp ed email. Li accende lo
+ *  script (src/configuratore/scheda.js), che scrive nel messaggio di WhatsApp quante camicie; quello del bottone compare
+ *  con «Personalizzato» (`data-se`, come i sotto-campi). I tasti dicono il perché a chi usa un lettore di schermo. */
+function richiesta(S, contatti, quale) {
   const R = S.richiesta;
-  if (!R || !contatti.whatsapp_link) return '';
-  const wa = `${contatti.whatsapp_link}?text=${encodeURIComponent(R.wa_bottone)}`;
+  if (!R || !contatti?.whatsapp_link) return '';
+  const messaggio = quale === 'pezzi' ? R.wa_pezzi.replace('{n} ', '') : R.wa_bottone;
+  const wa = `${contatti.whatsapp_link}?text=${encodeURIComponent(messaggio)}`;
   const posta = `mailto:${contatti.email}?subject=${encodeURIComponent(R.oggetto)}`;
-  return `<div class="richiesta" data-richiesta hidden>
-      <p class="richiesta__testo" data-richiesta-testo>${esc(R.pezzi)}</p>
-      <div class="richiesta__tasti">
-        <a class="pillola pillola--chiara richiesta__tasto" href="${esc(wa)}" target="_blank" rel="noopener" data-richiesta-wa data-wa="${esc(contatti.whatsapp_link)}">${esc(R.whatsapp)}</a>
-        <a class="pillola pillola--vetro richiesta__tasto" href="${esc(posta)}" data-richiesta-email>${esc(R.email)}</a>
-      </div>
-    </div>`;
+  const testo = `richiesta-${quale}-testo`;
+  const se = quale === 'bottone' ? ' data-se="bottone" data-se-valore="personalizzato"' : '';
+  return `<div class="richiesta" data-richiesta="${quale}"${se} hidden>
+          <p class="richiesta__testo" id="${testo}">${esc(R[quale])}</p>
+          <div class="richiesta__tasti">
+            <a class="pillola pillola--chiara richiesta__tasto" href="${esc(wa)}" target="_blank" rel="noopener" aria-describedby="${testo}" data-richiesta-wa data-wa="${esc(contatti.whatsapp_link)}">${esc(R.whatsapp)}</a>
+            <a class="pillola pillola--vetro richiesta__tasto" href="${esc(posta)}" aria-describedby="${testo}" data-richiesta-email>${esc(R.email)}</a>
+          </div>
+        </div>`;
 }
 
 /** I cinque passi, in ordine. Senza script si leggono uno sotto l'altro. */
@@ -208,12 +215,12 @@ function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
   const sp = S.spedizione;
   const pg = S.pagamento;
   const pr = S.prezzi;
+  const dopo = { quantita: richiesta(S, contatti, 'pezzi'), bottone: richiesta(S, contatti, 'bottone') };
   const passiMisura = g ? `<ol class="passi-misura">${g.passi.map((x) => `<li class="passi-misura__voce">${t(x)}</li>`).join('')}</ol>` : '';
   return [
     sezione(P.camicia, `${carrello(S)}<div class="voci">
-      ${S.camicia.campi.map((c) => voceCamicia(c, S, tessuti)).join('\n      ')}
+      ${S.camicia.campi.map((c) => voceCamicia(c, S, tessuti, dopo)).join('\n      ')}
     </div>
-    ${richiesta(S, contatti)}
     ${aggiungi(S)}`),
     sezione(P.misure, `${g ? `<button class="collegamento configura__come" type="button" data-apri-passi aria-haspopup="dialog">${esc(g.riapri)}</button>
     <noscript><div class="configura__senza-script">${passiMisura}</div></noscript>` : ''}
@@ -257,7 +264,10 @@ function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
     <div class="passo__invia">
       <button class="pillola pillola--chiara pillola--grande" type="submit">${esc(pg.paga)}</button>
     </div>
-    <p class="configura__nota-paga${prova ? ' configura__nota-paga--prova' : ''}">${t(prova ? pg.prova.nota : pg.nota)}</p>
+    <p class="configura__nota-paga${prova ? ' configura__nota-paga--prova' : ''}">${prova && pg.prova.nota_camicie
+      // con più camicie la frase al plurale (la sceglie lo script; senza script si ordina una riga sola)
+      ? `<span data-nota-una>${t(pg.prova.nota)}</span><span data-nota-piu hidden>${t(pg.prova.nota_camicie)}</span>`
+      : t(prova ? pg.prova.nota : pg.nota)}</p>
     <p class="configura__esito" role="status" aria-live="polite" data-esito></p>`),
   ].join('\n  ');
 }
@@ -397,6 +407,7 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
       <p class="conto" data-conto>
         <span class="conto__camicia"><s class="conto__listino" data-conto-listino hidden><span class="nascosto">${esc(pr.prezzo_pieno)} </span><span data-conto-listino-cifra></span></s> <span data-conto-camicia>${esc(`${pr.base} €`)}</span> ${esc(pr.a_camicia)}</span>
         <span class="conto__totale"><span class="conto__etichetta">${esc(pr.totale)}</span> <span class="conto__sconto" data-conto-sconto hidden></span> <strong data-conto-totale>${esc(`${pr.base} €`)}</strong></span>
+        ${S.richiesta?.conto ? `<strong class="conto__richiesta" data-conto-richiesta hidden>${esc(S.richiesta.conto)}</strong>` : ''}
       </p>
       <div class="configura__tasti">
         <button class="pillola pillola--vetro configura__indietro" type="button" data-indietro title="${esc(S.indietro)}" hidden>${ICONA.giu.replace('class="icona"', 'class="icona icona--indietro"')}<span>${esc(S.indietro)}</span></button>

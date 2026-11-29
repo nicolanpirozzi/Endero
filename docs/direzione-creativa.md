@@ -557,7 +557,7 @@ Parole del proprietario (25 novembre, sera): «Dividi così la configurazione a 
 | Collo | menu a tendina: Italiano, Francese, Mezzo francese, Small, Button down, Small button down, Coreano, Diplomatico, Club (Small e Club tolti il 26 novembre, tornati il 28 con lo Small button down: «Aggiungere 3 colli a quelli attuali») | il collo cambia |
 | Taschino | sì / no; se sì, il suo tessuto dalla stessa finestra | compare il taschino, nel suo tessuto |
 | Asola colorata | sì / no; se sì, un colore da una griglia | |
-| Bottone | Tinta su tinta, Contrasto, Personalizzato («Ordine minimo: 100 pezzi») | |
+| Bottone | Tinta su tinta, Contrasto, Personalizzato (prima «Ordine minimo: 100 pezzi», poi 600; dal 29 novembre solo su richiesta: sotto il Bottone compare il riquadro per l'offerta dedicata e l'ordine online si ferma) | |
 | Filato bottone | un colore dalla griglia (facoltativo) | «Non cambia 3d» |
 | Iniziali | sì / no; se sì posizione (polso, collo, lato cuore), al più 3 lettere e il colore del filo (i 21 colori del filo; dal 27 novembre, «Lo sceglie il cliente») | le lettere compaiono nel punto scelto, ricamate con il filo scelto (blu Endero finché non si sceglie) |
 | Interno collo, Interno polso | standard / personalizzato; se personalizzato, il suo tessuto | non cambiano («così semplifichiamo») |

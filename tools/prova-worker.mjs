@@ -338,6 +338,11 @@ console.log('L\'ordine del configuratore');
   r = await manda(env, { ...ORDINE, cap: '1', spedizione: 'cinque' }, { json: false });
   let html = await r.text();
   controlla('senza script, con errori: pagina che dice quali campi (con il loro nome)', r.status === 422 && /text\/html/.test(r.headers.get('Content-Type')) && /CAP: il cap ha 5 cifre/i.test(html) && /Via e numero civico/.test(html), html.slice(0, 200));
+  // oltre 100 camicie, senza script: la frase del proprietario così com'è, senza il nome interno del campo davanti
+  // (revisione del 2026-11-29: usciva «pezzi: contattaci…»)
+  r = await manda(env, { ...ORDINE, quantita: '150' }, { json: false });
+  html = await r.text();
+  controlla('senza script, 150 camicie: «Contattaci per ordini superiori ai 100 pz…» così com\'è', r.status === 422 && /<p>Contattaci per ordini superiori ai 100 pz per un(&#39;|')offerta dedicata\.<\/p>/.test(html) && !/pezzi:/.test(html), html.replace(/\s+/g, ' ').slice(0, 400));
   r = await manda({ ...env, STRIPE_SECRET_KEY: '' }, { ...ORDINE }, { json: false });
   html = await r.text();
   controlla('senza script e senza chiavi: pagina «pagamento non attivo», senza segnaposto', r.status === 200 && /non è ancora attivo/.test(html) && !/\[\[/.test(html));
@@ -464,7 +469,14 @@ console.log('L\'ordine del configuratore');
     const paga = (dati, origine = SITO) => vai(`${SITO}/api/pagamento-prova`, { method: 'POST', body: new URLSearchParams(dati), headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: origine } });
     rp = await vai(u.toString());
     const html = await rp.text();
-    controlla('la pagina di prova dice chiaro che non si addebita nulla, con numero e totale', rp.status === 200 && /Pagamento di prova/.test(html) && /non ti addebitiamo nulla/.test(html) && html.includes(rigaP.numero) && /80,00\s€/.test(html), html.slice(0, 160));
+    controlla('la pagina di prova dice chiaro che non si addebita nulla, con numero e totale', rp.status === 200 && /Pagamento di prova/.test(html) && /non ti addebitiamo nulla/.test(html) && /la camicia non viene cucita/.test(html) && html.includes(rigaP.numero) && /80,00\s€/.test(html), html.slice(0, 160));
+    {
+      // con più camicie la pagina dice «le camicie non vengono cucite», come l'email (revisione del 2026-11-29)
+      const j3 = await (await manda(envP, { ...ORDINE, quantita: '3' })).json();
+      const h3 = await (await vai(new URL(j3.vai, SITO).toString())).text();
+      controlla('pagina di prova con 3 camicie: «le camicie non vengono cucite»', /le camicie non vengono cucite/.test(h3) && !/la camicia non viene cucita/.test(h3), h3.replace(/\s+/g, ' ').slice(0, 300));
+      dbP.prepare('DELETE FROM ordini WHERE id = ?').run(new URL(j3.vai, SITO).searchParams.get('o'));
+    }
     rp = await vai(`${SITO}/api/pagamento-prova?o=${rigaP.id}&t=${'0'.repeat(32)}`);
     controlla('con un gettone sbagliato: «non trovato», e l\'ordine resta da pagare', rp.status === 404 && dbP.prepare('SELECT stato FROM ordini').get().stato === 'da_pagare');
     rp = await paga({ o: u.searchParams.get('o'), t: u.searchParams.get('t') }, 'https://altro.example');
