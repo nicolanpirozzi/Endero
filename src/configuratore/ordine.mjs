@@ -18,7 +18,7 @@
 // una, da tre a sette come con tre (confermato il 2026-11-26).
 // Più camicie in un ordine, anche diverse (2026-11-28, «Anche diverse»): con lo script arrivano in `camicie`, un elenco
 // di camicie piatte; senza script c'è una camicia sola, nei campi piatti. Misure, dati e spedizione valgono per tutte.
-// Sconti per quantità (2026-11-28, «Applica tu una logica sensata»; sua scelta): da 3 camicie −10%, da 5 −15%, da 10
+// Sconti per quantità (2026-11-28, «Applica tu una logica sensata»; sua scelta, rivista il 29): da 3 camicie −10%, da 4 −15%, da 10
 // −20%, contando tutte le camicie dell'ordine; durante la Promo Natale (contenuti/it/promo.json) da 5 camicie −30%.
 // Lo sconto vale sulle camicie, non sulla spedizione, e si applica al prezzo di ogni camicia: con prezzi in euro interi
 // e percentuali intere i centesimi tornano esatti (80 € −15% = 68 €; 150 € −15% = 127,50 €). I conti sono in centesimi.

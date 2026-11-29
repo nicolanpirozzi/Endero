@@ -82,7 +82,7 @@ controlla('2 camicie con una personalizzazione: 200 € (sotto le 3 nessuno scon
 controlla('il prezzo è a camicia, il totale per la quantità', (() => { const c = conti(ordineCon(UNA[0], { quantita: '2' }, SPEDIRE)); return c.righe[0].prezzo === 100 && c.righe[0].unitario === 10000 && c.capi === 20000 && c.spedizione === 0 && c.totale === 20000; })());
 
 console.log('Sconti per quantità (3 −10%, 5 −15%, 10 −20%), dopo la Promo Natale');
-for (const [q, pct] of [[1, 0], [2, 0], [3, 10], [4, 10], [5, 15], [9, 15], [10, 20], [50, 20], [999, 20]]) {
+for (const [q, pct] of [[1, 0], [2, 0], [3, 10], [4, 15], [5, 15], [9, 15], [10, 20], [50, 20], [999, 20]]) {
   const c = dopo(ordineCon({ quantita: String(q) }));
   controlla(`${q} camicie: ${pct}%`, c.sconto.percento === pct && !c.sconto.promo && c.capi === 80 * (100 - pct) * q && c.pieno === 8000 * q && c.risparmio === c.pieno - c.capi, JSON.stringify(c.sconto) + ' ' + c.capi);
 }
@@ -93,9 +93,15 @@ controlla('lo sconto non tocca la spedizione', (() => { const c = dopo(ordineCon
 console.log('Promo Natale: da 5 camicie −30%, fino al 6 gennaio 2027 compreso');
 controlla('attiva il primo dicembre, spenta il 7 gennaio', promoAttiva(PRIMA) && !promoAttiva(DOPO));
 controlla('spenta alle 00:00 del 7 gennaio a Roma, accesa un secondo prima', promoAttiva(Date.parse('2027-01-06T22:59:59Z')) && !promoAttiva(Date.parse('2027-01-06T23:00:00Z')));
-for (const [q, pct, promo] of [[3, 10, false], [4, 10, false], [5, 30, true], [10, 30, true], [100, 30, true]]) {
+for (const [q, pct, promo] of [[3, 10, false], [4, 15, false], [5, 30, true], [10, 30, true], [100, 30, true]]) {
   const c = conti(ordineCon({ quantita: String(q) }), { adesso: PRIMA });
   controlla(`durante la promo, ${q} camicie: ${pct}%${promo ? ' (Promo Natale)' : ''}`, c.sconto.percento === pct && c.sconto.promo === promo && c.capi === 80 * (100 - pct) * q, JSON.stringify(c.sconto));
+}
+// il prezzo sale sempre con le camicie, prima e durante la Promo (proprietario, 2026-11-29: con «da 5 −15%» in Promo
+// 5 camicie costavano meno di 4; ha scelto «Da 3 −10%, da 4 −15%, da 10 −20%»)
+for (const [quando, adesso] of [['fuori dalla promo', DOPO], ['durante la promo', PRIMA]]) {
+  const totali = Array.from({ length: 40 }, (_, k) => conti({ ...BASE, quantita: String(k + 1) }, { adesso }).capi);
+  controlla(`${quando}: una camicia in più costa sempre di più (da 1 a 40)`, totali.every((t, k) => !k || t > totali[k - 1]), totali.slice(0, 12).join(' '));
 }
 controlla('5 camicie da 80 € con la promo: 280 €', conti(ordineCon({ quantita: '5' }), { adesso: PRIMA }).totale === 28000);
 controlla('sconto() da solo: 5 camicie dopo la promo 15%, durante 30%', sconto(5, DOPO).percento === 15 && sconto(5, PRIMA).percento === 30 && sconto(5, PRIMA).promo);
