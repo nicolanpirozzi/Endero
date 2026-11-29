@@ -244,6 +244,32 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       await contesto.close();
     }
 
+    // (7) la barra in fondo al Pagamento sui telefoni stretti, con lo sconto: due righe (la pillola, la cifra) e non tre,
+    // alta come senza sconto, con i tasti accanto (non sotto) e «Vai al pagamento» su una riga
+    const barra = (page) => page.evaluate(() => {
+      document.querySelector('[data-conti]').scrollIntoView({ block: 'center' });
+      const t = document.querySelector('.configura__fondo .conto__totale');
+      const viste = [...t.children].filter((x) => !x.hidden && x.getBoundingClientRect().width > 2).map((x) => x.getBoundingClientRect());
+      const conto = document.querySelector('.configura__fondo .conto').getBoundingClientRect(), tasti = document.querySelector('.configura__tasti').getBoundingClientRect();
+      const tasto = document.querySelector('[data-avanti]');
+      const r = document.createRange();
+      r.selectNodeContents(tasto);
+      return {
+        sconto: !document.querySelector('[data-conto-sconto]').hidden, righe: new Set(viste.map((x) => Math.round(x.top))).size, accanto: tasti.top < conto.bottom,
+        tasto: tasto.textContent, suUna: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size === 1, alta: Math.round(document.querySelector('[data-fondo]').getBoundingClientRect().height), largo: document.documentElement.scrollWidth <= innerWidth,
+      };
+    });
+    for (const [larga, alta] of [[320, 568], [375, 548], [390, 844]]) {
+      const { contesto, page } = await nuovo({ viewport: { width: larga, height: alta }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await ordinePronto(page, [1]);
+      const senza = await barra(page);
+      await ordinePronto(page, [3]);
+      const b = await barra(page);
+      // (a 320 punti i tasti stanno sotto il totale anche senza sconto: lì conta che la barra non cresca)
+      controlla(`${larga} punti, Pagamento con lo sconto: nella barra due righe, la pillola e la cifra (alta ${b.alta}, senza sconto ${senza.alta}), i tasti ${b.accanto ? 'accanto' : 'sotto'}, «${b.tasto}» su una riga`, b.sconto && !senza.sconto && b.righe === 2 && b.alta <= senza.alta + 6 && b.accanto === senza.accanto && (larga === 320 || b.accanto) && b.suUna && b.largo, JSON.stringify({ b, senza }));
+      if (larga === 375) { await page.waitForTimeout(300); await foto(page, 'configuratore-barra-375-sconto'); await perLui(page, 'barra-375-con-sconto'); }
+      await contesto.close();
+    }
     {
       const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
       // (6) il prezzo pieno barrato si legge «Prezzo pieno» (anche dopo che prezzi() l'ha riscritto); la frase dello
@@ -257,6 +283,24 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       await page.waitForTimeout(200);
       const b = await page.evaluate(() => ({ annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
       controlla('computer: da 3 a 4 camicie (stesso sconto) la frase cambia ma non si annuncia di nuovo', b.annuncio === a.annuncio && b.spinta !== a.spinta, JSON.stringify(b));
+      // (8) la quantità sulla riga del nome, intera; tessuto e collo sulla riga che si taglia
+      await ordinePronto(page, [1, 22, 3], { passo: 'camicia' });
+      for (const [formato, larga] of [['computer', 1440], ['telefono', 390]]) {
+        await page.setViewportSize({ width: larga, height: larga === 390 ? 844 : 900 });
+        await page.waitForTimeout(200);
+        a = await page.evaluate(() => [...document.querySelectorAll('.carrello__voce')].map((x) => {
+          const q = x.querySelector('.carrello__quante'), n = x.querySelector('.carrello__nome'), t = x.querySelector('.carrello__testo').getBoundingClientRect(), r = q?.getBoundingClientRect();
+          return { q: q?.textContent.replace(/\s/g, ' ').replace(/^· /, '') || '', intera: !!r && r.right <= t.right + 1 && new Set([...n.getClientRects()].map((z) => Math.round(z.top))).size === 1, dettagli: x.querySelector('.carrello__dettagli').textContent };
+        }));
+        controlla(`${formato}: nell'elenco la quantità sta sulla riga del nome, intera (${a.map((x) => x.q).join(', ')}), e non in fondo a tessuto e collo`, a.map((x) => x.q).join() === '× 1,× 22,× 3' && a.every((x) => x.intera && !/×/.test(x.dettagli)), JSON.stringify(a));
+      }
+      // (9) al Pagamento: con più camicie diverse la barra non dice «a camicia» (nemmeno sul computer); con una sì
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await ordinePronto(page, [1, 2]);
+      const piu = await page.evaluate(() => getComputedStyle(document.querySelector('.configura__fondo .conto__camicia')).display);
+      await ordinePronto(page, [3]);
+      const una = await page.evaluate(() => ({ display: getComputedStyle(document.querySelector('.configura__fondo .conto__camicia')).display, testo: document.querySelector('.configura__fondo .conto__camicia').textContent.replace(/\s+/g, ' ').trim() }));
+      controlla(`computer, Pagamento: con due camicie diverse niente prezzo «a camicia» nella barra; con una sola sì («${una.testo}»)`, piu === 'none' && una.display !== 'none' && /a camicia/.test(una.testo), JSON.stringify({ piu, una }));
       controlla('computer: nessun errore nella console (barra, elenco)', !errori.length, errori.join(' | ').slice(0, 300));
       await contesto.close();
     }

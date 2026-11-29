@@ -696,6 +696,7 @@
       "massimo": 10,
       "titolo": "Le tue camicie",
       "camicia": "Camicia {n}",
+      "quante": "× {q}",
       "modifica": "Modifica",
       "togli": "Togli",
       "togli_etichetta": "Togli la camicia {n}",

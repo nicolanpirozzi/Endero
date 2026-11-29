@@ -297,6 +297,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     scriviSe(contoCamicia, euro(riga.unitario));
     if (contoListino) { contoListino.hidden = !c.sconto.percento; scriviSe(contoListinoCifra, c.sconto.percento ? euro(riga.prezzo * 100) : ''); }
     if (contoSconto) { contoSconto.hidden = !c.sconto.percento; scriviSe(contoSconto, c.sconto.percento ? `−${c.sconto.percento}%` : ''); }
+    // (sul telefono, al passo Pagamento, la pillola dello sconto prende il posto della parola «Totale»: configuratore.css)
+    form.classList.toggle('configura__scheda--sconto', !!c.sconto.percento);
     scriviSe(contoTotale, euro(c.totale));
     // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia)
     for (const el of form.querySelectorAll('[data-prezzo-modo]')) {
@@ -412,8 +414,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     daDire.push(frase);
   };
   const nomeCollo = (id) => S.camicia.campi.find((x) => x.nome === 'collo')?.opzioni?.find((o) => o.id === id)?.nome || '';
-  /** Una riga che dice com'è una camicia: tessuto, collo, quante. */
-  const riassunto = (x) => [campioni.get(x.tessuto)?.nome || K.senza_tessuto, nomeCollo(x.collo) && `collo ${nomeCollo(x.collo).toLowerCase()}`, `× ${Number.parseInt(x.quantita, 10) || 1}`].filter(Boolean).join(' · ');
+  /** Una riga che dice com'è una camicia: tessuto e collo. (Quante, sulla riga del nome: in fondo a questa, che con un
+   *  tessuto dal nome lungo si taglia, spariva dietro i puntini: revisione del 2026-11-29.) */
+  const riassunto = (x) => [campioni.get(x.tessuto)?.nome || K.senza_tessuto, nomeCollo(x.collo) && `collo ${nomeCollo(x.collo).toLowerCase()}`].filter(Boolean).join(' · ');
   /** La riga che dice quanto manca al prossimo sconto, o lo sconto che c'è già. */
   function fraseSconto(c) {
     const ora = c.sconto.percento, t = adesso();
@@ -442,6 +445,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (scaglioneVisto !== null && scaglione !== scaglioneVisto) annuncia(frase);
     scaglioneVisto = scaglione;
     boxCarrello.hidden = lista.length < 2;
+    // al passo Pagamento, con più camicie, la barra non dice «a camicia» (sarebbe il prezzo di quella aperta per ultima:
+    // «80 € 72 € a camicia» con camicie da 120 e da 80 €): i prezzi di ognuna sono nel riepilogo
+    form.classList.toggle('configura__scheda--piu', lista.length > 1);
     if (lista.length < 2) return;
     const html = lista.map((x, i) => {
       const foto = campioni.get(x.tessuto)?.foto;
@@ -451,7 +457,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
         + `<button class="carrello__azione" type="button" data-togli-camicia="${i}" aria-label="${esc(riempi(K.togli_etichetta, { n: i + 1 }))}">${esc(K.togli)}</button>`;
       return `<li class="carrello__voce${i === corrente ? ' carrello__voce--corrente' : ''}"${i === corrente ? ' aria-current="true"' : ''}>
         <span class="carrello__campione" aria-hidden="true">${foto ? `<img src="${esc(foto)}" alt="" width="320" height="214" decoding="async" draggable="false">` : ''}</span>
-        <span class="carrello__testo"><span class="carrello__nome">${esc(nome)}</span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
+        <span class="carrello__testo"><span class="carrello__nome">${esc(nome)} <span class="carrello__quante">· ${esc(riempi(K.quante, { q: Number.parseInt(x.quantita, 10) || 1 }))}</span></span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
         <span class="carrello__prezzo">${esc(euro(c.righe[i]?.importo || 0))}</span>
         <span class="carrello__tasti">${azioni}</span>
       </li>`;
