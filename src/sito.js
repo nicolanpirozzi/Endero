@@ -19,11 +19,21 @@ function promo() {
   const barra = document.querySelector('[data-promo-barra]');
   if (!barra) return;
   let osserva = null;
+  let ogniMinuto = 0;
+  let allaFine = 0;
   const misura = () => {
     altoPromo = barra.getBoundingClientRect().height;
     radice.style.setProperty('--promo', `${altoPromo}px`);
   };
+  // rilegge l'ora: un'attesa sola non basta (revisione del 2026-11-29). Il browser non sa contare un'attesa più lunga di
+  // 24,8 giorni (aperta prima del 13 dicembre, la barra restava anche dopo il 6 gennaio), un computer in sospensione la
+  // ritarda, e una pagina tornata con il tasto Indietro non rifà né lo script di <head> né questo
+  const guarda = () => { if (!(Date.now() < fine)) togli(); };
   const togli = () => {
+    clearInterval(ogniMinuto);
+    clearTimeout(allaFine);
+    removeEventListener('pageshow', guarda);
+    document.removeEventListener('visibilitychange', guarda);
     osserva?.disconnect();
     barra.remove();
     radice.removeAttribute('data-promo');
@@ -43,9 +53,13 @@ function promo() {
     });
     osserva.observe(barra);
   }
-  // (un'attesa più lunga di 24 giorni il browser non la sa contare: chi tiene aperta la pagina tanto la ricarica prima)
+  // allo scoccare della fine, se arriva entro 24,8 giorni (più in là il browser non sa contare); poi ogni minuto, e
+  // quando la pagina torna in vista o dal tasto Indietro
   const resto = fine - Date.now();
-  if (resto < 2 ** 31 - 1) setTimeout(togli, resto);
+  if (resto < 2 ** 31 - 1) allaFine = setTimeout(guarda, resto);
+  ogniMinuto = setInterval(guarda, 60e3);
+  addEventListener('pageshow', guarda);
+  document.addEventListener('visibilitychange', guarda);
 }
 
 // ---------------------------------------------------------------- scorrimento morbido
@@ -229,6 +243,22 @@ function testata() {
   let ultimo = scrollY;
   let stato = '';
   let richiesta = 0;
+  // quando il fuoco passa a un campo o a un collegamento fuori vista (Tab, Maiusc+Tab, il tasto «Avanti» della tastiera
+  // del telefono), il browser scorre la pagina per mostrarlo e lo lascia appena sotto la barra della promozione. Se quello
+  // scorrimento in su facesse tornare la testata come barra, il fuoco le finirebbe sotto (revisione del 2026-11-29: con
+  // Maiusc+Tab domande, campi e «Invia la richiesta» restavano coperti). Lo scorrimento che nasce da un cambio di fuoco
+  // la lascia dov'è o la ritira. (Lo spazio in cima per i salti, scroll-padding, non si allarga: sposterebbe le ancore.)
+  let fuoco = -Infinity;
+  document.addEventListener('focusin', (e) => {
+    if (el.contains(e.target)) return;
+    fuoco = performance.now();
+    // il fuoco arriva su qualcosa che la testata copre già, senza che la pagina scorra: la testata si ritira (un punto di
+    // tolleranza: il selettore delle sezioni e il filtro del lookbook le stanno attaccati sotto, e lì toccarli non la sposta)
+    if (stato === 'barra' && e.target.getBoundingClientRect) {
+      const r = e.target.getBoundingClientRect(), t = el.getBoundingClientRect();
+      if (r.top < t.bottom - 1 && r.bottom > t.top + 1) imposta('via');
+    }
+  });
 
   function imposta(nuovo) {
     if (nuovo === stato) return;
@@ -245,7 +275,13 @@ function testata() {
     const limite = eroe ? eroe.getBoundingClientRect().bottom + y - 80 : 160;
     if (y < limite) imposta('');
     else if (guidato) imposta('via');
-    else if (delta < -6) imposta('barra');
+    else if (delta < -6) {
+      // (sul telefono il browser anima lo scorrimento verso il campo, anche più di 300 ms: finché continua senza pause
+      // conta ancora come nato dal fuoco)
+      const daFuoco = performance.now() - fuoco < 300;
+      if (daFuoco) fuoco = performance.now();
+      imposta(daFuoco ? 'via' : 'barra');
+    }
     else if (delta > 6) imposta('via');
     else if (!stato) imposta('via');
     if (Math.abs(delta) > 6 || y < limite) ultimo = y;
