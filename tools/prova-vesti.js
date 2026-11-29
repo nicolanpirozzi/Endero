@@ -666,8 +666,11 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
         const n = await misura(collo, id), p = await misura(padre, id);
         controlla(`collo ${collo}, ${nomeStoffa}: la stoffa del collo prende il tessuto come nel ${padre}`, n.pronta && p.pronta && n.stoffa > 0.6 * p.stoffa && n.quota <= p.quota + 0.02,
           JSON.stringify({ nuovo: n, [padre]: p }));
-        // (small e small button down scoprono un po' di parete dietro il collo, più basso dell'italiano; il club no)
         controlla(`collo ${collo}, ${nomeStoffa}: la parete intorno al collo non si tinge`, n.pareteTinta < 80, JSON.stringify({ parete: n.parete, tinta: n.pareteTinta }));
+        // il colletto resta attaccato al listino: dietro il collo non si scopre più parete che nel collo da cui nasce (lo
+        // small del 25 novembre, tagliato lungo il lato cucito, si staccava e lasciava vedere la parete: proprietario,
+        // 2026-11-28, «è come se il collo non fosse attaccato alla camicia»)
+        if (nomeStoffa === 'tinta unita chiara') controlla(`collo ${collo}: attaccato, dietro il collo non si vede più parete che nel ${padre}`, n.parete <= p.parete * 1.03 + 40, JSON.stringify({ [collo]: n.parete, [padre]: p.parete }));
         if (collo === 'club' && id === 't0502') await foto(page, 'colli-nuovi-club-celeste');
       }
     }

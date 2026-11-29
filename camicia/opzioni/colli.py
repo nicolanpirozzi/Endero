@@ -12,7 +12,8 @@ stoffa cade (che è la parte difficile, ed è già giusta nel file):
   button down        lo stesso, con i due bottoncini sulle punte che il file aveva e che avevamo tolto;
   mezzo francese     il davanti tagliato via di un angolo: le punte si aprono;
   francese           lo stesso, di più: punte larghe;
-  small              l'italiano più corto: via una striscia lungo i due davanti e il lato cucito, le punte si accorciano;
+  small              l'italiano più corto: via una striscia lungo il bordo esterno, larga 1,7 cm alle punte e meno
+                     dietro il collo; il lato cucito al listino resta, le punte si accorciano;
   small button down  lo small con i bottoncini del button down, spostati sulle punte nuove (stessa distanza dai bordi);
   club               il francese con le punte arrotondate;
   diplomatico        restano solo due alette davanti, ripiegate dal listino;
@@ -40,14 +41,17 @@ RIQUADRO = (590, 180, 850, 390)      # x0, y0, x1, y1 nel fotogramma: colletto, 
 COLLI = ('italiano', 'button_down', 'mezzo_francese', 'francese', 'small', 'small_button_down', 'club', 'diplomatico', 'coreano')
 # i colli con i due bottoncini sulle punte (il file li ha: per gli altri si tolgono)
 CON_BOTTONCINI = ('button_down', 'small_button_down')
-# le misure dei tagli, in metri sul cartamodello (o gradi). Small è quello del 25 novembre (abbassa 0.017). Il Club del
-# 25 era un italiano abbassato con le punte tonde: dal 28 è il francese (stessa apertura) con le punte tonde, e `tonda`
-# è quanto la curva si mangia di ciascuno dei due bordi, misurato dalla punta del francese (provati 2,4, 3 e 3,6 cm)
+# le misure dei tagli, in metri sul cartamodello (o gradi). Small: `accorcia` (quanto alle punte, quanto ne resta a metà,
+# dietro il collo); provati 1,2 e 1,7 cm, e 1,7 uguale dappertutto (si accorcia anche sulle spalle). Il Club del 25 era
+# un italiano abbassato con le punte tonde: dal 28 è il francese (stessa apertura) con le punte tonde, e `tonda` è quanto
+# la curva si mangia di ciascuno dei due bordi, misurato dalla punta del francese (provati 2,4, 3 e 3,6 cm).
+# `abbassa` (lo small del 25 novembre, una striscia tolta lungo i due davanti e il lato cucito) non lo usa più nessuno:
+# staccava il colletto dal listino.
 TAGLI = {
     'mezzo_francese': {'apre': 24},
     'francese': {'apre': 46},
-    'small': {'abbassa': 0.017},
-    'small_button_down': {'abbassa': 0.017},
+    'small': {'accorcia': (0.017, 0.4)},
+    'small_button_down': {'accorcia': (0.017, 0.4)},
     'club': {'apre': 46, 'tonda': 0.030},
     'diplomatico': {'aletta': (0.050, 0.034, 0.85)},     # base lungo il listino, altezza, dove cade la punta lungo la base
 }
@@ -118,8 +122,8 @@ def forma(nome, piano, giro, np, punte=None):
     # il bordo libero (da punta a punta, il lato lungo) e quello cucito al listino (da attacco ad attacco).
     # Attenzione: «lungo» qui vuol dire con più punti, e sulla camicia comprata il cammino con più punti da punta a punta
     # è quello che passa per i due davanti e per il lato cucito al listino, non il bordo esterno. Lo small del 25
-    # novembre (approvato così come immagine, poi tolto e rimesso il 28) è nato su questo: toglie una striscia lungo i
-    # due davanti e il lato cucito, il bordo esterno resta e le punte si accorciano. Si tiene com'è.
+    # novembre è nato su questo (`abbassa`): toglieva la striscia lungo il lato cucito, e il colletto restava staccato
+    # dal listino. Dal 29 lo small si accorcia dal bordo esterno (`accorcia`).
     libero = tratto(angolo['punta_a'], angolo['punta_b'], True)
     cucito = tratto(angolo['attacco_a'], angolo['attacco_b'], True)
 
@@ -149,6 +153,34 @@ def forma(nome, piano, giro, np, punte=None):
     if 'abbassa' in t:
         resta = resta.difference(libero.buffer(t['abbassa'], cap_style=2, join_style=1))
         ora = punte_ora()
+    if 'accorcia' in t:
+        # Il colletto più corto: via una striscia lungo il bordo esterno, larga `quanto` alle punte e `dietro` volte
+        # tanto a metà (dietro il collo, dove non si vede). Il lato cucito al listino non si tocca: il colletto resta
+        # attaccato alla camicia (il taglio del 25 novembre, `abbassa`, toglieva la striscia lungo il lato cucito e il
+        # colletto sembrava staccato: proprietario, 2026-11-28, «è come se il collo non fosse attaccato alla camicia»).
+        from shapely.ops import nearest_points
+        quanto, dietro = t['accorcia']
+        L = esterno.length
+        N = 400
+        sopra, sotto = [], []
+        for k in range(N + 1):
+            s = L * k / N
+            p = np.array(esterno.interpolate(s).coords[0])
+            q = np.array(esterno.interpolate(min(L, s + L / N)).coords[0]) - np.array(esterno.interpolate(max(0.0, s - L / N)).coords[0])
+            q = q / np.linalg.norm(q)
+            n_ = np.array([-q[1], q[0]])
+            if not tutto.contains(Point(p + n_ * 0.002)):
+                n_ = -n_                                    # verso dentro il colletto
+            u = abs(k / N - 0.5) * 2                        # 0 a metà, 1 sulle punte
+            w = quanto * (dietro + (1 - dietro) * u * u)
+            if k == 0:
+                sopra.append(p - q * 0.02 - n_ * 0.01); sotto.append(p - q * 0.02 + n_ * w)
+            sopra.append(p - n_ * 0.01); sotto.append(p + n_ * w)
+            if k == N:
+                sopra.append(p + q * 0.02 - n_ * 0.01); sotto.append(p + q * 0.02 + n_ * w)
+        striscia = Polygon(sopra + sotto[::-1]).buffer(0)
+        resta = grande(resta.difference(striscia))
+        ora = [np.array(nearest_points(resta.exterior, Point(p))[0].coords[0]) for _, p in estremi]
     if 'apre' in t:
         for attacco, punta in estremi:
             lungo = (punta - attacco) / np.linalg.norm(punta - attacco)
