@@ -51,10 +51,13 @@ const avviso = async (page, nome) => { await page.waitForTimeout(60); return pag
   return { testo: riga.textContent, invalido: el.getAttribute('aria-invalid') === 'true', sotto: r.height > 0 && r.top >= a.top, dentro: r.right <= innerWidth + 1 };
 }, nome); };
 const euro = (n) => `${n.toLocaleString('it-IT')} €`;
-// sconti per quantità (2026-11-28) e Promo Natale (fino al 6 gennaio 2027): le stesse regole di src/configuratore/ordine.mjs
-const PROMO = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contenuti/it/promo.json'), 'utf8'));
-const promoOra = () => PROMO.attiva !== false && Date.now() < Date.parse(PROMO.fine);
-const scontoPer = (n) => Math.max(n >= 10 ? 20 : n >= 5 ? 15 : n >= 3 ? 10 : 0, promoOra() && n >= PROMO.da ? PROMO.sconto : 0);
+// sconti per quantità (2026-11-28) e Promo Natale (fino al 6 gennaio 2027): le stesse regole di src/configuratore/ordine.mjs,
+// con le soglie lette dai testi (prezzi.sconti e promo.json), come le legge la pagina
+const leggiJson = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
+const PROMO = leggiJson('contenuti/it/promo.json');
+const SCONTI = leggiJson('contenuti/it/configuratore.json').scheda.prezzi.sconti;
+const promoOra = (adesso = Date.now()) => PROMO.attiva !== false && adesso < Date.parse(PROMO.fine);
+const scontoPer = (n, adesso = Date.now()) => Math.max(0, ...SCONTI.filter((x) => n >= x.da).map((x) => x.sconto), promoOra(adesso) && n >= PROMO.da ? PROMO.sconto : 0);
 const scontato = (prezzo, n) => prezzo * (100 - scontoPer(n)) / 100;
 const valore = (page, nome) => page.evaluate((n) => document.querySelector(`form[data-configuratore] [name="${n}"]:is([type=radio]:checked, :not([type=radio]))`)?.value ?? '', nome);
 // si tocca la scritta della scelta, come una persona (il fondo con i tasti, che resta in vista, può coprire la riga: Playwright scorre finché la trova libera)
@@ -104,6 +107,302 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     });
     return { contesto, page, errori };
   };
+  const fine = async () => {
+    await browser.close();
+    console.log(`\n${passati} passati, ${falliti.length} falliti`);
+    if (falliti.length) { console.log(falliti.map((f) => ' - ' + f).join('\n')); process.exitCode = 1; }
+  };
+
+  // ------------------------------------------------ dalla revisione del 2026-11-29 (le prove sono in fondo, `revisione`)
+  /** Un ordine già scritto nella memoria della scheda, come lo scrive scheda.js (salva), per arrivare in fretta al punto
+   *  da provare: una camicia per ogni quantità di `quante`, ognuna con un tessuto diverso, aperto sul passo `passo`, con
+   *  il ritiro in laboratorio (la pagina si apre di nuovo: vale anche come ricarica sul passo). */
+  async function ordinePronto(page, quante, { passo = 'pagamento', dove = '?senza-passi' } = {}) {
+    await page.goto(PAGINA + '?senza-passi', { waitUntil: 'networkidle' });
+    await page.evaluate(({ quante, passo, MISURE }) => {
+      const form = document.querySelector('form[data-configuratore]');
+      const NON = new Set(['privacy', 'sito_web', 'cf-turnstile-response', 'cerca']);
+      const v = {};
+      for (const el of form.elements) {
+        if (!el.name || NON.has(el.name) || el.disabled) continue;
+        if (el.type === 'radio') { if (el.checked) v[el.name] = el.value; } else if (el.type !== 'checkbox' && el.type !== 'submit' && el.type !== 'button') v[el.name] = el.value;
+      }
+      const nomi = new Set([...form.querySelectorAll('[data-passo="camicia"] [name]')].map((x) => x.name));
+      const tessuti = [...document.querySelectorAll('#finestra-tessuti .campione')].map((x) => x.dataset.id);
+      const camicie = quante.map((q, k) => ({ ...Object.fromEntries(Object.entries(v).filter(([n]) => nomi.has(n))), tessuto: tessuti[k * 7], quantita: String(q) }));
+      Object.assign(v, camicie.at(-1), MISURE, { nome: 'Mario Rossi', telefono: '333 123 4567', email: 'mario.rossi@gmail.com', spedizione: 'ritiro' });
+      sessionStorage.setItem('endero-configuratore', JSON.stringify({ v, passo, fino: 4, camicie, corrente: camicie.length - 1 }));
+    }, { quante, passo, MISURE });
+    await page.goto(PAGINA + dove, { waitUntil: 'networkidle' });
+  }
+  const consenso = (page) => page.locator('.configura__consenso label').click({ position: { x: 10, y: 10 } });
+  const contiInVista = (page) => page.evaluate(() => ({
+    totale: document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' '),
+    conti: [...document.querySelectorAll('[data-conti-righe] .conti__riga')].map((x) => x.textContent.replace(/\s+/g, ' ').trim()).join(' | '),
+    esito: document.querySelector('[data-esito]').textContent.replace(/\s/g, ' '),
+    spinta: document.querySelector('[data-spinta]').textContent,
+    tasto: !document.querySelector('[data-avanti]').disabled,
+  }));
+  const voci = (page) => page.evaluate(() => [...document.querySelectorAll('.carrello__voce')].map((x) => x.querySelector('.carrello__dettagli').textContent));
+  // il Worker finto, che fa i conti con la sua ora (camicie senza personalizzazioni, ritiro: 80 € meno lo sconto)
+  const totaleFinto = (corpo, adesso) => { const q = corpo.camicie.reduce((t, c) => t + Number(c.quantita), 0); return q * 80 * (100 - scontoPer(q, adesso)); };
+  // le schermate per il proprietario (SCHERMATE_PROPRIETARIO=cartella)
+  const perLui = async (page, nome) => { if (process.env.SCHERMATE_PROPRIETARIO) { fs.mkdirSync(process.env.SCHERMATE_PROPRIETARIO, { recursive: true }); await page.screenshot({ path: path.join(process.env.SCHERMATE_PROPRIETARIO, nome + '.png') }); } };
+  async function revisione() {
+    console.log('\nDalla revisione del 2026-11-29: miniature dopo una ricarica, «Togli», «Aggiungi», la barra in fondo, la fine della Promo');
+    const FINE = Date.parse(PROMO.fine);
+
+    // (2, 3) le miniature dopo una ricarica sul Pagamento e tornando da Stripe senza pagare: all'apertura sul Pagamento
+    // la camicia in vista restava senza miniatura, nel riepilogo e nell'email
+    for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
+      const { contesto, page, errori } = await nuovo(opzioni);
+      const mandate = [];
+      await page.route('**/api/ordine', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: '/stripe-finto/sessione', miniature: { o: 'e'.repeat(32), t: 'f'.repeat(32) } }) }));
+      await page.route('**/api/miniatura', (r) => { mandate.push(JSON.parse(r.request().postData() || '{}').n); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+      await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+      for (const quante of [[1], [1, 1, 1]]) {
+        await ordinePronto(page, quante);
+        const t0 = Date.now();
+        const tutte = await page.waitForFunction((n) => { const f = [...document.querySelectorAll('[data-foto-camicia]')]; return f.length === n && f.every((x) => !x.hidden && x.complete && x.naturalWidth > 0); }, quante.length, { timeout: 20000 }).then(() => true, () => false);
+        const quali = await page.evaluate(() => [...document.querySelectorAll('[data-foto-camicia]')].map((x) => (x.hidden ? 0 : 1)).join(''));
+        controlla(`${formato}: ricaricando sul Pagamento con ${quante.length} ${quante.length > 1 ? 'camicie' : 'camicia'}, nel riepilogo arriva la miniatura di ognuna (${quali}, ${((Date.now() - t0) / 1000).toFixed(1)} s)`, tutte, quali);
+      }
+      // tornando da Stripe senza pagare, con tre camicie, e pagando subito: partono le miniature di tutte e tre
+      await page.goto(PAGINA + '?ordine=annullato&senza-passi', { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.configura__consenso label');
+      mandate.length = 0;
+      await consenso(page);
+      await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 25000 }).catch(() => {}), page.click('[data-avanti]')]);
+      controlla(`${formato}: ?ordine=annullato con tre camicie e il clic subito: partono le miniature di tutte e tre (${mandate.sort().join()})`, mandate.sort().join() === '0,1,2' && /stripe-finto/.test(page.url()), `${mandate.join()} ${page.url()}`);
+      controlla(`${formato}: nessun errore nella console (miniature)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
+    // (4) «Togli»: un doppio clic o un doppio tocco ne toglie una sola; il fuoco non va mai su un «Togli»
+    for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
+      const { contesto, page, errori } = await nuovo(opzioni);
+      await ordinePronto(page, [1, 1, 1, 1], { passo: 'camicia' });
+      const prima = await voci(page);
+      if (opzioni.hasTouch) {
+        await page.locator('[data-togli-camicia="1"]').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        const b = await page.locator('[data-togli-camicia="1"]').boundingBox();
+        await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+        await page.waitForTimeout(120);
+        await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+      } else await page.dblclick('[data-togli-camicia="1"]');
+      await page.waitForTimeout(300);
+      const dopo = await voci(page);
+      controlla(`${formato}: ${opzioni.hasTouch ? 'doppio tocco' : 'doppio clic'} su «Togli» della camicia 2: ne sparisce una sola (${prima.length} → ${dopo.length})`, prima.length === 4 && dopo.length === 3 && dopo.join() === [prima[0], prima[2], prima[3]].join(), JSON.stringify(dopo));
+      if (!opzioni.hasTouch) {
+        // con la tastiera: «Togli» di una camicia che non è in vista → il fuoco sul «Modifica» della dopo
+        await ordinePronto(page, [1, 1, 1, 1], { passo: 'camicia' });
+        await page.focus('[data-togli-camicia="0"]');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(100);
+        let f = await page.evaluate(() => ({ togli: !!document.activeElement.closest('[data-togli-camicia]'), modifica: document.activeElement.dataset.apriCamicia ?? null, voci: document.querySelectorAll('.carrello__voce').length }));
+        controlla(`${formato}: Invio su «Togli» della camicia 1: il fuoco va su «Modifica» della camicia dopo, non su un «Togli»`, f.voci === 3 && !f.togli && f.modifica === '0', JSON.stringify(f));
+        // «Togli» della camicia in vista (l'ultima) → il fuoco sul titolo «Le tue camicie»; un secondo Invio non toglie nulla
+        await page.waitForTimeout(600);
+        await page.focus('[data-togli-camicia="2"]');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(100);
+        f = await page.evaluate(() => ({ titolo: document.activeElement.classList.contains('carrello__titolo'), voci: document.querySelectorAll('.carrello__voce').length }));
+        await page.waitForTimeout(600);
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(200);
+        // (con una camicia sola l'elenco si nasconde e non si ridisegna)
+        const restano = await page.evaluate(() => (document.querySelector('[data-carrello]').hidden ? 1 : document.querySelectorAll('.carrello__voce').length));
+        controlla(`${formato}: Invio su «Togli» della camicia in vista: il fuoco sul titolo «Le tue camicie», e un secondo Invio non toglie nulla (${f.voci} → ${restano})`, f.titolo && f.voci === 2 && restano === 2, JSON.stringify({ f, restano }));
+      }
+      controlla(`${formato}: nessun errore nella console («Togli»)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
+    // (5) dopo «Aggiungi un'altra camicia»: in vista la camicia nuova e, sotto, il Tessuto (anche sul telefono basso),
+    // fra la testata (con la barra della Promo) e la barra in fondo, come la vede una persona (movimento normale)
+    const MEDIO = { viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+    for (const [formato, opzioni] of [['telefono 390 x 664', MEDIO], FORMATI[3], FORMATI[1]]) {
+      const { contesto, page, errori } = await nuovo({ ...opzioni, reducedMotion: 'no-preference' });
+      for (const quante of [[1], [1, 1, 1, 1]]) {
+        await ordinePronto(page, quante, { passo: 'camicia' });
+        await page.click('[data-aggiungi]');
+        await page.waitForTimeout(1300);
+        const d = await page.evaluate(() => {
+          const v = document.querySelector('.carrello__voce--corrente')?.getBoundingClientRect();
+          const t = document.querySelector('[data-campo="tessuto"]').closest('.voce').getBoundingClientRect();
+          const su = Math.max(document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0, document.querySelector('[data-promo-barra]')?.getBoundingClientRect().bottom || 0);
+          const giu = document.querySelector('[data-fondo]').getBoundingClientRect().top;
+          return { voce: v ? [Math.round(v.top), Math.round(v.bottom)] : null, tessuto: [Math.round(t.top), Math.round(t.bottom)], su: Math.round(su), giu: Math.round(giu), fuoco: document.activeElement.id, voci: document.querySelectorAll('.carrello__voce').length };
+        });
+        const insieme = !!d.voce && d.tessuto[1] - d.voce[0] <= d.giu - d.su;
+        const vista = insieme ? d.voce[0] >= d.su - 1 && d.tessuto[1] <= d.giu + 1 : d.tessuto[0] >= d.su - 1 && d.tessuto[1] <= d.giu + 1;
+        controlla(`${formato}: «Aggiungi» (${d.voci} camicie): in vista ${insieme ? 'la camicia nuova e il Tessuto' : 'il Tessuto'}, fra la testata e la barra in fondo, con il fuoco sul Tessuto`, d.voci === quante.length + 1 && vista && d.fuoco === 'campo-tessuto', JSON.stringify(d));
+        if (quante.length > 1 && opzioni.isMobile) await perLui(page, `dopo-aggiungi-${opzioni.viewport.width}x${opzioni.viewport.height}`);
+      }
+      controlla(`${formato}: nessun errore nella console («Aggiungi»)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
+    // (7) la barra in fondo al Pagamento sui telefoni stretti, con lo sconto: due righe (la pillola, la cifra) e non tre,
+    // alta come senza sconto, con i tasti accanto (non sotto) e «Vai al pagamento» su una riga
+    const barra = (page) => page.evaluate(() => {
+      document.querySelector('[data-conti]').scrollIntoView({ block: 'center' });
+      const t = document.querySelector('.configura__fondo .conto__totale');
+      const viste = [...t.children].filter((x) => !x.hidden && x.getBoundingClientRect().width > 2).map((x) => x.getBoundingClientRect());
+      const conto = document.querySelector('.configura__fondo .conto').getBoundingClientRect(), tasti = document.querySelector('.configura__tasti').getBoundingClientRect();
+      const tasto = document.querySelector('[data-avanti]');
+      const r = document.createRange();
+      r.selectNodeContents(tasto);
+      return {
+        sconto: !document.querySelector('[data-conto-sconto]').hidden, righe: new Set(viste.map((x) => Math.round(x.top))).size, accanto: tasti.top < conto.bottom,
+        tasto: tasto.textContent, suUna: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size === 1, alta: Math.round(document.querySelector('[data-fondo]').getBoundingClientRect().height), largo: document.documentElement.scrollWidth <= innerWidth,
+      };
+    });
+    for (const [larga, alta] of [[320, 568], [375, 548], [390, 844]]) {
+      const { contesto, page } = await nuovo({ viewport: { width: larga, height: alta }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await ordinePronto(page, [1]);
+      const senza = await barra(page);
+      await ordinePronto(page, [3]);
+      const b = await barra(page);
+      // (a 320 punti i tasti stanno sotto il totale anche senza sconto: lì conta che la barra non cresca)
+      controlla(`${larga} punti, Pagamento con lo sconto: nella barra due righe, la pillola e la cifra (alta ${b.alta}, senza sconto ${senza.alta}), i tasti ${b.accanto ? 'accanto' : 'sotto'}, «${b.tasto}» su una riga`, b.sconto && !senza.sconto && b.righe === 2 && b.alta <= senza.alta + 6 && b.accanto === senza.accanto && (larga === 320 || b.accanto) && b.suUna && b.largo, JSON.stringify({ b, senza }));
+      if (larga === 375) { await page.waitForTimeout(300); await foto(page, 'configuratore-barra-375-sconto'); await perLui(page, 'barra-375-con-sconto'); }
+      await contesto.close();
+    }
+    {
+      const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
+      // (6) il prezzo pieno barrato si legge «Prezzo pieno» (anche dopo che prezzi() l'ha riscritto); la frase dello
+      // sconto si annuncia quando lo sconto cambia, non a ogni +
+      await ordinePronto(page, [2], { passo: 'camicia' });
+      await page.click('[data-quanti="1"]');
+      await page.waitForTimeout(200);
+      let a = await page.evaluate(() => ({ s: document.querySelector('[data-conto-listino]').textContent.replace(/\s/g, ' ').trim(), nascosto: document.querySelector('[data-conto-listino] .nascosto')?.textContent.trim(), annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
+      controlla(`computer: con lo sconto il barrato si legge «${a.s}»; passando a 3 camicie si annuncia «${a.annuncio}»`, a.nascosto === 'Prezzo pieno' && a.s === 'Prezzo pieno 80 €' && !!a.spinta && a.annuncio === a.spinta, JSON.stringify(a));
+      await page.click('[data-quanti="1"]');
+      await page.waitForTimeout(200);
+      const b = await page.evaluate(() => ({ annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
+      controlla('computer: da 3 a 4 camicie (stesso sconto) la frase cambia ma non si annuncia di nuovo', b.annuncio === a.annuncio && b.spinta !== a.spinta, JSON.stringify(b));
+      // (8) la quantità sulla riga del nome, intera; tessuto e collo sulla riga che si taglia
+      await ordinePronto(page, [1, 22, 3], { passo: 'camicia' });
+      for (const [formato, larga] of [['computer', 1440], ['telefono', 390]]) {
+        await page.setViewportSize({ width: larga, height: larga === 390 ? 844 : 900 });
+        await page.waitForTimeout(200);
+        a = await page.evaluate(() => [...document.querySelectorAll('.carrello__voce')].map((x) => {
+          const q = x.querySelector('.carrello__quante'), n = x.querySelector('.carrello__nome'), t = x.querySelector('.carrello__testo').getBoundingClientRect(), r = q?.getBoundingClientRect();
+          return { q: q?.textContent.replace(/\s/g, ' ').replace(/^· /, '') || '', intera: !!r && r.right <= t.right + 1 && new Set([...n.getClientRects()].map((z) => Math.round(z.top))).size === 1, dettagli: x.querySelector('.carrello__dettagli').textContent };
+        }));
+        controlla(`${formato}: nell'elenco la quantità sta sulla riga del nome, intera (${a.map((x) => x.q).join(', ')}), e non in fondo a tessuto e collo`, a.map((x) => x.q).join() === '× 1,× 22,× 3' && a.every((x) => x.intera && !/×/.test(x.dettagli)), JSON.stringify(a));
+      }
+      // (9) al Pagamento: con più camicie diverse la barra non dice «a camicia» (nemmeno sul computer); con una sì
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await ordinePronto(page, [1, 2]);
+      const piu = await page.evaluate(() => getComputedStyle(document.querySelector('.configura__fondo .conto__camicia')).display);
+      await ordinePronto(page, [3]);
+      const una = await page.evaluate(() => ({ display: getComputedStyle(document.querySelector('.configura__fondo .conto__camicia')).display, testo: document.querySelector('.configura__fondo .conto__camicia').textContent.replace(/\s+/g, ' ').trim() }));
+      controlla(`computer, Pagamento: con due camicie diverse niente prezzo «a camicia» nella barra; con una sola sì («${una.testo}»)`, piu === 'none' && una.display !== 'none' && /a camicia/.test(una.testo), JSON.stringify({ piu, una }));
+      controlla('computer: nessun errore nella console (barra, elenco)', !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
+    // (1) la Promo Natale finisce con la pagina aperta sul Pagamento e il consenso già spuntato (l'orologio della pagina
+    // portato a dieci minuti dalla fine): il riepilogo restava al 30% e il Worker faceva pagare di più
+    if (PROMO.attiva !== false) {
+      const prova = async (titolo, fai) => {
+        const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
+        const ordini = [];
+        await page.route('**/api/ordine', (r) => { ordini.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: '/stripe-finto/sessione' }) }); });
+        await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+        await page.clock.install({ time: new Date(FINE - 10 * 60000) });
+        await ordinePronto(page, [5]);
+        await consenso(page);
+        const c = await contiInVista(page);
+        controlla(`${titolo}: dieci minuti prima della fine, 5 camicie e il consenso spuntato: Promo 30%, ${c.totale}`, c.totale === euro(280) && /Promo Natale: sconto 30%/.test(c.conti), JSON.stringify(c));
+        await fai(page, ordini);
+        controlla(`${titolo}: nessun errore nella console`, !errori.length, errori.join(' | ').slice(0, 300));
+        await contesto.close();
+      };
+      await prova('fine della Promo, pagina ferma', async (page, ordini) => {
+        // il controllo di ogni minuto: si va avanti di undici minuti senza toccare nulla
+        await page.clock.fastForward('11:00');
+        await page.waitForTimeout(300);
+        const c = await contiInVista(page);
+        controlla(`fine della Promo, pagina ferma: i conti si rifanno da soli (${c.totale}, «${c.conti.split(' | ')[1]}») e si dice perché («${c.esito}»), senza mandare nulla`, c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && /Totale ?340 €/.test(c.conti) && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €/.test(c.esito) && ordini.length === 0 && !/Promo/.test(c.spinta), JSON.stringify(c));
+      });
+      await prova('fine della Promo, computer addormentato', async (page) => {
+        // i timer fermi (pauseAt), l'ora oltre la fine: tornando sulla pagina (visibilitychange) i conti si rifanno
+        await page.clock.pauseAt(new Date(FINE - 5 * 60000));
+        await page.clock.setSystemTime(new Date(FINE + 30000));
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        const c = await contiInVista(page);
+        await page.clock.resume();
+        controlla(`fine della Promo, computer addormentato: tornando sulla pagina i conti si rifanno (${c.totale})`, c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti), JSON.stringify(c));
+      });
+      await prova('fine della Promo, clic prima del controllo', async (page, ordini) => {
+        // l'ora oltre la fine e nessun timer partito: il clic su «Vai al pagamento» si ferma, con il totale nuovo
+        await page.clock.pauseAt(new Date(FINE - 5 * 60000));
+        await page.clock.setSystemTime(new Date(FINE + 30000));
+        await page.evaluate(() => document.querySelector('[data-avanti]').click());   // (con l'orologio fermo: senza le attese di Playwright)
+        const c = await contiInVista(page);
+        await page.clock.resume();
+        controlla(`fine della Promo, clic prima del controllo: l'ordine non parte, «${c.esito}», riepilogo e barra a ${c.totale}`, ordini.length === 0 && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €/.test(c.esito) && c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && c.tasto, JSON.stringify(c));
+        if (ordini.length) return;      // (è già partito: il resto non si può provare)
+        await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 15000 }).catch(() => {}), avanti(page)]);
+        controlla('fine della Promo, clic prima del controllo: al clic dopo l\'ordine parte e si apre il pagamento', ordini.length === 1 && /stripe-finto/.test(page.url()), `${ordini.length} ${page.url()}`);
+      });
+
+      // (1c) l'orologio del telefono è indietro: il Worker rimanda un totale diverso, con la sua ora. Il pagamento non si
+      // apre, i conti si rifanno con l'ora del Worker; al clic dopo si paga l'ordine già salvato, o se ne manda un altro
+      // se il cliente ha cambiato qualcosa
+      const ORA_WORKER = FINE + 30 * 60000;          // per il Worker mezz'ora dopo la fine, per il telefono un'ora prima
+      for (const [formato, opzioni] of [FORMATI[2], FORMATI[0]]) {
+        const { contesto, page, errori } = await nuovo(opzioni);
+        const ordini = [], mandate = [];
+        await page.route('**/api/ordine', (r) => {
+          const corpo = JSON.parse(r.request().postData() || '{}');
+          ordini.push(corpo);
+          const n = ordini.length;
+          return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: `/stripe-finto/sessione-${n}`, miniature: { o: String(n).repeat(32), t: 'a'.repeat(32) }, totale: totaleFinto(corpo, ORA_WORKER), adesso: ORA_WORKER }) });
+        });
+        await page.route('**/api/miniatura', (r) => { mandate.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+        await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+        await page.clock.install({ time: new Date(FINE - 60 * 60000) });
+        await ordinePronto(page, [5]);
+        await consenso(page);
+        let c = await contiInVista(page);
+        const prima = c.totale;
+        await avanti(page);
+        await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(400);
+        // (se il pagamento si è aperto, il resto non si può provare)
+        const aperto = /stripe-finto/.test(page.url());
+        c = aperto ? {} : await contiInVista(page);
+        controlla(`${formato}: il Worker conta 340 € (per lui la Promo è finita), la pagina ${prima}: il pagamento non si apre, «${c.esito}», riepilogo e barra a ${c.totale}`, !aperto && prima === euro(280) && ordini.length === 1 && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €: controlla e conferma di nuovo\.$/.test(c.esito) && c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && c.tasto, aperto ? page.url() : JSON.stringify(c));
+        if (aperto) { await contesto.close(); continue; }
+        if (formato === 'telefono') {
+          await foto(page, 'configuratore-totale-cambiato-telefono');
+          await perLui(page, 'totale-cambiato-telefono');
+          // al clic dopo, senza cambiare nulla: si paga l'ordine già salvato (nessun ordine in più), con le sue miniature
+          await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 20000 }).catch(() => {}), avanti(page)]);
+          controlla(`${formato}: al clic dopo, senza cambiare nulla, si apre il pagamento dell'ordine già salvato (ordini: ${ordini.length}), con la sua miniatura`, ordini.length === 1 && /stripe-finto\/sessione-1$/.test(page.url()) && mandate.length === 1 && mandate[0].o === '1'.repeat(32), `${ordini.length} ${page.url()} ${JSON.stringify(mandate.map((x) => [x.o.slice(0, 2), x.n]))}`);
+        } else {
+          // il cliente cambia la quantità: i conti sono fatti con l'ora del Worker (6 camicie: 15%, 408 €; con l'ora
+          // del telefono sarebbe ancora il 30% della Promo), e l'ordine parte di nuovo, uguale per tutti e due
+          await page.click('[data-modifica="camicia"]');
+          await page.fill('#campo-quantita', '6');
+          await page.click('[data-vai="pagamento"]');
+          await page.waitForTimeout(250);
+          c = await contiInVista(page);
+          controlla(`${formato}: dopo l'avviso i conti si fanno con l'ora del Worker: 6 camicie, ${c.totale}, sconto del 15%`, c.totale === euro(408) && /Sconto 15% per 6 camicie/.test(c.conti), JSON.stringify(c));
+          await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 20000 }).catch(() => {}), avanti(page)]);
+          controlla(`${formato}: cambiata la quantità l'ordine parte di nuovo e, con il totale uguale, si apre il pagamento (ordini: ${ordini.length})`, ordini.length === 2 && ordini[1].camicie[0].quantita === '6' && /stripe-finto\/sessione-2$/.test(page.url()), `${ordini.length} ${page.url()}`);
+        }
+        controlla(`${formato}: nessun errore nella console (totale del Worker)`, !errori.length, errori.join(' | ').slice(0, 300));
+        await contesto.close();
+      }
+    }
+  }
+  if (process.env.SOLO === 'revisione') { await revisione(); return fine(); }
 
   for (const [formato, opzioni] of FORMATI.filter(([f]) => !process.env.FORMATO || f === process.env.FORMATO)) {
     console.log(`\n${formato}`);
@@ -724,7 +1023,7 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       tessuto: document.querySelector('form[data-configuratore] [name="tessuto"]:not(select)')?.value ?? '', largo: document.documentElement.scrollWidth <= innerWidth,
     }));
     let v = await vede();
-    controlla(`${formato}: con una camicia l'elenco non c'è; «Aggiungi un'altra camicia» sì, con quanto manca allo sconto`, !v.elenco && /Ancora 2 e hai il 10%/.test(v.spinta), JSON.stringify(v));
+    controlla(`${formato}: con una camicia l'elenco non c'è; «Aggiungi un'altra camicia» sì, con quanto manca allo sconto`, !v.elenco && /Ancora 2 camicie e hai il 10%/.test(v.spinta), JSON.stringify(v));
     // «Aggiungi» con la camicia da finire: si ferma sul tessuto
     await page.click('[data-aggiungi]');
     v = await vede();
@@ -784,6 +1083,8 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await contesto.close();
   }
 
+  await revisione();
+
   // ------------------------------------------------ senza JavaScript
   console.log('\nSenza JavaScript');
   {
@@ -810,7 +1111,5 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await contesto.close();
   }
 
-  await browser.close();
-  console.log(`\n${passati} passati, ${falliti.length} falliti`);
-  if (falliti.length) { console.log(falliti.map((f) => ' - ' + f).join('\n')); process.exitCode = 1; }
+  await fine();
 })();

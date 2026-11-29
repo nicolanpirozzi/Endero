@@ -12,12 +12,14 @@
 // - ciò che si scrive resta nella scheda del browser (sessionStorage): ricaricando non si perde, chiudendola sì;
 // - più camicie nello stesso ordine, anche diverse (2026-11-28): i campi del passo Camicia sono quelli della camicia che
 //   si sta creando; le altre stanno in `elenco`, con l'elenco in cima al passo e «Aggiungi un'altra camicia» in fondo;
-//   misure, dati e spedizione valgono per tutte. Il prezzo tiene conto degli sconti per quantità e della Promo Natale;
+//   misure, dati e spedizione valgono per tutte. Il prezzo tiene conto degli sconti per quantità e della Promo Natale,
+//   e si rifà da solo quando la Promo finisce a pagina aperta (vedi «l'ora dei conti»);
 // - l'invio a /api/ordine, che apre il pagamento di Stripe (o dice che non è ancora attivo); subito prima di aprirlo,
-//   la miniatura di ogni camicia va a /api/miniatura, una per richiesta.
+//   la miniatura di ogni camicia va a /api/miniatura, una per richiesta. Se il totale del Worker non è quello in vista
+//   (l'orologio del telefono è sbagliato), il pagamento non si apre: prima il cliente vede il totale giusto.
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
 import testi from '../../contenuti/it/configuratore.json';
-import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, sconto as scontoPer, euro, PROMO } from './ordine.mjs';
+import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, sconto as scontoPer, euro, PROMO, promoAttiva } from './ordine.mjs';
 import { voce, finestraAperta, finestraChiusa, voceFinestraTolta } from './cronologia.mjs';
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
@@ -250,19 +252,53 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     document.dispatchEvent(new CustomEvent('endero:camicia', { detail }));
   }
 
+  // ------------------------------------------------------------------ l'ora dei conti
+  // La Promo Natale finisce a un'ora precisa (contenuti/it/promo.json). A pagina aperta la barra in cima se ne andava,
+  // ma riepilogo e totale restavano al 30% e il Worker faceva pagare di più (revisione del 2026-11-29): i conti si
+  // rifanno da soli quando la Promo finisce. Non con un'attesa sola fino alla fine (oltre 24,8 giorni il browser non la
+  // conta, e un computer in sospensione la ritarda): un controllo ogni minuto e quando la pagina torna in vista, che li
+  // rifà solo se la Promo è cambiata. L'ora è quella del telefono finché il Worker non dice che i suoi conti sono
+  // diversi (l'orologio del telefono è sbagliato): da lì in poi vale la sua, perché quanto si paga lo decide lui.
+  let scarto = 0;                // l'ora del Worker meno quella del telefono, in millisecondi
+  const adesso = () => Date.now() + scarto;
+  let promoVista = null;         // la Promo valeva negli ultimi conti in vista (null: non ancora fatti)
+  let totaleVisto = null;        // il totale in vista, in centesimi
+  function guardaPromo() {
+    if (promoVista === null || promoAttiva(adesso()) === promoVista || form.dataset.fatto) return;
+    const prima = totaleVisto, eraAttiva = promoVista;
+    aggiorna();
+    // al passo Pagamento il cliente sta per pagare: gli si dice perché il totale è cambiato (senza spostare la pagina)
+    if (attivo === 'pagamento' && totaleVisto !== prima && !inviando) esito.innerHTML = testo(fraseCambiato(eraAttiva && !promoVista));
+  }
+  if (PROMO.attiva !== false) {
+    setInterval(guardaPromo, 60 * 1000);
+    addEventListener('pageshow', guardaPromo);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') guardaPromo(); });
+  }
+  /** La frase per un totale cambiato: per la fine della Promo, o (dal Worker) con il totale nuovo. */
+  const fraseCambiato = (finita, totale = totaleVisto) => riempi(finita ? S.pagamento.cambiato_promo : S.pagamento.cambiato, { totale: euro(totale) });
+
   const contoCamicia = form.querySelector('[data-conto-camicia]');
   const contoTotale = form.querySelector('[data-conto-totale]');
   const contoListino = form.querySelector('[data-conto-listino]');
+  const contoListinoCifra = form.querySelector('[data-conto-listino-cifra]') || contoListino;
   const contoSconto = form.querySelector('[data-conto-sconto]');
   const scriviSe = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
   function prezzi() {
     const d = dati();
-    const c = conti(d);
-    // la camicia che si sta creando: quanto costa una, già scontata, e (con lo sconto) il prezzo pieno barrato
+    const ora = adesso();
+    const c = conti(d, { adesso: ora });
+    promoVista = promoAttiva(ora);
+    totaleVisto = c.totale;
+    // la camicia che si sta creando: quanto costa una, già scontata, e (con lo sconto) il prezzo pieno barrato. Nel
+    // barrato c'è anche «Prezzo pieno», nascosto, per chi usa un lettore di schermo (che lo leggeva come un secondo
+    // prezzo: revisione del 2026-11-29); qui si scrive solo la cifra, accanto
     const riga = c.righe[elenco.length ? corrente : 0] || c.righe[0];
     scriviSe(contoCamicia, euro(riga.unitario));
-    if (contoListino) { contoListino.hidden = !c.sconto.percento; scriviSe(contoListino, c.sconto.percento ? euro(riga.prezzo * 100) : ''); }
+    if (contoListino) { contoListino.hidden = !c.sconto.percento; scriviSe(contoListinoCifra, c.sconto.percento ? euro(riga.prezzo * 100) : ''); }
     if (contoSconto) { contoSconto.hidden = !c.sconto.percento; scriviSe(contoSconto, c.sconto.percento ? `−${c.sconto.percento}%` : ''); }
+    // (sul telefono, al passo Pagamento, la pillola dello sconto prende il posto della parola «Totale»: configuratore.css)
+    form.classList.toggle('configura__scheda--sconto', !!c.sconto.percento);
     scriviSe(contoTotale, euro(c.totale));
     // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia)
     for (const el of form.querySelectorAll('[data-prezzo-modo]')) {
@@ -368,16 +404,24 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const tastoAggiungi = form.querySelector('[data-aggiungi]');
   const notaAggiungi = form.querySelector('[data-aggiungi-nota]');
   const spinta = form.querySelector('[data-spinta]');
+  let scaglioneVisto = null;     // lo sconto dell'ultima frase in vista (vedi mostraCarrello)
   const annuncio = form.querySelector('[data-annuncio]');
-  const annuncia = (frase) => { if (!annuncio) return; annuncio.textContent = ''; requestAnimationFrame(() => { annuncio.textContent = frase; }); };
+  // (le frasi che arrivano nello stesso momento, come lo sconto nuovo e «Camicia 3 aggiunta», si leggono insieme)
+  let daDire = [];
+  const annuncia = (frase) => {
+    if (!annuncio || !frase) return;
+    if (!daDire.length) { annuncio.textContent = ''; requestAnimationFrame(() => { annuncio.textContent = daDire.join(' '); daDire = []; }); }
+    daDire.push(frase);
+  };
   const nomeCollo = (id) => S.camicia.campi.find((x) => x.nome === 'collo')?.opzioni?.find((o) => o.id === id)?.nome || '';
-  /** Una riga che dice com'è una camicia: tessuto, collo, quante. */
-  const riassunto = (x) => [campioni.get(x.tessuto)?.nome || K.senza_tessuto, nomeCollo(x.collo) && `collo ${nomeCollo(x.collo).toLowerCase()}`, `× ${Number.parseInt(x.quantita, 10) || 1}`].filter(Boolean).join(' · ');
+  /** Una riga che dice com'è una camicia: tessuto e collo. (Quante, sulla riga del nome: in fondo a questa, che con un
+   *  tessuto dal nome lungo si taglia, spariva dietro i puntini: revisione del 2026-11-29.) */
+  const riassunto = (x) => [campioni.get(x.tessuto)?.nome || K.senza_tessuto, nomeCollo(x.collo) && `collo ${nomeCollo(x.collo).toLowerCase()}`].filter(Boolean).join(' · ');
   /** La riga che dice quanto manca al prossimo sconto, o lo sconto che c'è già. */
   function fraseSconto(c) {
-    const ora = c.sconto.percento;
+    const ora = c.sconto.percento, t = adesso();
     for (let n = c.quantita + 1; n <= c.quantita + 20; n++) {
-      const s = scontoPer(n);
+      const s = scontoPer(n, t);
       if (s.percento <= ora) continue;
       const manca = n - c.quantita;
       const modello = s.promo ? (manca === 1 ? K.spinta_promo_una : K.spinta_promo) : (manca === 1 ? K.spinta_una : K.spinta);
@@ -396,7 +440,14 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     spinta.hidden = !frase;
     scriviSe(spinta, frase);
     spinta.classList.toggle('carrello__spinta--promo', !!(c.sconto.promo || /Promo/.test(frase)));
+    // chi usa un lettore di schermo sente la frase quando lo sconto cambia (non a ogni + o −: parlerebbe di continuo)
+    const scaglione = `${c.sconto.percento}${c.sconto.promo ? 'p' : ''}`;
+    if (scaglioneVisto !== null && scaglione !== scaglioneVisto) annuncia(frase);
+    scaglioneVisto = scaglione;
     boxCarrello.hidden = lista.length < 2;
+    // al passo Pagamento, con più camicie, la barra non dice «a camicia» (sarebbe il prezzo di quella aperta per ultima:
+    // «80 € 72 € a camicia» con camicie da 120 e da 80 €): i prezzi di ognuna sono nel riepilogo
+    form.classList.toggle('configura__scheda--piu', lista.length > 1);
     if (lista.length < 2) return;
     const html = lista.map((x, i) => {
       const foto = campioni.get(x.tessuto)?.foto;
@@ -406,7 +457,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
         + `<button class="carrello__azione" type="button" data-togli-camicia="${i}" aria-label="${esc(riempi(K.togli_etichetta, { n: i + 1 }))}">${esc(K.togli)}</button>`;
       return `<li class="carrello__voce${i === corrente ? ' carrello__voce--corrente' : ''}"${i === corrente ? ' aria-current="true"' : ''}>
         <span class="carrello__campione" aria-hidden="true">${foto ? `<img src="${esc(foto)}" alt="" width="320" height="214" decoding="async" draggable="false">` : ''}</span>
-        <span class="carrello__testo"><span class="carrello__nome">${esc(nome)}</span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
+        <span class="carrello__testo"><span class="carrello__nome">${esc(nome)} <span class="carrello__quante">· ${esc(riempi(K.quante, { q: Number.parseInt(x.quantita, 10) || 1 }))}</span></span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
         <span class="carrello__prezzo">${esc(euro(c.righe[i]?.importo || 0))}</span>
         <span class="carrello__tasti">${azioni}</span>
       </li>`;
@@ -448,9 +499,24 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     scriviCamicia(elenco[corrente]);
     aggiorna(); salva();
     annuncia(riempi(K.aggiunta, { n: corrente + 1 }));
-    inCima();
     const tasto = campoDi('tessuto')?.closest('[data-scegli]')?.querySelector('.scegli__tasto') || campoDi('tessuto');
     tasto?.focus({ preventScroll: true });
+    mostraNuova();
+  }
+  /** Dopo «Aggiungi»: in vista la camicia nuova dell'elenco e, sotto, il Tessuto da scegliere. Prima si portava in vista
+   *  la cima del riquadro, e sul telefono (o su uno schermo basso) la camicia nuova e il suo Tessuto restavano sotto la
+   *  barra con i tasti (revisione del 2026-11-29). Se non ci stanno tutte e due, il Tessuto, come vaiAlCampo. */
+  function mostraNuova() {
+    const voce = listaCarrello.querySelector('.carrello__voce--corrente');
+    const campo = campoDi('tessuto')?.closest('.voce');
+    if (!voce || !campo) { vaiAlCampo('tessuto'); return; }
+    const a = voce.getBoundingClientRect(), b = campo.getBoundingClientRect();
+    // (la barra con i tasti si misura dov'è a pagina spostata, attaccata al fondo dello schermo: adesso, con «Aggiungi»
+    // appena toccato in fondo al passo, sta più in su, e la camicia nuova finiva sotto la testata)
+    const su = Math.max(testata(), 0) + 16, giu = innerHeight - (fondo?.getBoundingClientRect().height || 0) - 12;
+    if (b.bottom - a.top > giu - su) { vaiAlCampo('tessuto'); return; }
+    if (a.top < su) scorri(a.top - su);
+    else if (b.bottom > giu) scorri(b.bottom - giu);
   }
   function togliCamicia(i) {
     const lista = camicieOra();
@@ -460,15 +526,28 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (i === corrente) { corrente = Math.min(i, elenco.length - 1); scriviCamicia(elenco[corrente]); } else if (i < corrente) corrente--;
     aggiorna(); salva();
     annuncia(K.tolta);
-    // il fuoco va alla camicia dopo (o a «Aggiungi», se l'elenco è sparito)
-    const dopo = listaCarrello.querySelectorAll('.carrello__voce')[Math.min(i, elenco.length - 1)]?.querySelector('button');
-    (boxCarrello.hidden ? tastoAggiungi : dopo || tastoAggiungi)?.focus();
+    // Il fuoco mai su un «Togli»: un secondo Invio toglieva anche la camicia dopo (revisione del 2026-11-29). Va al suo
+    // «Modifica»; se la camicia dopo è quella in vista (che «Modifica» non l'ha), al titolo «Le tue camicie»; se
+    // l'elenco è sparito (ne resta una), al titolo del passo, senza spostare la pagina.
+    const k = Math.min(i, elenco.length - 1);
+    const modifica = listaCarrello.querySelectorAll('.carrello__voce')[k]?.querySelector('[data-apri-camicia]');
+    if (boxCarrello.hidden) sezioni.camicia.querySelector('.passo__titolo')?.focus({ preventScroll: true });
+    else (k !== corrente && modifica ? modifica : boxCarrello.querySelector('.carrello__titolo'))?.focus({ preventScroll: true });
   }
+  // Un doppio clic, o un doppio tocco, su «Togli» toglieva due camicie: dopo il primo l'elenco si ridisegna e il
+  // «Togli» della camicia dopo sale sotto il dito (revisione del 2026-11-29). Per mezzo secondo dopo una camicia tolta un
+  // altro «Togli» non conta. A tempo, non con e.detail: al doppio tocco di iOS non dice sempre che è il secondo.
+  let toltaIl = -Infinity;
   form.addEventListener('click', (e) => {
     const apri = e.target.closest('[data-apri-camicia]');
     if (apri) { apriCamicia(Number(apri.dataset.apriCamicia)); return; }
     const togli = e.target.closest('[data-togli-camicia]');
-    if (togli) { togliCamicia(Number(togli.dataset.togliCamicia)); return; }
+    if (togli) {
+      if (performance.now() - toltaIl < 500) return;
+      toltaIl = performance.now();
+      togliCamicia(Number(togli.dataset.togliCamicia));
+      return;
+    }
     if (e.target.closest('[data-aggiungi]')) aggiungiCamicia();
   });
   form.addEventListener('input', (e) => {
@@ -709,8 +788,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       + parte('spedizione', V.spedizione, righe(sped));
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
     mostraFoto();
-    // i conti: una riga per camicia a prezzo pieno, lo sconto, la consegna, il totale
-    const c = conti(d);
+    // i conti: una riga per camicia a prezzo pieno, lo sconto, la consegna, il totale (all'ora dei conti, come prezzi())
+    const c = conti(d, { adesso: adesso() });
     const PG = S.pagamento;
     const voci = c.righe.map((r, i) => [riempi(lista.length > 1 ? PG.riga_camicia : PG.riga_una, { n: i + 1, q: r.quantita, prezzo: euro(r.prezzo * 100) }), euro(r.prezzo * 100 * r.quantita)]);
     if (c.sconto.percento) voci.push([c.sconto.promo ? riempi(PG.promo, { nome: PROMO.nome, percento: c.sconto.percento }) : riempi(PG.sconto, { percento: c.sconto.percento, quante: c.quantita }), `−${euro(c.risparmio)}`, 'sconto']);
@@ -779,25 +858,40 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     }
   }
   /** Le miniature di tutte le camicie: quelle che mancano si fanno mostrando ogni camicia, poi torna quella di prima.
-   *  Intanto la camicia in vista non la cambia nessun altro (camicia() aspetta la fine del giro). */
+   *  Intanto la camicia in vista non la cambia nessun altro (camicia() aspetta la fine del giro).
+   *  Le camicie rimaste senza foto si riprovano una volta, alla fine del giro. Aprendo la pagina sul Pagamento (una
+   *  ricarica, il ritorno da Stripe) il giro parte prima che vesti.js sia pronto a fotografare, e la camicia in vista
+   *  restava senza miniatura, nel riepilogo e nell'email (revisione del 2026-11-29); il secondo tentativo copre anche
+   *  un fotografo che non ce l'ha fatta per altro (la memoria del telefono, un file non arrivato). */
   function fotoDiTutte() {
     if (ciclo) return ciclo;
     ciclo = (async () => {
       const lista = camicieOra();
+      let cambiata = false;
+      /** Fotografa le camicie `indici` di `lista`, una dopo l'altra; dice quali restano senza foto. `inVista`: la camicia
+       *  già sullo schermo, che non si rimanda alla camicia. */
+      const giro = async (indici, inVista) => {
+        const senza = [];
+        for (const i of indici) {
+          if (Object.keys(controllaCamicia(lista[i])).length) continue;
+          const scelta = dettaglioCamicia(lista[i]);
+          if (fotoPronta(scelta)) continue;
+          const chiave = JSON.stringify(scelta);
+          if (!inVista(i, chiave)) {
+            cambiata = true;
+            vestita = chiave;
+            document.dispatchEvent(new CustomEvent('endero:camicia', { detail: scelta }));
+          }
+          if (!(await preparaMiniatura(scelta))) senza.push(i);
+        }
+        return senza;
+      };
       // prima la camicia in vista (non c'è niente da cambiare), poi le altre
       const ordine = [corrente, ...lista.keys()].filter((i, k, a) => i < lista.length && a.indexOf(i) === k);
-      let cambiata = false;
-      for (const i of ordine) {
-        if (Object.keys(controllaCamicia(lista[i])).length) continue;
-        const scelta = dettaglioCamicia(lista[i]);
-        if (fotoPronta(scelta)) continue;
-        if (i !== corrente) {
-          cambiata = true;
-          vestita = JSON.stringify(scelta);
-          document.dispatchEvent(new CustomEvent('endero:camicia', { detail: scelta }));
-        }
-        await preparaMiniatura(scelta);
-      }
+      const senza = await giro(ordine, (i) => i === corrente);
+      // (al secondo giro la camicia in vista è l'ultima mandata alla camicia: anche quella in vista all'avvio, con
+      // camicia(true))
+      if (senza.length) await giro(senza, (i, chiave) => chiave === vestita);
       if (cambiata || rimandata) { rimandata = false; camicia(true); }
     })().finally(() => { ciclo = null; });
     return ciclo;
@@ -807,8 +901,13 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   async function mandaMiniature({ o, t } = {}, lista = []) {
     if (!/^[0-9a-f]{32}$/.test(String(o)) || !/^[0-9a-f]{32}$/.test(String(t))) return;
     const attesa = (ms) => new Promise((fatto) => setTimeout(fatto, ms));
+    const manca = () => lista.some((c) => !Object.keys(controllaCamicia(c)).length && !fotoPronta(dettaglioCamicia(c)));
     const lavoro = (async () => {
-      await Promise.race([fotoDiTutte(), attesa(8000)]);
+      // al più 8 secondi per le foto: il giro già in corso (quello dell'apertura sul Pagamento, che può essere partito
+      // con altre camicie) e, se ne manca ancora qualcuna, un giro nuovo, dentro gli stessi 8 secondi
+      const basta = attesa(8000);
+      await Promise.race([fotoDiTutte(), basta]);
+      if (manca()) await Promise.race([fotoDiTutte(), basta]);
       await Promise.allSettled(lista.map(async (c, n) => {
         const immagine = fotoPronta(dettaglioCamicia(c));
         if (!immagine) return;
@@ -824,6 +923,16 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     avanti.disabled = false;
     avanti.textContent = avanti.dataset.paga;
   });
+  // Il totale del Worker diverso da quello in vista (l'orologio del telefono sbagliato, o la Promo finita proprio
+  // mentre l'ordine partiva): il pagamento non si apre, i conti si rifanno con l'ora del Worker e il cliente vede il
+  // totale giusto. L'ordine il Worker l'ha già salvato, con quel totale: se al clic dopo non è cambiato nulla, si paga
+  // quello (`sospeso`), senza salvarne un altro. Mandarlo di nuovo lasciava un ordine in più a ogni giro, e chiedeva
+  // di nuovo l'antispam; e se pagina e Worker non tornano per altro (una pagina rimasta aperta con i prezzi di prima)
+  // il cliente non sarebbe mai arrivato a pagare. Se ha cambiato qualcosa, o sono passati più di cinque minuti (il
+  // Worker accetta le miniature solo nei primi minuti dopo l'ordine), l'ordine parte di nuovo.
+  let sospeso = null;            // { vai, miniature, firma, visto, quando }
+  const RIUSO = 5 * 60 * 1000;
+  const firma = (d) => JSON.stringify({ ...d, 'cf-turnstile-response': '' });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (attivo !== 'pagamento') { prossimo(); return; }
@@ -832,12 +941,26 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const sbagliato = PASSI.find((p) => Object.keys(errori(p)).length);
     if (sbagliato && sbagliato !== 'pagamento') { vai(sbagliato); controllaPasso(sbagliato); return; }
     if (!controllaPasso('pagamento')) { mostraEsito(S.errori.riepilogo); return; }
+    // I conti rifatti adesso: se il totale non è più quello in vista (la Promo è finita e il controllo del minuto non è
+    // ancora passato, o il computer era in sospensione) ci si ferma, con il riepilogo nuovo e il perché
+    const visto = totaleVisto, promoPrima = promoVista;
+    aggiorna();
+    if (totaleVisto !== visto) { mostraEsito(fraseCambiato(promoPrima && !promoVista)); return; }
+    const ora = dati();
+    const pronto = sospeso && sospeso.firma === firma(ora) && sospeso.visto === totaleVisto && Date.now() - sospeso.quando < RIUSO ? sospeso : null;
+    sospeso = null;
     const testoTasto = avanti.textContent;
     inviando = true;
     avanti.disabled = true;
     avanti.textContent = avanti.dataset.attesa;
     esito.textContent = '';
     try {
+      if (pronto) {
+        partito = true;
+        if (pronto.miniature) await mandaMiniature(pronto.miniature, ora.camicie);
+        location.assign(pronto.vai);
+        return;
+      }
       // l'antispam di Cloudflare dà il suo gettone qualche secondo dopo: lo si aspetta un poco
       if (form.querySelector('.cf-turnstile')) {
         for (let i = 0; i < 40 && !form.elements['cf-turnstile-response']?.value; i++) await new Promise((fatto) => setTimeout(fatto, 200));
@@ -845,10 +968,23 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       }
       // (le miniature delle camicie non viaggiano con l'ordine: dopo, una per richiesta, con il gettone della risposta)
       const corpo = dati();
+      const mio = conti(corpo, { adesso: adesso() }).totale;
       const r = await fetch(form.getAttribute('action') || '/api/ordine', { method: 'POST', body: JSON.stringify(corpo), headers: { 'Content-Type': 'application/json', Accept: 'application/json' } });
       const risposta = await r.json().catch(() => ({}));
       // (solo la pagina di pagamento di Stripe, o un indirizzo di questo sito)
       if (r.ok && risposta.ok && typeof risposta.vai === 'string' && /^(https:\/\/checkout\.stripe\.com\/|\/(?!\/))/.test(risposta.vai)) {
+        // il Worker rimanda il suo totale (in centesimi) e la sua ora: se il totale non è quello in vista, prima di
+        // pagare il cliente vede quello giusto (un Worker che non li rimanda va al pagamento come sempre)
+        if (Number.isInteger(risposta.totale) && risposta.totale !== mio) {
+          if (Number.isFinite(risposta.adesso) && risposta.adesso > 0) scarto = risposta.adesso - Date.now();
+          const eraAttiva = promoVista;
+          aggiorna();
+          sospeso = { vai: risposta.vai, miniature: risposta.miniature || null, firma: firma(corpo), visto: totaleVisto, quando: Date.now() };
+          mostraEsito(fraseCambiato(eraAttiva && !promoVista, risposta.totale));
+          // (il gettone dell'antispam è speso: se l'ordine dovrà ripartire, ne serve un altro)
+          globalThis.turnstile?.reset?.(form.querySelector('.cf-turnstile'));
+          return;
+        }
         partito = true;
         if (risposta.miniature) await mandaMiniature(risposta.miniature, corpo.camicie);
         location.assign(risposta.vai);

@@ -1780,6 +1780,12 @@ html:not(.js) .configura__fondo {
   display: none;
 }
 
+/* al passo Pagamento, con più camicie diverse, niente prezzo «a camicia»: sarebbe quello della camicia aperta per
+   ultima («80 € 72 € a camicia» anche con una camicia da 120 €); i prezzi di ognuna sono nel riepilogo */
+.configura__scheda--ultimo.configura__scheda--piu .conto__camicia {
+  display: none;
+}
+
 .conto__sconto {
   align-self: center;
   padding: 2px 7px;
@@ -1811,6 +1817,8 @@ html:not(.js) .configura__fondo {
   font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+  /* (riceve il fuoco quando si toglie una camicia, come il titolo del passo) */
+  outline: none;
 }
 
 .carrello__elenco {
@@ -1876,6 +1884,14 @@ html:not(.js) .configura__fondo {
   font-size: 0.8125rem;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+/* quante camicie di questa: sulla riga del nome, che non si taglia (in fondo alla riga di tessuto e collo spariva
+   dietro i puntini: revisione del 2026-11-29) */
+.carrello__quante {
+  font-weight: 500;
+  color: var(--tenue);
+  white-space: nowrap;
 }
 
 .carrello__dettagli {
@@ -2743,9 +2759,22 @@ html:not(.js) .configura__fondo {
     display: none;
   }
 
+  /* La parola sopra, la cifra sotto. Con lo sconto la pillola «−10%» prende il posto della parola, che resta per i
+     lettori di schermo (come nei primi passi): due righe e stretta come senza sconto. Con tutte e tre, la pillola da
+     sola su una riga alzava la barra al 18% dello schermo; parola e pillola affiancate non ci stanno accanto ai tasti,
+     che a 375 e 390 punti andavano a capo sotto il totale (revisione del 2026-11-29) */
   .configura__scheda--ultimo .conto__totale {
     display: grid;
-    gap: 0;
+    justify-items: start;
+    gap: 2px;
+  }
+
+  .configura__scheda--ultimo.configura__scheda--sconto .conto__etichetta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
   }
 
   .configura__scheda--ultimo .configura__avanti {

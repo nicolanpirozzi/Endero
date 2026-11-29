@@ -115,7 +115,8 @@ function voceCamicia(c, S, tessuti) {
   const sotto = c.se_si ? `<div class="voce__sotto" data-se="${esc(c.nome)}" data-se-valore="${quando}">
         ${c.se_si.map((x) => voceCamicia(x, S, tessuti)).join('\n        ')}
       </div>` : '';
-  // un'opzione con un avviso (il bottone personalizzato: «Ordine minimo: 100 pezzi.») lo mostra quando è scelta
+  // un'opzione con un avviso (il bottone personalizzato: «Ordine minimo: 600 pezzi.», contati su tutte le camicie
+  // dell'ordine che lo hanno) lo mostra quando è scelta
   const avvisi = (c.opzioni || []).filter((o) => o.avviso).map((o) => `<p class="voce__avviso" data-se="${esc(c.nome)}" data-se-valore="${esc(o.id)}">${t(o.avviso)}</p>`).join('');
   const lunga = c.tipo === 'scelta';
   return `<fieldset class="voce voce--${lunga ? 'scelta' : 'sino'} voce--${esc(c.tipo)}" id="${id(c.nome)}" data-campo="${esc(c.nome)}"${parte}${descritto(c.nome)}>
@@ -160,7 +161,7 @@ function campoTesto(c, { obbligatorio = true } = {}) {
 function carrello(S) {
   const K = S.carrello;
   return `<div class="carrello" data-carrello hidden>
-      <h3 class="carrello__titolo">${esc(K.titolo)}</h3>
+      <h3 class="carrello__titolo" tabindex="-1">${esc(K.titolo)}</h3>
       <ol class="carrello__elenco" data-carrello-elenco></ol>
     </div>`;
 }
@@ -376,7 +377,7 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
     </div>
     <div class="configura__fondo" data-fondo>
       <p class="conto" data-conto>
-        <span class="conto__camicia"><s class="conto__listino" data-conto-listino hidden></s> <span data-conto-camicia>${esc(`${pr.base} €`)}</span> ${esc(pr.a_camicia)}</span>
+        <span class="conto__camicia"><s class="conto__listino" data-conto-listino hidden><span class="nascosto">${esc(pr.prezzo_pieno)} </span><span data-conto-listino-cifra></span></s> <span data-conto-camicia>${esc(`${pr.base} €`)}</span> ${esc(pr.a_camicia)}</span>
         <span class="conto__totale"><span class="conto__etichetta">${esc(pr.totale)}</span> <span class="conto__sconto" data-conto-sconto hidden></span> <strong data-conto-totale>${esc(`${pr.base} €`)}</strong></span>
       </p>
       <div class="configura__tasti">
