@@ -10,6 +10,10 @@
 //   POST /api/stripe   Stripe avvisa che il pagamento è fatto (webhook firmato): l'ordine diventa «pagato», una volta
 //                      sola, e partono le email a Endero e a Ennio (con il nome vero dei tessuti) e al cliente.
 //
+// Le email di un ordine pagato partono una volta sola (emailOrdine): chi le manda «prende» l'invio per cinque minuti, e
+// se non arrivano a Endero lo lascia a chi riprova (Stripe, il tasto della pagina di prova, il controllo di ogni quarto
+// d'ora: rimandaOrdini).
+//
 // Finché il Worker non ha la chiave di Stripe (o il database, come nell'anteprima) il pagamento è spento: l'ordine si
 // controlla lo stesso, ma la risposta è { ok: true, pagamento: 'non_attivo' } e non si salva né si manda nulla.
 //
@@ -369,8 +373,11 @@ export async function ordine(request, env, ctx) {
     if (!superata) return sbaglio(403, 'La verifica antispam non è riuscita. Riprova.');
   }
 
-  // l'ordine come lo vuole il reparto: pulito, con il prezzo rifatto qui e la taglia di partenza
-  const o = ordinePulito(d);
+  // l'ordine come lo vuole il reparto: pulito, con il prezzo rifatto qui e la taglia di partenza. L'ora è quella del
+  // Worker, e la pagina la riceve con il totale: a cavallo della fine della Promo, o con l'orologio del telefono
+  // sbagliato, la pagina può aver mostrato un altro totale, e così lo sa (revisione del 2026-11-29)
+  const adesso = Date.now();
+  const o = ordinePulito(d, { adesso });
   const t = await taglia(env, o.misure);
   const id = casuale();
   const c = o.conti;
@@ -425,7 +432,7 @@ export async function ordine(request, env, ctx) {
     }
     // (un indirizzo di questo sito, senza dominio: la pagina accetta solo Stripe o il sito stesso)
     const vai = `${PROVA}?o=${id}&t=${gettone}`;
-    if (vuoleJson) return json({ ok: true, vai, ...(miniature ? { miniature } : {}) });
+    if (vuoleJson) return json({ ok: true, vai, totale: c.totale, adesso, ...(miniature ? { miniature } : {}) });
     return new Response(null, { status: 303, headers: { ...BASE, Location: vai } });
   }
 
@@ -439,7 +446,7 @@ export async function ordine(request, env, ctx) {
   }
   await env.DB.prepare("UPDATE ordini SET sessione = ?, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(sessione.id, id).run()
     .catch((errore) => console.error('sessione non salvata', numero, errore));
-  if (vuoleJson) return json({ ok: true, vai: sessione.url, ...(miniature ? { miniature } : {}) });
+  if (vuoleJson) return json({ ok: true, vai: sessione.url, totale: c.totale, adesso, ...(miniature ? { miniature } : {}) });
   return new Response(null, { status: 303, headers: { ...BASE, Location: sessione.url } });
 }
 

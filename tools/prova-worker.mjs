@@ -249,10 +249,32 @@ console.log('L\'ordine del configuratore');
   controlla('più camicie: salvate con i loro conti (3 camicie, 234 €)', riga.quantita === 3 && riga.totale_centesimi === 23400 && JSON.parse(riga.ordine).camicie.length === 2 && JSON.parse(riga.ordine).camicie[1].taschino.tessuto === T2, `${riga.quantita} ${riga.totale_centesimi}`);
   controlla('più camicie: la pagina riceve il gettone per mandare le miniature', j.miniature?.o === riga.id && /^[0-9a-f]{32}$/.test(j.miniature?.t || '') && riga.gettone === j.miniature.t);
   {
-    // 5 camicie: Promo Natale (fino al 6 gennaio 2027) o, dopo, lo sconto del 15%
-    const promo = Date.now() < Date.parse(JSON.parse(readFileSync(join(RADICE, 'contenuti/it/promo.json'), 'utf8')).fine);
-    j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: '5' }] })).json();
-    controlla(`5 camicie: sconto del ${promo ? '30% (Promo Natale)' : '15%'}`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === (promo ? '5600' : '6800'), aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]'));
+    // 5 camicie a cavallo della fine della Promo Natale (le 00:00 del 7 gennaio 2027 a Roma): conta l'ora del Worker, e
+    // la pagina la riceve con il totale (revisione del 2026-11-29: la pagina può aver contato con un'altra ora)
+    const fine = Date.parse(JSON.parse(readFileSync(join(RADICE, 'contenuti/it/promo.json'), 'utf8')).fine);
+    const veroAdesso = Date.now;
+    for (const [quando, unitario, totale, nome] of [[fine - 1000, '5600', 28000, 'un secondo prima della fine: Promo Natale, 30%'], [fine, '6800', 34000, 'alla fine: sconto per quantità, 15%']]) {
+      Date.now = () => quando;
+      try {
+        j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: '5' }] })).json();
+      } finally {
+        Date.now = veroAdesso;
+      }
+      riga = db.prepare('SELECT totale_centesimi FROM ordini ORDER BY n DESC').get();
+      controlla(`5 camicie, ${nome}; la risposta dà il totale salvato e l'ora del Worker`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === unitario && riga.totale_centesimi === totale && j.totale === totale && j.adesso === quando,
+        `${aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]')} ${riga.totale_centesimi} ${j.totale} ${j.adesso}`);
+    }
+  }
+  {
+    // più camicie con la spedizione che si paga: 80 + 100 € fanno 180 €, sotto i 200, quindi la consegna in 5 giorni
+    // (30 €) va a Stripe come terza riga
+    j = await (await manda(env, { ...ORDINE, ...SPEDIRE, camicie: [{ ...ORDINE }, { ...ORDINE, taschino: 'si', taschino_tessuto: T2 }] })).json();
+    s = aStripe.at(-1);
+    riga = db.prepare('SELECT * FROM ordini ORDER BY n DESC').get();
+    const voce = (k, campo) => s.corpo.get(`line_items[${k}][${campo}]`);
+    controlla('più camicie con la spedizione: 8000 + 10000 a Stripe e la spedizione da 3000 come terza riga (21000)', j.ok && voce(0, 'price_data][unit_amount') === '8000' && voce(1, 'price_data][unit_amount') === '10000'
+      && voce(2, 'price_data][unit_amount') === '3000' && voce(2, 'quantity') === '1' && /^Spedizione · /.test(voce(2, 'price_data][product_data][name') || '') && !s.corpo.has('line_items[3][price_data][unit_amount]')
+      && riga.spedizione_centesimi === 3000 && riga.totale_centesimi === 21000 && j.totale === 21000, [...s.corpo].filter(([k]) => k.startsWith('line_items')).map((x) => x.join('=')).join('&'));
   }
   j = await (await manda(env, { ...ORDINE, camicie: Array(11).fill(CAMICIA_A) })).json();
   controlla('più di 10 camicie diverse: rifiutato con una frase', j.ok === false && typeof j.errori?.camicie === 'string', JSON.stringify(j.errori));
