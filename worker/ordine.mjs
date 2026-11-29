@@ -43,6 +43,7 @@ import { controllaOrdine, ordinePulito, ordineDiOggi, MISURE, CAMPI_CAMICIA, MAS
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
+import { ORDINI_GIORNI } from './conservazione.mjs';
 
 const S = configuratore.scheda;
 /** Gli id dei tessuti che esistono: un tessuto che non è nel catalogo non si ordina. */
@@ -559,7 +560,14 @@ export const giroDellaNotte = (evento) => {
   const t = new Date(evento?.scheduledTime ?? Date.now());
   return t.getUTCHours() === 3 && t.getUTCMinutes() >= 15 && t.getUTCMinutes() < 30;
 };
-const RIMANDA_DOPO = '10 minutes', RIMANDA_FINO_A = '7 days', RIMANDA_PER_VOLTA = 1;
+const RIMANDA_DOPO = '10 minutes', RIMANDA_GIORNI = 7, RIMANDA_PER_VOLTA = 1;
+// La ricerca guarda anche quando l'ordine è stato fatto, così usa l'indice ordini_per_stato (stato, creato) e legge solo
+// gli ordini recenti: quelli pagati si tengono 10 anni, il cron gira 96 volte al giorno e D1 conta le righe lette
+// (verifica del 2026-11-29: con 20.000 ordini pagati ne leggeva 20.000 a ogni giro, quasi due milioni al giorno). Il
+// margine è largo apposta: un ordine si può pagare finché la pulizia della notte non lo cancella (ORDINI_GIORNI, più il
+// giorno di quella pulizia: la pagina di prova riaperta tardi, un bonifico che arriva dopo), quindi uno pagato
+// nell'ultima settimana può essere stato fatto fino a 38 giorni prima. Si leggono così le righe di poco più di un mese
+const RIMANDA_CREATO = `${ORDINI_GIORNI + 1 + RIMANDA_GIORNI} days`;
 
 /** Com'è l'invio delle email di un ordine: 'inviate', 'in_corso' (lo sta facendo un'altra richiesta) o 'non_partite'. */
 async function statoInvio(env, id) {
@@ -642,7 +650,8 @@ export async function rimandaOrdini(env) {
   try {
     righe = (await env.DB.prepare(
       `SELECT id, numero, sessione FROM ordini
-       WHERE stato = 'pagato' AND email_inviate <> 1 AND pagato < ${FA(RIMANDA_DOPO)} AND pagato > ${FA(RIMANDA_FINO_A)}
+       WHERE stato = 'pagato' AND creato > ${FA(RIMANDA_CREATO)} AND email_inviate <> 1
+         AND pagato < ${FA(RIMANDA_DOPO)} AND pagato > ${FA(`${RIMANDA_GIORNI} days`)}
          AND (email_inviate = 0 OR aggiornato < ${FA(`${PRESA_MINUTI} minutes`)})
        ORDER BY aggiornato LIMIT ${RIMANDA_PER_VOLTA}`
     ).all()).results || [];

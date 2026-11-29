@@ -543,7 +543,7 @@ console.log('L\'ordine del configuratore');
       metti(c.o, 20, 1);             // già arrivato
       metti(d.o, 30, 2, 6);          // preso da un invio fermato a metà, sei minuti fa: scaduto
       metti(e.o, 8 * 24 * 60, 0);    // pagato otto giorni fa
-      const giro = async (W, cron = RIMANDA_CRON) => { const attese = []; await W.default.scheduled({ cron, scheduledTime: Date.now() }, envP, { waitUntil: (p) => attese.push(p) }); await Promise.all(attese); };
+      const giro = async (W, cron = RIMANDA_CRON, e = envP) => { const attese = []; await W.default.scheduled({ cron, scheduledTime: Date.now() }, e, { waitUntil: (p) => attese.push(p) }); await Promise.all(attese); };
       const primaG = email.length;
       await giro(anteprima);
       const uno = email.slice(primaG);
@@ -553,6 +553,39 @@ console.log('L\'ordine del configuratore');
       controlla('ogni quarto d\'ora: si rimanda l\'ordine pagato da più di dieci minuti e non arrivato, uno per volta, segnato PROVA', uno.length === 2 && uno.every((x) => x.subject.startsWith('[PROVA] ')) && statoP(a.o).email_inviate === 1, `${uno.length} ${JSON.stringify(statoP(a.o))}`);
       controlla('… al giro dopo (anche quello della notte, e da index.js) quello con la presa scaduta', due.length === 4 && statoP(d.o).email_inviate === 1, `${due.length} ${JSON.stringify(statoP(d.o))}`);
       controlla('… e poi più nulla: né quello appena pagato, né quello già arrivato, né quello di otto giorni fa', email.length === primaG + 4 && statoP(b.o).email_inviate === 0 && statoP(c.o).email_inviate === 1 && statoP(e.o).email_inviate === 0, String(email.length - primaG));
+      {
+        // la ricerca guarda anche quando l'ordine è stato fatto (sotto), ma con largo margine: un ordine fatto venti giorni
+        // fa (la pagina di prova riaperta tardi, un bonifico che arriva dopo) e pagato da venti minuti si rimanda lo stesso
+        const f = await nuovoOrdine();
+        metti(f.o, 20, 0);
+        dbP.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 days') WHERE id = ?").run(f.o);
+        const primaF = email.length;
+        await giro(anteprima);
+        controlla('… un ordine fatto venti giorni fa e pagato da venti minuti si rimanda', email.length === primaF + 2 && statoP(f.o).email_inviate === 1, `${email.length - primaF} ${JSON.stringify(statoP(f.o))}`);
+      }
+      {
+        // quante righe legge la ricerca, 96 volte al giorno (verifica del 2026-11-29): gli ordini pagati si tengono 10 anni
+        // e D1 conta le righe lette. Con la sola condizione sullo stato leggeva tutti gli ordini pagati a ogni giro; ora
+        // usa l'indice ordini_per_stato (stato, creato) e legge solo quelli recenti. Tremila ordini pagati in tre anni,
+        // tutti arrivati: il piano di SQLite (prima e dopo ANALYZE) e le righe davvero guardate
+        const { db: dbL, d1: d1L } = nuovoDb();
+        const metti3 = dbL.prepare("INSERT INTO ordini (id, ordine, quantita, camicia_centesimi, totale_centesimi, stato, pagato, creato, aggiornato, email_inviate) VALUES (?, '{}', 1, 8000, 8000, 'pagato', ?, ?, ?, 1)");
+        dbL.exec('BEGIN');
+        for (let k = 0; k < 3000; k++) { const t = new Date(Date.now() - k * 8.64e7 * 365 * 3 / 3000).toISOString().slice(0, 19) + 'Z'; metti3.run(`l${k}`, t, t, t); }
+        dbL.exec('COMMIT');
+        const lette = [];
+        await giro(anteprima, RIMANDA_CRON, { ...envP, DB: { prepare: (sql) => { lette.push(sql); return d1L.prepare(sql); } } });
+        const cerca = lette.find((x) => /FROM ordini/.test(x) && /email_inviate <> 1/.test(x)) || '';
+        const piano = () => dbL.prepare(`EXPLAIN QUERY PLAN ${cerca}`).all().map((x) => x.detail).join(' | ');
+        const prima = piano();
+        dbL.exec('ANALYZE');
+        const dopo = piano();
+        let guardate = 0;
+        dbL.function('guardata', () => { guardate++; return 1; });
+        dbL.prepare(cerca.replace("WHERE stato = 'pagato'", "WHERE stato = 'pagato' AND guardata()")).all();
+        controlla('ogni quarto d\'ora la ricerca usa l\'indice su stato e data (anche dopo ANALYZE), e guarda solo gli ordini recenti', /ordini_per_stato \(stato=\? AND creato>\?\)/.test(prima) && /ordini_per_stato \(stato=\? AND creato>\?\)/.test(dopo) && guardate > 0 && guardate < 150,
+          `${prima} · dopo ANALYZE ${dopo} · ${guardate} righe su 3000`);
+      }
       await giro(anteprima, RIMANDA_CRON);
       const senzaChiave = email.length;
       metti(b.o, 20, 0);
