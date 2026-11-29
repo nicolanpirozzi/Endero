@@ -547,9 +547,12 @@ export function ordinePerEndero(dati) {
   const totale = Number.isInteger(dati.totaleCentesimi) ? dati.totaleCentesimi : Math.round(o.conti?.totale || 0);
   const diverso = Number.isInteger(dati.pagatoCentesimi) && dati.pagatoCentesimi !== totale
     ? riempi(a.attenzione_importo, { pagato: euro(dati.pagatoCentesimi / 100), totale: euro(totale / 100) }) : '';
-  const pagato = riempi(a.pagato, { quando: quando(dati.pagato || new Date()) });
+  // un ordine pagato con il pagamento di prova (o con le chiavi di prova di Stripe): PROVA in oggetto e in cima, e il
+  // pagamento detto per quello che è, non «Pagato con Stripe» (revisione del 2026-11-29)
+  const P = dati.prova ? testi.ordine.prova : null;
+  const pagato = riempi(P ? P.pagato : a.pagato, { quando: quando(dati.pagato || new Date()) });
   const nota = '';
-  const conti = importi(o, { totaleCentesimi: totale }).concat([[v.pagamento, v.pagato_stripe]]);
+  const conti = importi(o, { totaleCentesimi: totale }).concat([[v.pagamento, P ? P.pagamento : v.pagato_stripe]]);
   const blocco = (html, sotto = 14) => `<tr><td class="dentro" style="padding:0 44px ${sotto}px;">${html}</td></tr>`;
   const allegati = allegatiMiniature(dati);
   const conFoto = new Set(allegati.map((x) => x.content_id));
@@ -568,34 +571,44 @@ export function ordinePerEndero(dati) {
         <div style="padding-bottom:12px;border-bottom:1px solid ${PANNELLO};font-family:${CARATTERE};font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:${BLU};">${pulisci(a.tessuti)}</div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${tessutiOrdine(c, dati.tessutiVeri).map(([p, id, vero], k) => rigaTessuto(p, id, vero, k === 0)).join('\n')}</table>
       </td></tr></table>`;
+  // le camicie (`sotto`: lo spazio dopo l'ultima), e il resto dell'ordine: misure, cliente con i tasti, consegna, importi
+  const blocchiCamicie = (sotto) => camicie.map((c, i) => [fotoCamicia(c, i) && blocco(fotoCamicia(c, i)), blocco(colonne(titoloCamicia(i), scelteCamicia(c))), blocco(tessutiCamicia(c), i === tot - 1 ? sotto : 14)].filter(Boolean).join('\n    ')).join('\n    ');
+  const restoOrdine = (sotto) => [
+    blocco(colonne(a.misure, misureOrdine(o), { nota: a.misure_nota })),
+    blocco(riquadro(a.cliente, clienti.filter(([, x]) => x)), 16),
+    tasti ? `<tr><td class="dentro" style="padding:0 44px 4px;">${tasti}</td></tr>` : '',
+    blocco(riquadro(a.consegna, consegna(o))),
+    blocco(colonne(a.importi, conti.slice(0, -1), { ultimaForte: true }), sotto),
+  ].join('\n    ');
+  // Con più camicie il resto dell'ordine viene prima delle camicie: Gmail taglia un'email oltre i 102 KB circa, e con
+  // tante camicie (ognuna circa 10 KB) il taglio cadeva su misure, cliente, consegna e importi (revisione del
+  // 2026-11-29). Così cade soltanto fra le camicie, che sono numerate «Camicia 3 di 8». L'email di una camicia sola,
+  // approvata così, resta com'era
   const corpo = `${apertura(a.etichetta, dati.numero, `${nome} · ${pagato}`)}
     ${blocco(riquadroTaglia(t), 14)}
     ${diverso ? blocco(avvisoRosso(diverso)) : ''}
-    ${camicie.map((c, i) => [fotoCamicia(c, i) && blocco(fotoCamicia(c, i)), blocco(colonne(titoloCamicia(i), scelteCamicia(c))), blocco(tessutiCamicia(c))].filter(Boolean).join('\n    ')).join('\n    ')}
-    ${blocco(colonne(a.misure, misureOrdine(o), { nota: a.misure_nota }))}
-    ${blocco(riquadro(a.cliente, clienti.filter(([, x]) => x)), 16)}
-    ${tasti ? `<tr><td class="dentro" style="padding:0 44px 4px;">${tasti}</td></tr>` : ''}
-    ${blocco(riquadro(a.consegna, consegna(o)))}
-    ${blocco(colonne(a.importi, conti.slice(0, -1), { ultimaForte: true }), 0)}
+    ${tot > 1 ? `${restoOrdine(14)}\n    ${blocchiCamicie(0)}` : `${blocchiCamicie(14)}\n    ${restoOrdine(0)}`}
     <tr><td class="dentro" style="padding:16px 44px 38px;font-family:${CARATTERE};font-size:13px;line-height:20px;color:${TENUE};">${pulisci(pagato)}${nota ? `<br>${pulisci(nota)}` : ''}</td></tr>`;
 
   const rigaVera = ([p, id, x]) => `${p}: ${haNomeVero(x)
     ? [x.articolo, x.codice, dubbioTessuto(x), x.gruppo && `${a.campo_tessuto.gruppo}: ${x.gruppo}`, x.cartella && `${a.campo_tessuto.cartella}: ${x.cartella}`, x.posizione && `${a.campo_tessuto.posizione}: ${x.posizione}`, x.composizione].filter(Boolean).join(' · ')
     : a.tessuto_mancante.toUpperCase()} (${riempi(a.tessuto_sito, { nome: tessutoSito(id), id })})`;
   const sezione = (titolo, elenco) => [titolo.toUpperCase(), ...elenco.map(([e, x]) => `${e}: ${String(x).replace(/\n/g, ', ')}`), ''];
+  // (nel testo semplice lo stesso ordine dell'HTML)
+  const testoCamicie = camicie.flatMap((c, i) => [...sezione(titoloCamicia(i), scelteCamicia(c)), a.tessuti.toUpperCase(), ...tessutiOrdine(c, dati.tessutiVeri).map(rigaVera), '']);
+  const testoResto = [
+    `${a.misure.toUpperCase()} · ${a.misure_nota}`, ...misureOrdine(o).map(([e, x]) => `${e}: ${x}`), '',
+    ...sezione(a.cliente, clienti.filter(([, x]) => x)), wa ? `WhatsApp: https://wa.me/${wa}` : '', '',
+    ...sezione(a.consegna, consegna(o)),
+    ...sezione(a.importi, conti),
+  ];
   const testo = [
     `${a.etichetta} · ${dati.numero}`, `${nome} · ${pagato}`, '',
     `${a.taglia.toUpperCase()}: ${t?.riga || a.taglia_assente}`,
     t?.daVerificare ? `${a.verifica.toUpperCase()}: ${(t.motivi || []).join('; ')}` : '',
     diverso, '',
-    ...camicie.flatMap((c, i) => [...sezione(titoloCamicia(i), scelteCamicia(c)), a.tessuti.toUpperCase(), ...tessutiOrdine(c, dati.tessutiVeri).map(rigaVera), '']),
-    `${a.misure.toUpperCase()} · ${a.misure_nota}`, ...misureOrdine(o).map(([e, x]) => `${e}: ${x}`), '',
-    ...sezione(a.cliente, clienti.filter(([, x]) => x)), wa ? `WhatsApp: https://wa.me/${wa}` : '', '',
-    ...sezione(a.consegna, consegna(o)),
-    ...sezione(a.importi, conti), nota,
+    ...(tot > 1 ? [...testoResto, ...testoCamicie] : [...testoCamicie, ...testoResto]), nota,
   ].filter((x, i, arr) => x !== '' || (i > 0 && arr[i - 1] !== '')).join('\n');
-  // un ordine pagato con il pagamento di prova (o con le chiavi di prova di Stripe): PROVA in oggetto e in cima
-  const P = dati.prova ? testi.ordine.prova : null;
   const oggetto = inRiga(`${P ? `${P.oggetto} ` : ''}${t?.riga ? riempi(a.oggetto, { numero: dati.numero, nome, taglia: t.riga }) : riempi(a.oggetto_senza_taglia, { numero: dati.numero, nome })}`);
   const anteprima = [P?.a_endero, t?.riga, tot > 1 ? riempi(a.quante, { n: o.conti?.quantita || tot }) : `${camicie[0].quantita || 1} × ${tessutoSito(camicie[0].tessuto)}`, euro(totale / 100)].filter(Boolean).join(' · ');
   return { oggetto, testo: P ? `${P.a_endero}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima, tipo: 'ordine', corpo, nota: a.piede, avviso: P?.a_endero }), allegati };
@@ -638,8 +651,10 @@ export function ordinePerCliente(dati) {
   return { oggetto, testo: P ? `${P.al_cliente}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima: `${P ? `${P.al_cliente} ` : ''}${saluto} ${t.testo}`, tipo: 'ordine', corpo, nota: t.piede, avviso: P?.al_cliente, testata }), allegati };
 }
 
-/** A pagamento fatto: l'ordine a Endero e a Ennio, la conferma al cliente. Restituisce { endero, cliente }. */
-export async function avvisaOrdine(env, dati) {
+/** A pagamento fatto: l'ordine a Endero e a Ennio, la conferma al cliente. Restituisce { endero, cliente }.
+ *  `dopoEndero`, se c'è, si chiama appena l'ordine a Endero è partito, prima della conferma al cliente (worker/ordine.mjs
+ *  lo segna come arrivato: se il Worker si fermasse fra le due email, Endero non lo riceverebbe una seconda volta). */
+export async function avvisaOrdine(env, dati, { dopoEndero } = {}) {
   const esito = { endero: false, cliente: false };
   const elenco = String(env.EMAIL_ORDINI || env.EMAIL_DESTINATARIO || '').split(',').map((x) => x.trim()).filter(Boolean);
   if (!env.RESEND_API_KEY || !elenco.length) return esito;
@@ -651,6 +666,9 @@ export async function avvisaOrdine(env, dati) {
     esito.endero = await manda(env, { a: elenco, ...ordinePerEndero(dati), rispondiA: env.EMAIL_RISPOSTE || 'info@endero.men' });
   } catch (errore) {
     console.error('ordine a Endero non partito', dati.numero, errore);
+  }
+  if (esito.endero && dopoEndero) {
+    try { await dopoEndero(); } catch (errore) { console.error('ordine a Endero partito, ma non segnato', dati.numero, errore); }
   }
   // se l'ordine a Endero non è partito, Stripe ripete l'avviso e si rimanda tutto: la conferma aspetta quel giro,
   // così il cliente non la riceve due volte

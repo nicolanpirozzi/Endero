@@ -26,8 +26,9 @@ EMAIL_RISPOSTE = "info@endero.men"
 enabled = true
 
 # Ogni notte il Worker cancella le richieste più vecchie di 24 mesi dall'ultima (worker/conservazione.mjs),
-# come promette l'informativa privacy.
+# come promette l'informativa privacy. Ogni quarto d'ora rimanda gli ordini pagati che non sono arrivati a Endero
+# (worker/ordine.mjs, rimandaOrdini; il secondo cron deve restare uguale a RIMANDA_CRON).
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["17 3 * * *", "*/15 * * * *"]
 
 # L'anteprima ha una configurazione sua: wrangler.anteprima.toml.

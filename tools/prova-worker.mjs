@@ -1,5 +1,6 @@
-// Controlla il Worker del sito vero (worker/index.js) senza Cloudflare: si avvia, riceve i moduli, cancella le
-// richieste vecchie come promette l'informativa privacy.
+// Controlla il Worker del sito vero (worker/index.js) e quello di endero.men (worker/anteprima.js, wrangler.sito.toml)
+// senza Cloudflare: si avviano, ricevono i moduli e gli ordini, cancellano le richieste vecchie come promette
+// l'informativa privacy, rimandano gli ordini pagati che non sono arrivati a Endero.
 //
 //   node tools/prova-worker.mjs
 //
@@ -29,13 +30,26 @@ const uscita = join(cartella, 'worker.mjs');
 await build({ entryPoints: [join(RADICE, 'worker/index.js')], bundle: true, format: 'esm', platform: 'neutral', outfile: uscita, logLevel: 'silent' });
 const worker = await import(pathToFileURL(uscita));
 const conservazione = await import(pathToFileURL(join(RADICE, 'worker/conservazione.mjs')));
+// il Worker di endero.men (e dell'anteprima): i file dall'archivio KV, il cui elenco qui è vuoto
+const lavoro = join(cartella, 'anteprima.mjs');
+await build({ entryPoints: [join(RADICE, 'worker/anteprima.js')], bundle: true, format: 'esm', platform: 'neutral', outfile: lavoro, logLevel: 'silent', mainFields: ['module', 'main'],
+  plugins: [{ name: 'manifesto', setup(b) { b.onResolve({ filter: /^__STATIC_CONTENT_MANIFEST$/ }, () => ({ path: 'm', namespace: 'm' })); b.onLoad({ filter: /.*/, namespace: 'm' }, () => ({ contents: 'export default "{}"' })); } }] });
+const anteprima = await import(pathToFileURL(lavoro));
+// dal Worker (worker/ordine.mjs): il cron di ogni quarto d'ora, e il tetto alle miniature degli ordini non pagati
+const sorgenteOrdine = readFileSync(join(RADICE, 'worker/ordine.mjs'), 'utf8');
+const RIMANDA_CRON = /export const RIMANDA_CRON = '([^']+)'/.exec(sorgenteOrdine)?.[1];
+const MINIATURE_MASSIME = Number(/export const MINIATURE_MASSIME = (\d+);/.exec(sorgenteOrdine)?.[1]);
 
 console.log('Il Worker si avvia');
-const nomi = Object.keys(worker).filter((n) => n !== 'default');
-controlla('esporta solo funzioni (altrimenti Cloudflare non lo avvia)', nomi.every((n) => typeof worker[n] === 'function'), nomi.filter((n) => typeof worker[n] !== 'function').join(', '));
-controlla('ha fetch e scheduled', typeof worker.default?.fetch === 'function' && typeof worker.default?.scheduled === 'function');
-const configurazione = readFileSync(join(RADICE, 'wrangler.toml'), 'utf8');
-controlla('wrangler.toml lo fa partire ogni notte', /\[triggers\][\s\S]*crons\s*=\s*\["[0-9*,/ -]+"\]/.test(configurazione));
+for (const [nomeW, W, toml] of [['index.js', worker, 'wrangler.toml'], ['anteprima.js (endero.men)', anteprima, 'wrangler.sito.toml']]) {
+  const nomi = Object.keys(W).filter((n) => n !== 'default');
+  controlla(`${nomeW}: esporta solo funzioni (altrimenti Cloudflare non lo avvia)`, nomi.every((n) => typeof W[n] === 'function'), nomi.filter((n) => typeof W[n] !== 'function').join(', '));
+  controlla(`${nomeW}: ha fetch e scheduled`, typeof W.default?.fetch === 'function' && typeof W.default?.scheduled === 'function');
+  // due cron: uno di notte (la pulizia) e quello di ogni quarto d'ora (gli ordini da rimandare), uguale a quello del Worker
+  const elenco = /\[triggers\][\s\S]*?crons\s*=\s*\[([^\]]*)\]/.exec(readFileSync(join(RADICE, toml), 'utf8'))?.[1] || '';
+  const cron = [...elenco.matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  controlla(`${toml}: un cron ogni notte e quello di ogni quarto d'ora`, cron.length === 2 && cron.every((c) => /^[0-9*,/ -]+$/.test(c) && c.split(' ').length === 5) && cron.includes(RIMANDA_CRON) && cron.some((c) => /^\d+ \d+ \* \* \*$/.test(c)), cron.join(' | '));
+}
 
 // un database vero (SQLite, come D1) con lo schema del sito
 const nuovoDb = () => {
@@ -121,13 +135,19 @@ console.log('Dopo 24 mesi dall\'ultima richiesta, via');
   // con molte richieste la cancellazione usa gli indici, non confronta ogni riga con tutte le altre
   const piano = db.prepare('EXPLAIN QUERY PLAN ' + conservazione.DIMENTICA).all().map((x) => x.detail).join(' | ');
   controlla('usa gli indici per telefono ed email', /richieste_per_telefono/.test(piano) && /richieste_per_email/.test(piano), piano);
-  // e il Worker la fa partire da sé
-  const prima = db.prepare('SELECT COUNT(*) AS n FROM richieste').get().n;
-  metti('altra vecchia', '333 777 7777', '', 30);
-  const attese = [];
-  await worker.default.scheduled({}, { DB: d1 }, { waitUntil: (p) => attese.push(p) });
-  await Promise.all(attese);
-  controlla('il lavoro di ogni notte la cancella', db.prepare('SELECT COUNT(*) AS n FROM richieste').get().n === prima);
+  // e i due Worker la fanno partire da sé, con il cron della notte; con quello di ogni quarto d'ora no (lì si rimandano
+  // solo gli ordini pagati che non sono arrivati)
+  const conta = () => db.prepare('SELECT COUNT(*) AS n FROM richieste').get().n;
+  for (const [nomeW, W] of [['index.js', worker], ['anteprima.js', anteprima]]) {
+    const prima = conta();
+    metti('altra vecchia', '333 777 7777', '', 30);
+    const attese = [];
+    const notte = (cron) => W.default.scheduled({ cron, scheduledTime: Date.now() }, { DB: d1 }, { waitUntil: (p) => attese.push(p) }).then(() => Promise.all(attese));
+    await notte(RIMANDA_CRON);
+    const quarto = conta();
+    await notte('17 3 * * *');
+    controlla(`${nomeW}: il lavoro di ogni notte la cancella, quello di ogni quarto d'ora no`, quarto === prima + 1 && conta() === prima, `${prima} → ${quarto} → ${conta()}`);
+  }
 }
 
 // ---------------------------------------------------------------- l'ordine del configuratore (worker/ordine.mjs)
@@ -249,10 +269,32 @@ console.log('L\'ordine del configuratore');
   controlla('più camicie: salvate con i loro conti (3 camicie, 234 €)', riga.quantita === 3 && riga.totale_centesimi === 23400 && JSON.parse(riga.ordine).camicie.length === 2 && JSON.parse(riga.ordine).camicie[1].taschino.tessuto === T2, `${riga.quantita} ${riga.totale_centesimi}`);
   controlla('più camicie: la pagina riceve il gettone per mandare le miniature', j.miniature?.o === riga.id && /^[0-9a-f]{32}$/.test(j.miniature?.t || '') && riga.gettone === j.miniature.t);
   {
-    // 5 camicie: Promo Natale (fino al 6 gennaio 2027) o, dopo, lo sconto del 15%
-    const promo = Date.now() < Date.parse(JSON.parse(readFileSync(join(RADICE, 'contenuti/it/promo.json'), 'utf8')).fine);
-    j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: '5' }] })).json();
-    controlla(`5 camicie: sconto del ${promo ? '30% (Promo Natale)' : '15%'}`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === (promo ? '5600' : '6800'), aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]'));
+    // 5 camicie a cavallo della fine della Promo Natale (le 00:00 del 7 gennaio 2027 a Roma): conta l'ora del Worker, e
+    // la pagina la riceve con il totale (revisione del 2026-11-29: la pagina può aver contato con un'altra ora)
+    const fine = Date.parse(JSON.parse(readFileSync(join(RADICE, 'contenuti/it/promo.json'), 'utf8')).fine);
+    const veroAdesso = Date.now;
+    for (const [quando, unitario, totale, nome] of [[fine - 1000, '5600', 28000, 'un secondo prima della fine: Promo Natale, 30%'], [fine, '6800', 34000, 'alla fine: sconto per quantità, 15%']]) {
+      Date.now = () => quando;
+      try {
+        j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: '5' }] })).json();
+      } finally {
+        Date.now = veroAdesso;
+      }
+      riga = db.prepare('SELECT totale_centesimi FROM ordini ORDER BY n DESC').get();
+      controlla(`5 camicie, ${nome}; la risposta dà il totale salvato e l'ora del Worker`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === unitario && riga.totale_centesimi === totale && j.totale === totale && j.adesso === quando,
+        `${aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]')} ${riga.totale_centesimi} ${j.totale} ${j.adesso}`);
+    }
+  }
+  {
+    // più camicie con la spedizione che si paga: 80 + 100 € fanno 180 €, sotto i 200, quindi la consegna in 5 giorni
+    // (30 €) va a Stripe come terza riga
+    j = await (await manda(env, { ...ORDINE, ...SPEDIRE, camicie: [{ ...ORDINE }, { ...ORDINE, taschino: 'si', taschino_tessuto: T2 }] })).json();
+    s = aStripe.at(-1);
+    riga = db.prepare('SELECT * FROM ordini ORDER BY n DESC').get();
+    const voce = (k, campo) => s.corpo.get(`line_items[${k}][${campo}]`);
+    controlla('più camicie con la spedizione: 8000 + 10000 a Stripe e la spedizione da 3000 come terza riga (21000)', j.ok && voce(0, 'price_data][unit_amount') === '8000' && voce(1, 'price_data][unit_amount') === '10000'
+      && voce(2, 'price_data][unit_amount') === '3000' && voce(2, 'quantity') === '1' && /^Spedizione · /.test(voce(2, 'price_data][product_data][name') || '') && !s.corpo.has('line_items[3][price_data][unit_amount]')
+      && riga.spedizione_centesimi === 3000 && riga.totale_centesimi === 21000 && j.totale === 21000, [...s.corpo].filter(([k]) => k.startsWith('line_items')).map((x) => x.join('=')).join('&'));
   }
   j = await (await manda(env, { ...ORDINE, camicie: Array(11).fill(CAMICIA_A) })).json();
   controlla('più di 10 camicie diverse: rifiutato con una frase', j.ok === false && typeof j.errori?.camicie === 'string', JSON.stringify(j.errori));
@@ -361,14 +403,43 @@ console.log('L\'ordine del configuratore');
   controlla('al nuovo tentativo partono, una volta', r.status === 200 && email.length === prima + 2 && stato(secondo.id).email_inviate === 1);
   r = await avvisa(corpo);
   controlla('e non più', email.length === prima + 2);
+  {
+    // la presa dell'invio scade (revisione del 2026-11-29): un'invocazione che si ferma dopo averla presa (la rete che
+    // cade mentre le email si caricano su Resend) non lascia l'ordine muto. Finché la presa è fresca, a Stripe un errore
+    // (riprova più tardi), non un 200 che lo farebbe smettere
+    const fermo = db.prepare("SELECT * FROM ordini WHERE stato = 'da_pagare' ORDER BY n").get();
+    db.prepare("UPDATE ordini SET stato = 'pagato', pagato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), email_inviate = 2, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(fermo.id);
+    const primaF = email.length;
+    r = await avvisa(evento(fermo));
+    controlla('invio preso da un\'altra richiesta da poco: 503 a Stripe (che riprova), nessuna email', r.status === 503 && email.length === primaF && stato(fermo.id).email_inviate === 2, `${r.status} ${JSON.stringify(stato(fermo.id))}`);
+    db.prepare("UPDATE ordini SET aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-6 minutes') WHERE id = ?").run(fermo.id);
+    r = await avvisa(evento(fermo));
+    controlla('… dopo cinque minuti la presa è scaduta: al nuovo tentativo partono, una volta', r.status === 200 && email.length === primaF + 2 && stato(fermo.id).email_inviate === 1, `${r.status} ${email.length - primaF}`);
+    // un errore passeggero del database dopo la presa: a Stripe un errore, e l'invio torna da fare
+    const rotto = db.prepare("SELECT * FROM ordini WHERE stato = 'da_pagare' ORDER BY n").get();
+    let presa = false, guasto = false;
+    const d1R = { prepare: (sql) => {
+      if (/SET email_inviate = [12]\b/.test(sql)) presa = true;
+      if (presa && !guasto && sql === 'SELECT * FROM ordini WHERE id = ?') { guasto = true; return { bind: () => ({ first: async () => { throw new Error('D1_ERROR: Network connection lost.'); } }) }; }
+      return d1.prepare(sql);
+    } };
+    const primaR = email.length;
+    const cR = evento(rotto);
+    let st;
+    try { st = (await avvisa(cR, firma(cR), { ...env, DB: d1R })).status; } catch (errore) { st = `eccezione: ${errore.message}`; }
+    controlla('errore del database dopo la presa: errore a Stripe, nessuna email, l\'invio torna da fare', st === 500 && email.length === primaR && stato(rotto.id).email_inviate === 0, `${st} ${JSON.stringify(stato(rotto.id))}`);
+    r = await avvisa(cR, firma(cR), { ...env, DB: d1R });
+    controlla('… al nuovo tentativo di Stripe partono', r.status === 200 && email.length === primaR + 2 && stato(rotto.id).email_inviate === 1, `${r.status} ${email.length - primaR}`);
+  }
 
   // importo diverso da quello salvato: si paga lo stesso, ma Endero lo vede scritto
   const terzo = db.prepare("SELECT * FROM ordini WHERE stato = 'da_pagare' ORDER BY n DESC").get();
   r = await avvisa(evento(terzo, { importo: 1 }));
   controlla('importo incassato diverso dal totale: avviso in rosso nell\'email a Endero', r.status === 200 && /Attenzione: Stripe ha incassato 0,01/.test(email.at(-2)?.html || ''), email.at(-2)?.subject);
   const sconosciuto = JSON.stringify({ type: 'checkout.session.completed', data: { object: { id: 'cs_x', payment_status: 'paid', client_reference_id: 'f'.repeat(32) } } });
+  const primaX = email.length;
   r = await avvisa(sconosciuto);
-  controlla('pagamento per un ordine che non esiste: 200, nessuna email', r.status === 200 && email.length === prima + 4);
+  controlla('pagamento per un ordine che non esiste: 200, nessuna email', r.status === 200 && email.length === primaX);
 
   // il pagamento di prova (proprietario, 2026-11-27: «crea solo una demo… ora mi va bene fare un test fake»): senza
   // la chiave di Stripe e con PAGAMENTO_PROVA = "1" l'ordine si salva e si «paga» su una pagina nostra, segnata PROVA
@@ -398,6 +469,7 @@ console.log('L\'ordine del configuratore');
     controlla('… due email (a Endero e al cliente), PROVA in oggetto e la fascia in cima', nuove.length === 2 && nuove.every((x) => x.subject.startsWith('[PROVA] ') && /fff3c4/.test(x.html) && /di prova|DI PROVA/.test(x.text)) && JSON.stringify(nuove[0].to) === '["reparto@esempio.it"]', JSON.stringify(nuove.map((x) => [x.to, x.subject])));
     rp = await paga({ o: u.searchParams.get('o'), t: u.searchParams.get('t') });
     controlla('premuto di nuovo: di nuovo al grazie, nessuna email in più', rp.status === 303 && email.length === primaE + 2);
+
     rp = await vai(u.toString(), {}, { ...envP, STRIPE_SECRET_KEY: 'sk_live_finta' });
     controlla('appena c\'è la chiave di Stripe la pagina di prova si spegne', rp.status === 404);
     // la pulizia di ogni notte: via gli ordini di prova e quelli mai pagati dopo 30 giorni; quelli pagati davvero restano
@@ -406,16 +478,92 @@ console.log('L\'ordine del configuratore');
     const via = await conservazione.pulisciOrdini(d1P);
     const restano = dbP.prepare('SELECT id FROM ordini ORDER BY id').all().map((x) => x.id).join(',');
     controlla('pulizia: dopo 30 giorni via gli ordini di prova, mai pagati e annullati; restano i pagati e i recenti', via === 3 && restano === 'a2,a4', `${via} cancellati, restano ${restano}`);
+
+    // l'email a Endero che non parte (revisione del 2026-11-29: prima il cliente vedeva il grazie, e l'ordine restava nel
+    // database senza che nessuno lo rimandasse). Ora la pagina lo dice, e il tasto lo rimanda
+    const nuovoOrdine = async (e = envP) => { const x = await (await manda(e, ORDINE)).json(); const v = new URL(x.vai, SITO); return { o: v.searchParams.get('o'), t: v.searchParams.get('t'), vai: v.toString() }; };
+    const statoP = (id) => dbP.prepare('SELECT stato, email_inviate FROM ordini WHERE id = ?').get(id);
+    {
+      const q = await nuovoOrdine();
+      const primaQ = email.length;
+      resendRisponde = 500;
+      rp = await paga(q);
+      const pagina = await rp.text();
+      resendRisponde = 200;
+      controlla('pagamento di prova, l\'email a Endero non parte: niente grazie, la pagina lo dice con il tasto «Riprova» (502)', rp.status === 502 && /Non siamo riusciti a mandare l(&#39;|')ordine a Endero/.test(pagina)
+        && />Riprova<\/button>/.test(pagina) && pagina.includes(`name="t" value="${q.t}"`) && !/ordine=annullato/.test(pagina) && statoP(q.o).stato === 'pagato' && statoP(q.o).email_inviate === 0, `${rp.status} ${JSON.stringify(statoP(q.o))}`);
+      rp = await vai(q.vai);
+      controlla('… ricaricando la pagina: di nuovo l\'avviso con il tasto, senza rimandare nulla', rp.status === 502 && />Riprova<\/button>/.test(await rp.text()) && email.length === primaQ + 1, `${rp.status} ${email.length - primaQ}`);
+      rp = await paga(q);
+      controlla('… con il tasto, e Resend di nuovo a posto: partono (a Endero e al cliente), poi il grazie', rp.status === 303 && /ordine=fatto/.test(rp.headers.get('Location') || '') && email.length === primaQ + 3 && statoP(q.o).email_inviate === 1, `${rp.status} ${email.length - primaQ}`);
+      rp = await paga(q);
+      controlla('… e non più', rp.status === 303 && email.length === primaQ + 3);
+    }
+    {
+      // un errore passeggero del database dopo la presa dell'invio (prima: un'eccezione, il cliente vedeva un errore e
+      // l'ordine restava segnato come mandato, senza email). Ora la presa si lascia e il tasto lo rimanda
+      let presa = false, rotto = false;
+      const d1R = { prepare: (sql) => {
+        if (/SET email_inviate = [12]\b/.test(sql)) presa = true;
+        if (presa && !rotto && sql === 'SELECT * FROM ordini WHERE id = ?') { rotto = true; return { bind: () => ({ first: async () => { throw new Error('D1_ERROR: Network connection lost.'); } }) }; }
+        return d1P.prepare(sql);
+      } };
+      const envR = { ...envP, DB: d1R };
+      const q = await nuovoOrdine(envR);
+      const primaR = email.length;
+      const pagaR = () => vai(`${SITO}/api/pagamento-prova`, { method: 'POST', body: new URLSearchParams({ o: q.o, t: q.t }), headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: SITO } }, envR);
+      let st;
+      try { st = (await pagaR()).status; } catch (errore) { st = `eccezione: ${errore.message}`; }
+      controlla('errore del database dopo la presa: pagina con il tasto (502), l\'invio torna da fare', st === 502 && statoP(q.o).email_inviate === 0 && email.length === primaR, `${st} ${JSON.stringify(statoP(q.o))}`);
+      rp = await pagaR();
+      controlla('… con il tasto partono, una volta', rp.status === 303 && email.length === primaR + 2 && statoP(q.o).email_inviate === 1, `${rp.status} ${email.length - primaR}`);
+    }
+    {
+      // il tasto premuto due volte: la seconda richiesta trova l'invio preso dalla prima, e aspetta come va (qui il
+      // database cambia da sé dopo un momento, come farebbe la prima richiesta)
+      for (const [finale, atteso, nome] of [[1, 303, 'arrivato: il grazie'], [0, 502, 'non partito: la pagina con il tasto']]) {
+        const q = await nuovoOrdine();
+        dbP.prepare("UPDATE ordini SET stato = 'pagato', pagamento = 'prova', pagato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), email_inviate = 2, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(q.o);
+        const primaD = email.length;
+        setTimeout(() => dbP.prepare('UPDATE ordini SET email_inviate = ? WHERE id = ?').run(finale, q.o), 300);
+        rp = await paga(q);
+        controlla(`tasto premuto due volte, la prima richiesta lo sta mandando: la seconda aspetta (${nome})`, rp.status === atteso && email.length === primaD, `${rp.status} ${email.length - primaD}`);
+      }
+    }
+    {
+      // la rete di sicurezza di ogni quarto d'ora (scheduled con RIMANDA_CRON): un ordine pagato da più di dieci minuti
+      // che non è arrivato a Endero si rimanda, anche se la presa di chi lo mandava è scaduta; uno per volta. Quelli
+      // pagati da poco (ci pensa chi li ha pagati), già arrivati, o pagati da più di una settimana no
+      const metti = (id, pagato, inviate, preso = pagato) => dbP.prepare(`UPDATE ordini SET stato = 'pagato', pagamento = 'prova', pagato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${pagato} minutes'),
+        email_inviate = ?, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${preso} minutes') WHERE id = ?`).run(inviate, id);
+      const [a, b, c, d, e] = [await nuovoOrdine(), await nuovoOrdine(), await nuovoOrdine(), await nuovoOrdine(), await nuovoOrdine()];
+      metti(a.o, 20, 0);             // da rimandare
+      metti(b.o, 3, 0);              // appena pagato
+      metti(c.o, 20, 1);             // già arrivato
+      metti(d.o, 30, 2, 6);          // preso da un invio fermato a metà, sei minuti fa: scaduto
+      metti(e.o, 8 * 24 * 60, 0);    // pagato otto giorni fa
+      const giro = async (W, cron = RIMANDA_CRON) => { const attese = []; await W.default.scheduled({ cron, scheduledTime: Date.now() }, envP, { waitUntil: (p) => attese.push(p) }); await Promise.all(attese); };
+      const primaG = email.length;
+      await giro(anteprima);
+      const uno = email.slice(primaG);
+      await giro(worker, '17 3 * * *');
+      const due = email.slice(primaG);
+      await giro(anteprima);
+      controlla('ogni quarto d\'ora: si rimanda l\'ordine pagato da più di dieci minuti e non arrivato, uno per volta, segnato PROVA', uno.length === 2 && uno.every((x) => x.subject.startsWith('[PROVA] ')) && statoP(a.o).email_inviate === 1, `${uno.length} ${JSON.stringify(statoP(a.o))}`);
+      controlla('… al giro dopo (anche quello della notte, e da index.js) quello con la presa scaduta', due.length === 4 && statoP(d.o).email_inviate === 1, `${due.length} ${JSON.stringify(statoP(d.o))}`);
+      controlla('… e poi più nulla: né quello appena pagato, né quello già arrivato, né quello di otto giorni fa', email.length === primaG + 4 && statoP(b.o).email_inviate === 0 && statoP(c.o).email_inviate === 1 && statoP(e.o).email_inviate === 0, String(email.length - primaG));
+      await giro(anteprima, RIMANDA_CRON);
+      const senzaChiave = email.length;
+      metti(b.o, 20, 0);
+      const attese = [];
+      await anteprima.default.scheduled({ cron: RIMANDA_CRON }, { ...envP, RESEND_API_KEY: '' }, { waitUntil: (p) => attese.push(p) });
+      await Promise.all(attese);
+      controlla('… senza la chiave delle email non prova nemmeno', email.length === senzaChiave && statoP(b.o).email_inviate === 0);
+    }
   }
   // la miniatura della camicia (proprietario, 2026-11-27): arriva con l'ordine, si controlla (un JPEG vero, della misura
   // giusta, e niente altro), si salva con l'ordine, va allegata alle due email e poi si toglie; con lei le misure
-  for (const [nomeW, w] of [['index.js', worker], ['anteprima.js', null]]) {
-    const W = w || await (async () => {
-      const f = join(cartella, 'anteprima-miniatura.mjs');
-      await build({ entryPoints: [join(RADICE, 'worker/anteprima.js')], bundle: true, format: 'esm', platform: 'neutral', outfile: f, logLevel: 'silent', mainFields: ['module', 'main'],
-        plugins: [{ name: 'manifesto', setup(b) { b.onResolve({ filter: /^__STATIC_CONTENT_MANIFEST$/ }, () => ({ path: 'm', namespace: 'm' })); b.onLoad({ filter: /.*/, namespace: 'm' }, () => ({ contents: 'export default "{}"' })); } }] });
-      return import(pathToFileURL(f));
-    })();
+  for (const [nomeW, W] of [['index.js', worker], ['anteprima.js', anteprima]]) {
     const { db: dbM, d1: d1M } = nuovoDb();
     const envM = { DB: d1M, RISERVATO, PAGAMENTO_PROVA: '1', RESEND_API_KEY: 'finta', EMAIL_DESTINATARIO: 'reparto@esempio.it', EMAIL_MITTENTE: 'Endero <noreply@endero.men>', __STATIC_CONTENT: { get: async () => null }, ASSETS: { fetch: async () => new Response('Non trovata', { status: 404 }) } };
     const vai = (indirizzo, opzioni = {}) => W.default.fetch(new Request(indirizzo, opzioni), envM, { waitUntil: () => {} });
@@ -491,15 +639,25 @@ console.log('L\'ordine del configuratore');
     const righeM = (id) => dbM.prepare('SELECT n FROM miniature WHERE ordine = ? ORDER BY n').all(id).map((x) => x.n).join(',');
     controlla(`${nomeW} · più camicie: la risposta dà il gettone delle miniature`, rm.status === 200 && /^[0-9a-f]{32}$/.test(jm.miniature?.o || '') && /^[0-9a-f]{32}$/.test(jm.miniature?.t || ''), JSON.stringify(jm));
     const { o: oM, t: tM } = jm.miniature || {};
+    // (un'immagine che non va si rifiuta prima che la camicia abbia la sua: dopo, la risposta sarebbe «già arrivata»)
+    for (const [nome, immagine] of [['immagine di un\'altra misura', dataUrl(file('miniatura-1000.jpg'))], ['non un JPEG', buona.replace('image/jpeg', 'image/png')]]) {
+      const z = await mini({ o: oM, t: tM, n: 0, immagine });
+      controlla(`${nomeW} · /api/miniatura, ${nome}: 422`, z.status === 422 && righeM(oM) === '', `${z.status} ${righeM(oM)}`);
+    }
     let x = await mini({ o: oM, t: tM, n: 0, immagine: buona });
     let y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
     controlla(`${nomeW} · una miniatura per camicia, salvate a parte`, x.status === 200 && y.status === 200 && righeM(oM) === '0,1', `${x.status} ${y.status} ${righeM(oM)}`);
+    // con lo stesso gettone non si riscrive: la pagina manda ogni camicia una volta sola (revisione del 2026-11-29: prima
+    // ogni richiesta era una scrittura nel database)
+    const creataIl = () => dbM.prepare('SELECT creato FROM miniature WHERE ordine = ? AND n = 0').get(oM)?.creato;
+    dbM.prepare("UPDATE miniature SET creato = '2020-01-01T00:00:00Z' WHERE ordine = ? AND n = 0").run(oM);
+    x = await mini({ o: oM, t: tM, n: 0, immagine: buona });
+    controlla(`${nomeW} · /api/miniatura, la stessa camicia una seconda volta: 409, e la riga resta com'era`, x.status === 409 && creataIl() === '2020-01-01T00:00:00Z' && righeM(oM) === '0,1', `${x.status} ${creataIl()}`);
+    dbM.prepare("UPDATE miniature SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE ordine = ? AND n = 0").run(oM);
     const rifiuti = [
       ['gettone sbagliato', { o: oM, t: '0'.repeat(32), n: 0, immagine: buona }, 404],
       ['camicia che non c\'è (la terza di due)', { o: oM, t: tM, n: 2, immagine: buona }, 400],
       ['numero non intero', { o: oM, t: tM, n: '0', immagine: buona }, 400],
-      ['immagine di un\'altra misura', { o: oM, t: tM, n: 0, immagine: dataUrl(file('miniatura-1000.jpg')) }, 422],
-      ['non un JPEG', { o: oM, t: tM, n: 0, immagine: buona.replace('image/jpeg', 'image/png') }, 422],
       ['ordine inventato', { o: 'a'.repeat(32), t: tM, n: 0, immagine: buona }, 404],
       ['JSON rotto', '{', 400],
     ];
@@ -510,10 +668,33 @@ console.log('L\'ordine del configuratore');
     controlla(`${nomeW} · /api/miniatura da un altro sito: 403`, (await mini({ o: oM, t: tM, n: 0, immagine: buona }, 'https://altro.example')).status === 403);
     controlla(`${nomeW} · /api/miniatura troppo grande: 413`, (await mini({ o: oM, t: tM, n: 0, immagine: 'data:image/jpeg;base64,' + 'A'.repeat(600000) })).status === 413);
     controlla(`${nomeW} · /api/miniatura solo POST`, (await vai(`${SITO}/api/miniatura`)).status === 405);
-    // dopo un'ora il gettone non vale più
-    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE id = ?").run(oM);
-    controlla(`${nomeW} · /api/miniatura dopo un'ora: troppo tardi`, (await mini({ o: oM, t: tM, n: 0, immagine: buona })).status === 410);
+    // il gettone vale dieci minuti (la pagina manda le miniature subito dopo l'ordine): a nove si accetta, a undici no
+    dbM.prepare('DELETE FROM miniature WHERE ordine = ? AND n = 1').run(oM);
+    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes') WHERE id = ?").run(oM);
+    y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
+    controlla(`${nomeW} · /api/miniatura dopo nove minuti: ancora sì`, y.status === 200 && righeM(oM) === '0,1', `${y.status} ${righeM(oM)}`);
+    dbM.prepare('DELETE FROM miniature WHERE ordine = ? AND n = 1').run(oM);
+    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-11 minutes') WHERE id = ?").run(oM);
+    y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
+    controlla(`${nomeW} · /api/miniatura dopo dieci minuti: troppo tardi`, y.status === 410 && righeM(oM) === '0', `${y.status} ${righeM(oM)}`);
     dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(oM);
+    y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
+    // un tetto a tutte le miniature degli ordini non pagati (revisione del 2026-11-29): oltre, 503, e l'email mette la
+    // foto di sempre. Quelle degli ordini pagati non contano
+    {
+      const jt = await (await ordina({ ...ORDINE, camicie: [A, B] })).json();
+      const metti = dbM.prepare("INSERT INTO miniature (ordine, n, immagine) VALUES (?, 0, 'x')");
+      const ordiniFinti = dbM.prepare("INSERT INTO ordini (id, ordine, quantita, camicia_centesimi, totale_centesimi, stato) VALUES (?, '{}', 1, 8000, 8000, 'da_pagare')");
+      const contaM = () => dbM.prepare("SELECT COUNT(*) AS n FROM miniature m JOIN ordini o ON o.id = m.ordine WHERE o.stato = 'da_pagare'").get().n;
+      for (let k = 0; contaM() < MINIATURE_MASSIME; k++) { ordiniFinti.run(`tetto${k}`); metti.run(`tetto${k}`); }
+      const z = await mini({ ...jt.miniature, n: 0, immagine: buona });
+      controlla(`${nomeW} · /api/miniatura con ${MINIATURE_MASSIME} miniature di ordini non pagati: 503, non si salva`, z.status === 503 && righeM(jt.miniature.o) === '', `${z.status} ${righeM(jt.miniature.o)}`);
+      dbM.prepare("UPDATE ordini SET stato = 'pagato' WHERE id LIKE 'tetto%'").run();
+      const w = await mini({ ...jt.miniature, n: 0, immagine: buona });
+      controlla(`${nomeW} · … quelle degli ordini pagati non contano`, w.status === 200 && righeM(jt.miniature.o) === '0', `${w.status} ${righeM(jt.miniature.o)}`);
+      dbM.prepare("DELETE FROM miniature WHERE ordine LIKE 'tetto%'").run();
+      dbM.prepare("DELETE FROM ordini WHERE id LIKE 'tetto%'").run();
+    }
     // pagato: in tutte e due le email le due camicie, ognuna con la sua miniatura; poi le miniature si tolgono
     const primaM = email.length;
     await paga(dbM.prepare('SELECT id, sessione FROM ordini WHERE id = ?').get(oM));
@@ -571,10 +752,6 @@ console.log('L\'ordine del configuratore');
   }
 
   // anteprima e sito chiuso a Google (worker/anteprima.js): senza database né chiavi, «non_attivo»
-  const lavoro = join(cartella, 'anteprima.mjs');
-  await build({ entryPoints: [join(RADICE, 'worker/anteprima.js')], bundle: true, format: 'esm', platform: 'neutral', outfile: lavoro, logLevel: 'silent', mainFields: ['module', 'main'],
-    plugins: [{ name: 'manifesto', setup(b) { b.onResolve({ filter: /^__STATIC_CONTENT_MANIFEST$/ }, () => ({ path: 'm', namespace: 'm' })); b.onLoad({ filter: /.*/, namespace: 'm' }, () => ({ contents: 'export default "{}"' })); } }] });
-  const anteprima = await import(pathToFileURL(lavoro));
   const daAnteprima = async (envA) => anteprima.default.fetch(new Request(`${SITO}/api/ordine`, { method: 'POST', body: JSON.stringify(ORDINE), headers: { 'Content-Type': 'application/json', Origin: SITO } }), envA, { waitUntil: () => {} });
   const primaA = aStripe.length;
   r = await daAnteprima({});
@@ -589,8 +766,12 @@ console.log('L\'ordine del configuratore');
   r = await anteprima.default.fetch(new Request(`${SITO}/api/pagamento-prova?o=${'a'.repeat(32)}&t=${'b'.repeat(32)}`), {}, { waitUntil: () => {} });
   controlla('anteprima: la pagina di prova non c\'è, e porta le sue regole di sicurezza', r.status === 404 && /default-src 'none'/.test(r.headers.get('Content-Security-Policy') || '') && r.headers.get('X-Robots-Tag') === 'noindex, nofollow');
 
-  // lo schema: db/ordini.sql (per il database che esiste già) fa la stessa tabella di db/schema.sql
+  // lo schema: db/ordini.sql (solo per un database che non ha ancora gli ordini; endero-sito si aggiorna con
+  // db/ordini-miniatura.sql e db/ordini-camicie.sql, provati qui sopra) fa la stessa tabella di db/schema.sql
   const colonne = (sql) => { const x = new DatabaseSync(':memory:'); x.exec(sql); return JSON.stringify(x.prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('ordini')").all()); };
+  // (e lo dice: su un database che ha già la tabella non aggiunge le colonne nuove, revisione del 2026-11-29)
+  const testaOrdini = readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8').split('\nCREATE')[0];
+  controlla('db/ordini.sql dice che è solo per un database nuovo, e come si aggiorna endero-sito', /SOLO per un database che non ha ancora/.test(testaOrdini) && /ordini-miniatura\.sql[\s\S]*ordini-camicie\.sql/.test(testaOrdini) && !/database che esiste già/.test(testaOrdini));
   controlla('db/ordini.sql e db/schema.sql fanno la stessa tabella ordini', colonne(readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8')) === colonne(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')));
   const colonneM = (sql) => { const x = new DatabaseSync(':memory:'); x.exec(sql); return JSON.stringify(x.prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('miniature')").all()); };
   controlla('… e la stessa tabella miniature', colonneM(readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8')) === colonneM(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')) && colonneM(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')) !== '[]');

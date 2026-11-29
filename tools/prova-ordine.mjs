@@ -123,6 +123,8 @@ c = sped(2, 3, 'sette');       // 2 × 120 = 240
 controlla('7 giorni a 240 €: gratis', c.spedizione === 0 && c.totale === 24000, JSON.stringify(c));
 c = dopo(ordineCon({ quantita: '5' }));
 controlla('ritiro: niente spedizione, anche sopra i 200', c.spedizione === 0 && !c.gratis && c.totale === 34000, JSON.stringify(c));
+c = dopo({ ...BASE, ...SPEDIRE, camicie: [{ ...BASE }, { ...BASE, ...UNA[0] }] });
+controlla('due camicie diverse da 80 + 100 €: 180 € di camicie, la consegna in 5 giorni si paga (21000)', c.righe.length === 2 && c.capi === 18000 && c.spedizione === 3000 && !c.gratis && c.totale === 21000, JSON.stringify(c));
 controlla('senza scelta: spedizione da scegliere', conti(ordineCon({ spedizione: '' })).spedizione === null && !!errori(ordineCon({ spedizione: '' })).spedizione);
 controlla('una spedizione inventata non vale', !!errori(ordineCon({ spedizione: 'gratis' })).spedizione);
 controlla('ritiro: l\'indirizzo non serve e non entra nell\'ordine', !chiavi(errori(ordineCon({ spedizione: 'ritiro', cap: 'x' }))) && !ordinePulito(ordineCon({ cap: '1' })).spedizione.indirizzo);
@@ -228,6 +230,8 @@ const vecchio = { quantita: 2, tessuto: T1, collo: 'italiano', taschino: null, a
 const nuovo = ordineDiOggi(vecchio);
 controlla('una camicia sola nei campi in cima diventa l\'elenco, i conti in centesimi', nuovo.camicie.length === 1 && nuovo.camicie[0].quantita === 2 && nuovo.camicie[0].tessuto === T1 && nuovo.conti.totale === 18000 && nuovo.conti.righe[0].prezzo === 90 && nuovo.conti.righe[0].unitario === 9000 && nuovo.misure.giro_collo === 41 && !('tessuto' in nuovo));
 controlla('un ordine di oggi passa com\'è', ordineDiOggi(pm) === pm);
+const spedito = ordineDiOggi({ ...vecchio, quantita: 1, spedizione: { modo: 'cinque', indirizzo: { destinatario: 'Mario Prova' } }, conti: { personalizzazioni: [], camicia: 90, quantita: 1, capi: 90, spedizione: 30, gratis: false, totale: 120 } });
+controlla('un ordine di prima con 30 € di consegna: spedizione 3000 e totale 12000 centesimi', spedito.conti.spedizione === 3000 && spedito.conti.capi === 9000 && spedito.conti.totale === 12000 && !spedito.conti.gratis && spedito.spedizione.modo === 'cinque', JSON.stringify(spedito.conti));
 
 rmSync(cartella, { recursive: true, force: true });
 console.log(`\n${passati} controlli passati, ${falliti.length} falliti`);

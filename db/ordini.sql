@@ -1,7 +1,10 @@
 -- Gli ordini del configuratore di camicie su misura (worker/ordine.mjs). La stessa tabella è in db/schema.sql: qui
--- c'è da sola, da lanciare sul database che esiste già (le richieste dei moduli restano come sono).
+-- c'è da sola, SOLO per un database che non ha ancora la tabella degli ordini (le richieste dei moduli restano come
+-- sono). Su un database che la ha già non aggiunge le colonne nuove (CREATE TABLE IF NOT EXISTS non tocca una tabella
+-- che c'è): endero-sito, che ha già gli ordini, si aggiorna con db/ordini-miniatura.sql e poi
+-- db/ordini-camicie.sql, una volta sola ciascuno (rilanciati, si fermano con «duplicate column»).
 --   In locale:  npx wrangler d1 execute endero-sito --local --file db/ordini.sql --config wrangler.sito.toml
---   Online:     npx wrangler d1 execute endero-sito --remote --file db/ordini.sql --config wrangler.sito.toml
+--   Online:     npx wrangler d1 execute <database nuovo> --remote --file db/ordini.sql --config <la sua configurazione>
 --               (solo con l'ok del proprietario, prima di accendere il pagamento)
 -- Se si cambia una colonna, si cambia in tutti e due i file (tools/prova-worker.mjs controlla che siano uguali).
 --
@@ -28,7 +31,9 @@ CREATE TABLE IF NOT EXISTS ordini (
   pagato     TEXT,                                   -- quando Stripe ha detto che è pagato
   pagato_centesimi INTEGER,                          -- quanto ha detto Stripe
   email_pagamento  TEXT NOT NULL DEFAULT '',         -- l'email scritta nella pagina di Stripe
-  email_inviate    INTEGER NOT NULL DEFAULT 0,       -- 1 quando l'ordine è partito per email (una volta sola)
+  email_inviate    INTEGER NOT NULL DEFAULT 0,       -- 1 quando l'ordine è arrivato a Endero per email (una volta sola);
+                                                     -- 2 mentre una richiesta lo manda (presa che scade dopo 5 minuti
+                                                     -- da `aggiornato`, worker/ordine.mjs); 0 da mandare
   paese      TEXT    NOT NULL DEFAULT '',
   -- la miniatura della camicia per le email (src/configuratore/miniatura.js): JPEG in base64, allegato alle email
   -- dell'ordine e tolto appena partite. Sul database già esistente si aggiunge con db/ordini-miniatura.sql

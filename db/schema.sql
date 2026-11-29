@@ -27,8 +27,9 @@ CREATE INDEX IF NOT EXISTS richieste_per_data ON richieste (creata DESC);
 CREATE INDEX IF NOT EXISTS richieste_per_telefono ON richieste (chiave_telefono, creata);
 CREATE INDEX IF NOT EXISTS richieste_per_email ON richieste (chiave_email, creata);
 
--- Gli ordini del configuratore (worker/ordine.mjs): la stessa tabella di db/ordini.sql, che si lancia da sola sul
--- database che esiste già. Non entrano nella pulizia dei 24 mesi: sono documenti contabili (quanto tenerli lo dice
+-- Gli ordini del configuratore (worker/ordine.mjs): la stessa tabella di db/ordini.sql, che si lancia da sola su un
+-- database che non ha ancora gli ordini (endero-sito li ha: si aggiorna con db/ordini-miniatura.sql e
+-- db/ordini-camicie.sql). Non entrano nella pulizia dei 24 mesi: sono documenti contabili (quanto tenerli lo dice
 -- il consulente).
 CREATE TABLE IF NOT EXISTS ordini (
   n          INTEGER PRIMARY KEY AUTOINCREMENT,      -- il contatore che dà il numero leggibile
@@ -49,7 +50,9 @@ CREATE TABLE IF NOT EXISTS ordini (
   pagato     TEXT,                                   -- quando Stripe ha detto che è pagato
   pagato_centesimi INTEGER,                          -- quanto ha detto Stripe
   email_pagamento  TEXT NOT NULL DEFAULT '',         -- l'email scritta nella pagina di Stripe
-  email_inviate    INTEGER NOT NULL DEFAULT 0,       -- 1 quando l'ordine è partito per email (una volta sola)
+  email_inviate    INTEGER NOT NULL DEFAULT 0,       -- 1 quando l'ordine è arrivato a Endero per email (una volta sola);
+                                                     -- 2 mentre una richiesta lo manda (presa che scade dopo 5 minuti
+                                                     -- da `aggiornato`, worker/ordine.mjs); 0 da mandare
   paese      TEXT    NOT NULL DEFAULT '',
   -- la miniatura della camicia per le email (src/configuratore/miniatura.js): JPEG in base64, allegato alle email
   -- dell'ordine e tolto appena partite. Sul database già esistente si aggiunge con db/ordini-miniatura.sql

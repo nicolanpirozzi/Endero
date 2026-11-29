@@ -18,13 +18,17 @@ export default {
       return url.pathname === '/api/ordine' ? ordine(request, env, ctx) : stripe(request, env, ctx);
     }
     if (url.pathname === '/api/miniatura') return miniaturaCamicia(request, env);
-    if (url.pathname === '/api/pagamento-prova') return pagamentoProva(request, env);
+    if (url.pathname === '/api/pagamento-prova') return pagamentoProva(request, env, ctx);
     return env.ASSETS.fetch(request);
   },
-  // una volta al giorno (wrangler.toml, triggers): via le richieste vecchie, come dice l'informativa privacy
-  // (worker/conservazione.mjs)
+  // due cron (wrangler.toml, triggers). Ogni quarto d'ora (RIMANDA_CRON) gli ordini pagati che non sono arrivati a
+  // Endero si rimandano (worker/ordine.mjs, rimandaOrdini); una volta al giorno, con l'altro, anche via le richieste
+  // vecchie, come dice l'informativa privacy (worker/conservazione.mjs)
   async scheduled(evento, env, ctx) {
-    if (env.DB) ctx.waitUntil(Promise.all([dimentica(env.DB), pulisciOrdini(env.DB)]));
+    if (!env.DB) return;
+    const lavori = [rimandaOrdini(env)];
+    if (evento?.cron !== RIMANDA_CRON) lavori.push(dimentica(env.DB), pulisciOrdini(env.DB));
+    ctx.waitUntil(Promise.all(lavori));
   },
 };
 
@@ -33,7 +37,7 @@ const GIORNO = /^\d{4}-\d{2}-\d{2}$/;
 import rivenditori from '../contenuti/it/diventa-rivenditore.json';
 import { dimentica, pulisciOrdini, chiaveTelefono, chiaveEmail } from './conservazione.mjs';
 import { avvisa } from './email.mjs';
-import { ordine, stripe, pagamentoProva, miniaturaCamicia } from './ordine.mjs';
+import { ordine, stripe, pagamentoProva, miniaturaCamicia, rimandaOrdini, RIMANDA_CRON } from './ordine.mjs';
 import { controlla, senzaInvisibili, testi as avvisi } from '../src/controlli.mjs';
 
 const TIPI = ['presa-misure', 'contatto', 'rivenditore'];

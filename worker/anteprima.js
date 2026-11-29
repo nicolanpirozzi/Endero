@@ -5,7 +5,7 @@
 import { getAssetFromKV, mapRequestToAsset, NotFoundError, MethodNotAllowedError } from '@cloudflare/kv-asset-handler';
 import manifestJSON from '__STATIC_CONTENT_MANIFEST';
 import { contatto } from './index.js';
-import { ordine, stripe, pagamentoProva, miniaturaCamicia } from './ordine.mjs';
+import { ordine, stripe, pagamentoProva, miniaturaCamicia, rimandaOrdini, RIMANDA_CRON } from './ordine.mjs';
 import { dimentica, pulisciOrdini } from './conservazione.mjs';
 import { INTESTAZIONI } from './intestazioni.mjs';
 import { destinazione } from './reindirizzamenti.mjs';
@@ -90,7 +90,7 @@ export default {
     }
     // il pagamento di prova (worker/ordine.mjs): la sua pagina e il suo tasto
     if (url.pathname === '/api/pagamento-prova') {
-      const risposta = await pagamentoProva(request, env);
+      const risposta = await pagamentoProva(request, env, ctx);
       const r = new Response(risposta.body, risposta);
       r.headers.set('X-Robots-Tag', 'noindex, nofollow');
       r.headers.set('X-Content-Type-Options', 'nosniff');
@@ -118,9 +118,13 @@ export default {
       }
     }
   },
-  // dove c'è il database (endero.men), ogni notte via le richieste più vecchie di 24 mesi dall'ultima, come dice
-  // l'informativa privacy (worker/conservazione.mjs)
+  // dove c'è il database (endero.men), due cron (wrangler.sito.toml). Ogni quarto d'ora (RIMANDA_CRON) gli ordini pagati
+  // che non sono arrivati a Endero si rimandano (worker/ordine.mjs, rimandaOrdini); ogni notte, con l'altro, anche via
+  // le richieste più vecchie di 24 mesi dall'ultima, come dice l'informativa privacy (worker/conservazione.mjs)
   async scheduled(evento, env, ctx) {
-    if (env.DB) ctx.waitUntil(Promise.all([dimentica(env.DB), pulisciOrdini(env.DB)]));
+    if (!env.DB) return;
+    const lavori = [rimandaOrdini(env)];
+    if (evento?.cron !== RIMANDA_CRON) lavori.push(dimentica(env.DB), pulisciOrdini(env.DB));
+    ctx.waitUntil(Promise.all(lavori));
   },
 };
