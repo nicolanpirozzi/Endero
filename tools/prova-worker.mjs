@@ -274,15 +274,17 @@ console.log('L\'ordine del configuratore');
     // la pagina la riceve con il totale (revisione del 2026-11-29: la pagina può aver contato con un'altra ora)
     const fine = Date.parse(JSON.parse(readFileSync(join(RADICE, 'contenuti/it/promo.json'), 'utf8')).fine);
     const veroAdesso = Date.now;
-    for (const [quando, unitario, totale, nome] of [[fine - 1000, '5600', 28000, 'un secondo prima della fine: Promo Natale, 30%'], [fine, '6800', 34000, 'alla fine: sconto per quantità, 15%']]) {
+    // (e 4 camicie durante la Promo: lo sconto per quantità, che da 4 è il 15% dal 2026-11-29, prima il 10%)
+    for (const [quando, unitario, totale, nome, quante = 5] of [[fine - 1000, '5600', 28000, 'un secondo prima della fine: Promo Natale, 30%'], [fine, '6800', 34000, 'alla fine: sconto per quantità, 15%'],
+      [fine - 1000, '6800', 27200, 'durante la Promo Natale: sconto per quantità, 15%', 4]]) {
       Date.now = () => quando;
       try {
-        j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: '5' }] })).json();
+        j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: String(quante) }] })).json();
       } finally {
         Date.now = veroAdesso;
       }
       riga = db.prepare('SELECT totale_centesimi FROM ordini ORDER BY n DESC').get();
-      controlla(`5 camicie, ${nome}; la risposta dà il totale salvato e l'ora del Worker`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === unitario && riga.totale_centesimi === totale && j.totale === totale && j.adesso === quando,
+      controlla(`${quante} camicie, ${nome}; la risposta dà il totale salvato e l'ora del Worker`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === unitario && riga.totale_centesimi === totale && j.totale === totale && j.adesso === quando,
         `${aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]')} ${riga.totale_centesimi} ${j.totale} ${j.adesso}`);
     }
   }
