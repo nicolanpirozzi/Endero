@@ -164,8 +164,8 @@
             {
               "id": "personalizzato",
               "nome": "Personalizzato",
-              "avviso": "Ordine minimo: 600 pezzi.",
-              "quantita_minima": 600
+              "avviso": "Su richiesta: contattaci per un'offerta dedicata.",
+              "su_richiesta": true
             }
           ]
         },
@@ -698,9 +698,21 @@
       "spedizione": "Spedizione",
       "ritiro": "Ritiro in laboratorio"
     },
+    "richiesta": {
+      "_nota": "Il riquadro per chiedere un'offerta dedicata (proprietario, 2026-11-29). «pezzi» è la sua frase; il resto sono frasi nostre, da far vedere al proprietario.",
+      "pezzi": "Contattaci per ordini superiori ai 100 pz per un'offerta dedicata.",
+      "bottone": "Il bottone personalizzato si fa su richiesta: contattaci per un'offerta dedicata.",
+      "whatsapp": "Scrivici su WhatsApp",
+      "email": "Scrivici per email",
+      "wa_pezzi": "Ciao Endero, vorrei un'offerta dedicata per {n} camicie su misura.",
+      "wa_bottone": "Ciao Endero, vorrei un'offerta dedicata per camicie su misura con il bottone personalizzato.",
+      "oggetto": "Offerta dedicata per camicie su misura"
+    },
     "carrello": {
       "_nota": "Più camicie in un ordine, anche diverse (proprietario, 2026-11-28: «Anche diverse»): nel passo Camicia si aggiunge un'altra camicia con tessuto e dettagli suoi; misure, dati e spedizione si danno una volta sola. «massimo»: quante camicie diverse al più in un ordine (scelta nostra), ognuna con la sua quantità.",
       "massimo": 10,
+      "massimo_pezzi": 100,
+      "_massimo_pezzi": "Proprietario, 2026-11-29: oltre 100 camicie nell'ordine (sommate) l'ordine online si ferma («Si ferma: solo contatto») e compare la sua frase «Contattaci per ordini superiori ai 100 pz per un'offerta dedicata», con i tasti WhatsApp ed email; il bottone personalizzato «Solo su richiesta», con lo stesso riquadro. Testi in scheda.richiesta.",
       "titolo": "Le tue camicie",
       "camicia": "Camicia {n}",
       "quante": "× {q}",
@@ -735,7 +747,8 @@
       "asola_colore": "Scegli il colore dell'asola.",
       "camicie_troppe": "Puoi ordinare da 1 a {n} camicie diverse in un ordine.",
       "camicie": "In una delle camicie c'è qualcosa da sistemare.",
-      "bottone_minimo": "Il bottone personalizzato si ordina da 600 pezzi in su: aumenta la quantità o scegli un altro bottone.",
+      "bottone_richiesta": "Il bottone personalizzato si fa su richiesta: contattaci per un'offerta dedicata, o scegli un altro bottone.",
+      "pezzi_troppi": "Contattaci per ordini superiori ai 100 pz per un'offerta dedicata.",
       "iniziali_posizione": "Scegli dove ricamare le iniziali.",
       "iniziali_lettere": "Scrivi da 1 a 3 lettere.",
       "iniziali_colore": "Scegli il colore del filo.",

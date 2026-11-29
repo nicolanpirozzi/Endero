@@ -303,11 +303,15 @@ console.log('L\'ordine del configuratore');
   controlla('più di 10 camicie diverse: rifiutato con una frase', j.ok === false && typeof j.errori?.camicie === 'string', JSON.stringify(j.errori));
   j = await (await manda(env, { ...ORDINE, camicie: [CAMICIA_A, { ...CAMICIA_B, tessuto: 'z999' }] })).json();
   controlla('una camicia sbagliata nell\'elenco: l\'errore sotto il suo numero', j.ok === false && Array.isArray(j.errori?.camicie) && !!j.errori.camicie[1]?.tessuto && !Object.keys(j.errori.camicie[0]).length, JSON.stringify(j.errori));
-  j = await (await manda(env, { ...ORDINE, camicie: [{ ...CAMICIA_A, bottone: 'personalizzato', quantita: '300' }, { ...CAMICIA_B, bottone: 'personalizzato', quantita: '299' }] })).json();
-  controlla('bottone personalizzato: 300 + 299 camicie non bastano (minimo 600 sull\'ordine)', j.ok === false && !!j.errori?.bottone, JSON.stringify(j.errori));
-  j = await (await manda(env, { ...ORDINE, camicie: [{ ...CAMICIA_A, bottone: 'personalizzato', quantita: '300', prezzo: '1', sconto: '99' }, { ...CAMICIA_B, bottone: 'personalizzato', quantita: '300' }] })).json();
+  // il bottone personalizzato solo su richiesta e al più 100 camicie online (proprietario, 2026-11-29): il Worker
+  // rifiuta da sé, anche se la pagina li lasciasse passare
+  j = await (await manda(env, { ...ORDINE, camicie: [{ ...CAMICIA_A, bottone: 'personalizzato', quantita: '1' }, CAMICIA_B] })).json();
+  controlla('bottone personalizzato: rifiutato (solo su richiesta)', j.ok === false && !!j.errori?.bottone, JSON.stringify(j.errori));
+  j = await (await manda(env, { ...ORDINE, camicie: [{ ...CAMICIA_A, quantita: '60' }, { ...CAMICIA_B, quantita: '41' }] })).json();
+  controlla('60 + 41 camicie: rifiutato (oltre 100 si chiede un\'offerta)', j.ok === false && !!j.errori?.pezzi, JSON.stringify(j.errori));
+  j = await (await manda(env, { ...ORDINE, camicie: [{ ...CAMICIA_A, quantita: '60', prezzo: '1', sconto: '99' }, { ...CAMICIA_B, quantita: '40' }] })).json();
   riga = db.prepare('SELECT * FROM ordini ORDER BY n DESC').get();
-  controlla('bottone personalizzato: 300 + 300 vanno; i campi inventati dentro una camicia si buttano', j.ok && !('prezzo' in JSON.parse(riga.ordine).camicie[0]) && riga.quantita === 600, JSON.stringify(j).slice(0, 200));
+  controlla('60 + 40 camicie vanno; i campi inventati dentro una camicia si buttano', j.ok && !('prezzo' in JSON.parse(riga.ordine).camicie[0]) && riga.quantita === 100, JSON.stringify(j).slice(0, 200));
 
   // ordini sbagliati: niente salvato, niente Stripe
   const primaS = aStripe.length, primaO = quanti(db);

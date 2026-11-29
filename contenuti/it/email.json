@@ -139,7 +139,9 @@
       "_pagato": "Ordini di prova, nell'email a Endero (revisione del 2026-11-29): «pagato» sotto il titolo e «pagamento» alla voce Pagamento, al posto di «Pagato con Stripe», che per un ordine di prova non era vero. Frasi nostre, da far vedere al proprietario.",
       "pagato": "Pagamento di prova, nessun addebito ({quando}).",
       "pagamento": "Di prova, nessun addebito",
-      "al_cliente": "Questo è un ordine di prova: non ti abbiamo addebitato nulla e la camicia non viene cucita."
+      "al_cliente": "Questo è un ordine di prova: non ti abbiamo addebitato nulla e la camicia non viene cucita.",
+      "_al_cliente_camicie": "Con più camicie, al plurale (controllo finale del 2026-11-29). Frase nostra, da far vedere al proprietario.",
+      "al_cliente_camicie": "Questo è un ordine di prova: non ti abbiamo addebitato nulla e le camicie non vengono cucite."
     },
     "al_cliente": {
       "oggetto": "Il tuo ordine Endero {numero}",

@@ -69,7 +69,7 @@ for (const n of [0, 1, 2, 3, 7, 8]) {
 }
 for (const p of UNA) controlla(`una sola: ${Object.keys(p)[0]} → 100 €`, conti(ordineCon(p)).righe[0].prezzo === 100, String(conti(ordineCon(p)).righe[0].prezzo));
 controlla('bottone «tinta su tinta» non è una personalizzazione', !personalizzazioni(BASE).includes('bottone'));
-controlla('bottone personalizzato sì (con 600 pezzi)', personalizzazioni(ordineCon({ bottone: 'personalizzato', quantita: '600' })).includes('bottone'));
+controlla('bottone personalizzato sì', personalizzazioni(ordineCon({ bottone: 'personalizzato', quantita: '1' })).includes('bottone'));
 controlla('un filato fatto di soli spazi non fa salire il prezzo (era un errore: contava come personalizzazione)', conti(ordineCon({ filato_bottone: '  ' })).righe[0].prezzo === 80 && !chiavi(errori(ordineCon({ filato_bottone: '  ' }))), String(conti(ordineCon({ filato_bottone: '  ' })).righe[0].prezzo));
 controlla('un tessuto del taschino con il taschino «no» non conta e sparisce dall\'ordine', conti(ordineCon({ taschino_tessuto: T2 })).righe[0].prezzo === 80 && ordinePulito(ordineCon({ taschino_tessuto: T2 })).camicie[0].taschino === null);
 
@@ -106,14 +106,16 @@ for (const [quando, adesso] of [['fuori dalla promo', DOPO], ['durante la promo'
 controlla('5 camicie da 80 € con la promo: 280 €', conti(ordineCon({ quantita: '5' }), { adesso: PRIMA }).totale === 28000);
 controlla('sconto() da solo: 5 camicie dopo la promo 15%, durante 30%', sconto(5, DOPO).percento === 15 && sconto(5, PRIMA).percento === 30 && sconto(5, PRIMA).promo);
 
-console.log('Bottone personalizzato: da 600 pezzi, contando tutte le camicie che lo hanno');
-controlla('con 599 si ferma', !!errori(ordineCon({ bottone: 'personalizzato', quantita: '599' })).bottone);
-controlla('con 600 va', !errori(ordineCon({ bottone: 'personalizzato', quantita: '600' })).bottone);
+console.log('Bottone personalizzato su richiesta, e al più 100 camicie online (proprietario, 2026-11-29)');
+controlla('bottone personalizzato: si ferma con qualunque quantità (1, 100, 600)', ['1', '100', '600'].every((q) => !!errori(ordineCon({ bottone: 'personalizzato', quantita: q })).bottone));
 const conBottone = (q) => ({ ...BASE, bottone: 'personalizzato', quantita: String(q) });
-controlla('due camicie diverse con 300 + 300: va', !errori({ ...BASE, camicie: [conBottone(300), { ...conBottone(300), collo: 'francese' }] }).bottone);
-controlla('300 + 299: si ferma, e l\'avviso è sul bottone', !!errori({ ...BASE, camicie: [conBottone(300), conBottone(299)] }).bottone);
-controlla('le camicie senza il bottone personalizzato non contano', !!errori({ ...BASE, camicie: [conBottone(599), { ...BASE, quantita: '50' }] }).bottone);
-controlla('con una quantità sbagliata l\'avviso è sulla quantità, non sul bottone', (() => { const e = errori(ordineCon({ bottone: 'personalizzato', quantita: 'x' })); return !!e.quantita && !e.bottone; })());
+controlla('con più camicie basta una con il bottone personalizzato: l\'avviso è sul bottone', !!errori({ ...BASE, camicie: [{ ...BASE, quantita: '2' }, conBottone(1)] }).bottone);
+controlla('tinta su tinta e contrasto vanno', !errori(ordineCon({ bottone: 'tinta' })).bottone && !errori(ordineCon({ bottone: 'contrasto' })).bottone);
+controlla('100 camicie: si ordinano', !errori(ordineCon({ quantita: '100' })).pezzi);
+controlla('101 camicie: si ferma, con la frase del proprietario', errori(ordineCon({ quantita: '101' })).pezzi === "Contattaci per ordini superiori ai 100 pz per un'offerta dedicata.");
+controlla('500 camicie: si ferma', !!errori(ordineCon({ quantita: '500' })).pezzi);
+controlla('60 + 40 camicie: si ordinano; 60 + 41: si ferma (si sommano)', !errori({ ...BASE, camicie: [{ ...BASE, quantita: '60' }, { ...BASE, quantita: '40' }] }).pezzi && !!errori({ ...BASE, camicie: [{ ...BASE, quantita: '60' }, { ...BASE, quantita: '41' }] }).pezzi);
+controlla('con una quantità sbagliata l\'avviso è sulla quantità, non sul massimo', (() => { const e = errori(ordineCon({ quantita: 'x' })); return !!e.quantita && !e.pezzi; })());
 
 console.log('Spedizione: gratis da 200 € di camicie compresi, contati dopo lo sconto');
 const sped = (q, p, modo = 'cinque') => dopo(ordineCon(...UNA.slice(0, p), SPEDIRE, { spedizione: modo, quantita: String(q) }));

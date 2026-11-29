@@ -652,7 +652,9 @@ export function ordinePerCliente(dati) {
     `${t.whatsapp}: ${whatsapp}`, '', t.firma, 'Endero', '', `${sito.contatti.via}, ${sito.contatti.citta} · ${sito.contatti.email}`].join('\n').replace(/\n{3,}/g, '\n\n');
   const P = dati.prova ? testi.ordine.prova : null;
   const oggetto = inRiga(`${P ? `${P.oggetto} ` : ''}${riempi(t.oggetto, { numero: dati.numero })}`);
-  return { oggetto, testo: P ? `${P.al_cliente}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima: `${P ? `${P.al_cliente} ` : ''}${saluto} ${t.testo}`, tipo: 'ordine', corpo, nota: piede, avviso: P?.al_cliente, testata }), allegati };
+  // (ordine di prova: la frase in cima, al plurale con più camicie)
+  const prova = P ? (capi > 1 ? P.al_cliente_camicie : P.al_cliente) : '';
+  return { oggetto, testo: P ? `${prova}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima: `${P ? `${prova} ` : ''}${saluto} ${t.testo}`, tipo: 'ordine', corpo, nota: piede, avviso: P ? prova : undefined, testata }), allegati };
 }
 
 /** A pagamento fatto: l'ordine a Endero e a Ennio, la conferma al cliente. Restituisce { endero, cliente }.

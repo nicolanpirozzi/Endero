@@ -45,6 +45,9 @@ export const SPEDIZIONI = S.spedizione.opzioni;
 export const CAMPI_CAMICIA = CAMPI.flatMap((c) => [c.nome, ...(c.se_si || []).map((f) => f.nome)]);
 /** Quante camicie diverse al più in un ordine. */
 export const MASSIMO_CAMICIE = S.carrello.massimo;
+/** Quante camicie in tutto, al più, si ordinano online: oltre si chiede un'offerta dedicata (proprietario, 2026-11-29:
+ *  «Contattaci per ordini superiori ai 100 pz per un'offerta dedicata», «Si ferma: solo contatto»). */
+export const MASSIMO_PEZZI = S.carrello.massimo_pezzi;
 export const PROMO = promo;
 // Le province italiane, sigla e nome (per il campo «Provincia»). Il nome serve a chi scrive «Roma» al posto di «RM»:
 // con il campo fermo a due lettere restava «RO», che è Rovigo, e l'ordine partiva così (revisione del 2026-11-26).
@@ -172,8 +175,8 @@ export function euro(centesimi) {
 export const lettere = (v) => pulito(v).toUpperCase().replace(/[\s.]/g, '');
 
 /**
- * Controlla una camicia: i campi del passo Camicia. Restituisce { campo: frase } (vuoto se va bene). Il minimo del
- * bottone personalizzato si conta sull'ordine intero (minimoBottoni), non qui: con più camicie ci si arriva sommandole.
+ * Controlla una camicia: i campi del passo Camicia. Restituisce { campo: frase } (vuoto se va bene). Il bottone su
+ * richiesta e il massimo di camicie si guardano sull'ordine intero (controllaOrdine), non qui.
  * @param {object} d   la camicia, piatta (i campi della pagina)
  * @param {object} [quali]  { tessuti: un Set con gli id dei tessuti che esistono (solo il Worker lo passa) }
  */
@@ -209,19 +212,20 @@ export function controllaCamicia(d, { tessuti = null } = {}) {
  * Il bottone con un ordine minimo (il personalizzato: «Ordine minimo 600 pz», 2026-11-28): si contano tutte le camicie
  * dell'ordine che lo hanno, anche diverse tra loro. La frase dell'avviso se sono meno del minimo, '' se va bene.
  */
-export function minimoBottoni(lista) {
-  for (const o of campo('bottone').opzioni) {
-    if (!o.quantita_minima) continue;
-    const n = lista.filter((c) => c?.bottone === o.id).reduce((t, c) => t + quanteDi(c), 0);
-    if (n > 0 && n < o.quantita_minima) return S.errori.bottone_minimo;
-  }
-  return '';
+export function bottoneSuRichiesta(lista) {
+  // il bottone personalizzato si fa solo su richiesta (proprietario, 2026-11-29: «Solo su richiesta»; prima si ordinava
+  // da 600 pezzi, ma oltre 100 camicie si chiede un'offerta e online non sarebbe mai arrivato)
+  const quali = new Set(campo('bottone').opzioni.filter((o) => o.su_richiesta).map((o) => o.id));
+  return lista.some((c) => quali.has(c?.bottone)) ? S.errori.bottone_richiesta : '';
 }
+/** Quante camicie in tutto, sommando le quantità valide. */
+export const pezziDi = (lista) => lista.reduce((t, c) => t + quanteDi(c), 0);
 
 /**
  * Controlla un passo, o tutto l'ordine. Restituisce { campo: frase } per ciò che non va (vuoto se va tutto bene).
  * Con più camicie (`d.camicie`), quelle che non vanno sono in `camicie`: un elenco con, per ogni camicia, i suoi
- * { campo: frase } (o, se le camicie sono zero o troppe, una frase sola); il minimo dei bottoni è in `bottone`.
+ * { campo: frase } (o, se le camicie sono zero o troppe, una frase sola); il bottone su richiesta è in `bottone`, le
+ * camicie oltre MASSIMO_PEZZI in `pezzi`.
  * @param {object} d        i dati piatti del modulo (e `camicie`, se ce ne sono più d'una)
  * @param {object} [quali]  { passo: 'camicia'|'misure'|'dati'|'spedizione'|'pagamento' (niente: tutti),
  *                           tessuti: un Set con gli id dei tessuti che esistono (solo il Worker lo passa) }
@@ -238,13 +242,15 @@ export function controllaOrdine(d, { passo = '', tessuti = null } = {}) {
       else {
         const per = lista.map((c) => controllaCamicia(c, { tessuti }));
         if (per.some((x) => Object.keys(x).length)) e.camicie = per;
-        const b = minimoBottoni(lista);
+        const b = bottoneSuRichiesta(lista);
         if (b) e.bottone = b;
+        if (pezziDi(lista) > MASSIMO_PEZZI) e.pezzi = E.pezzi_troppi;
       }
     } else {
       Object.assign(e, controllaCamicia(d, { tessuti }));
-      const b = !e.quantita && !e.bottone ? minimoBottoni([d]) : '';
+      const b = !e.bottone ? bottoneSuRichiesta([d]) : '';
       if (b) e.bottone = b;
+      if (!e.quantita && pezziDi([d]) > MASSIMO_PEZZI) e.pezzi = E.pezzi_troppi;
     }
   }
   if (tutto || passo === 'misure') {

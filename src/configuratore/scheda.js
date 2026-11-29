@@ -21,7 +21,7 @@
 //   è l'orologio, gli si chiede di ricaricare la pagina).
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
 import testi from '../../contenuti/it/configuratore.json';
-import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, sconto as scontoPer, euro, PROMO, promoAttiva } from './ordine.mjs';
+import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, MASSIMO_PEZZI, pezziDi, bottoneSuRichiesta, sconto as scontoPer, euro, PROMO, promoAttiva } from './ordine.mjs';
 import { voce, finestraAperta, finestraChiusa, voceFinestraTolta } from './cronologia.mjs';
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
@@ -139,6 +139,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const qui = Array.isArray(e.camicie) ? { ...(e.camicie[corrente] || {}) } : {};
     if (Array.isArray(e.camicie) && e.camicie.some((x, i) => i !== corrente && x && Object.keys(x).length)) qui._altre = '1';
     if (typeof e.camicie === 'string') qui._camicie = e.camicie;
+    if (e.pezzi) qui._pezzi = e.pezzi;
     if (e.bottone) {
       if (d.bottone === 'personalizzato') qui.bottone = qui.bottone || e.bottone;
       else qui._bottone = e.bottone;
@@ -404,8 +405,34 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (elenco.length) elenco[corrente] = valoriCamicia();
     const c = prezzi();
     mostraCarrello(c);
+    mostraRichiesta();
     camicia();
     if (attivo === 'pagamento') riepilogo();
+  }
+
+  // ------------------------------------------------------------------ l'offerta dedicata
+  // Oltre MASSIMO_PEZZI camicie nell'ordine, o con il bottone personalizzato, l'ordine online si ferma e il riquadro
+  // dice di contattare Endero, con WhatsApp (il messaggio dice già quante camicie) ed email (proprietario, 2026-11-29:
+  // «Contattaci per ordini superiori ai 100 pz per un'offerta dedicata», «Si ferma: solo contatto», bottone «Solo su
+  // richiesta»). Lo stesso controllo lo fa il Worker (controllaOrdine).
+  const R = S.richiesta || {};
+  const boxRichiesta = form.querySelector('[data-richiesta]');
+  let richiestaPrima = '';
+  function mostraRichiesta() {
+    if (!boxRichiesta) return;
+    const lista = camicieOra();
+    const n = pezziDi(lista);
+    const quale = n > MASSIMO_PEZZI ? 'pezzi' : bottoneSuRichiesta(lista) ? 'bottone' : '';
+    boxRichiesta.hidden = !quale;
+    // oltre le 100 camicie vale l'offerta dedicata: la riga che dice quanto manca allo sconto non serve
+    if (quale === 'pezzi' && spinta) spinta.hidden = true;
+    if (quale) {
+      boxRichiesta.querySelector('[data-richiesta-testo]').textContent = R[quale];
+      const wa = boxRichiesta.querySelector('[data-richiesta-wa]');
+      wa.href = `${wa.dataset.wa}?text=${encodeURIComponent((quale === 'pezzi' ? R.wa_pezzi : R.wa_bottone).replace('{n}', n))}`;
+      if (quale !== richiestaPrima) annuncia(R[quale]);
+    }
+    richiestaPrima = quale;
   }
 
   // ------------------------------------------------------------------ l'elenco delle camicie, «Aggiungi»
@@ -692,6 +719,14 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (r.top < su) scorri(r.top - su);
     else if (r.bottom > giu) scorri(Math.min(r.bottom - giu, r.top - su));
   }
+  /** Porta in vista un riquadro, sotto la testata e sopra il fondo con i tasti. */
+  function portaInVista(blocco) {
+    const r = blocco.getBoundingClientRect();
+    const su = Math.max(testata(), 0) + 16;
+    const giu = (fondo?.getBoundingClientRect().top || innerHeight) - 12;
+    if (r.top < su) scorri(r.top - su);
+    else if (r.bottom > giu) scorri(Math.min(r.bottom - giu, r.top - su));
+  }
   /** Gli avvisi di un passo; vero se il passo va bene. Con `fuoco` porta al primo campo sbagliato. */
   function controllaPasso(passo, { fuoco = true } = {}) {
     const e = errori(passo);
@@ -706,6 +741,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       const altro = Object.keys(e).find((k) => k.startsWith('_'));
       if (!altro) return true;
       const lista = camicieOra();
+      if (e._pezzi) {
+        // troppe camicie per l'ordine online: il riquadro con i contatti, in vista
+        mostraRichiesta();
+        if (fuoco && boxRichiesta) { boxRichiesta.querySelector('[data-richiesta-wa]')?.focus({ preventScroll: true }); portaInVista(boxRichiesta); }
+        return false;
+      }
       if (e._altre) {
         // un'altra camicia dell'elenco non va: si apre lei, con i suoi avvisi
         const k = lista.findIndex((x, i) => i !== corrente && Object.keys(controllaCamicia(x)).length);

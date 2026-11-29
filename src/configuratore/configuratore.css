@@ -1904,6 +1904,13 @@ html:not(.js) .configura__fondo {
   white-space: nowrap;
 }
 
+/* il nome va a capo se non ci sta: con i caratteri del browser molto ingranditi «Camicia 4» restava tagliato («Camic»;
+   controllo finale del 29) */
+.carrello__nome > span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .carrello__quante {
   font-weight: 500;
   color: var(--tenue);
@@ -2882,4 +2889,39 @@ html:not(.js) .configura__fondo {
 .contatore__numero:focus-visible {
   border-radius: 8px;
   background: rgba(251, 249, 244, 0.1);
+}
+
+/* ------------------------------------------------------------------ l'offerta dedicata */
+/* Oltre 100 camicie nell'ordine, o con il bottone personalizzato, l'ordine online si ferma e qui si chiede un'offerta
+   (proprietario, 2026-11-29): la sua frase e due tasti, WhatsApp ed email, larghi quanto serve per il dito. */
+.richiesta {
+  margin: 4px 0 20px;
+  padding: 16px;
+  border: 1px solid rgba(251, 249, 244, 0.32);
+  border-radius: 16px;
+  background: rgba(251, 249, 244, 0.08);
+}
+
+.richiesta[hidden] {
+  display: none;
+}
+
+.richiesta__testo {
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.richiesta__tasti {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.richiesta__tasto {
+  flex: 1 1 12rem;
+  justify-content: center;
+  min-height: 44px;
+  text-align: center;
 }

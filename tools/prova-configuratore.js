@@ -824,18 +824,28 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     a = await page.evaluate(() => document.getElementById('finestra-tessuti').querySelector('[data-per]').textContent);
     await colore(page, 'asola_colore', 5);
     controlla(`${formato}: 3 personalizzazioni (taschino, asola, iniziali) + bottone contrasto → 120 €`, (await prezzo()) === euro(120), await prezzo());
-    // bottone personalizzato sotto i 600 pezzi
+    // il bottone personalizzato solo su richiesta, e al più 100 camicie online (proprietario, 2026-11-29: «Contattaci per
+    // ordini superiori ai 100 pz per un'offerta dedicata», «Si ferma: solo contatto», bottone «Solo su richiesta»)
+    const richiesta = () => page.evaluate(() => { const b = document.querySelector('[data-richiesta]'); return { visto: !!b && !b.hidden && b.getBoundingClientRect().height > 0, testo: b?.querySelector('[data-richiesta-testo]')?.textContent || '', wa: b?.querySelector('[data-richiesta-wa]')?.getAttribute('href') || '', email: b?.querySelector('[data-richiesta-email]')?.getAttribute('href') || '' }; });
     await sceglieRadio(page, 'bottone', 'personalizzato');
     a = await page.evaluate(() => [...document.querySelectorAll('.voce__avviso')].filter((x) => !x.hidden).map((x) => x.textContent).join());
-    controlla(`${formato}: «Personalizzato» mostra «Ordine minimo: 600 pezzi.»`, a === 'Ordine minimo: 600 pezzi.', a);
+    controlla(`${formato}: «Personalizzato» mostra «${a}»`, /su richiesta/i.test(a), a);
+    let r = await richiesta();
+    controlla(`${formato}: con il bottone personalizzato compare il riquadro per l'offerta dedicata, con WhatsApp ed email`, r.visto && /bottone personalizzato/i.test(r.testo) && /^https:\/\/wa\.me\/\d+\?text=/.test(r.wa) && /bottone%20personalizzato/.test(r.wa) && /^mailto:/.test(r.email), JSON.stringify(r));
     await avanti(page);
     v = await avviso(page, 'bottone');
-    controlla(`${formato}: con 1 camicia «Continua» si ferma: «${v.testo}»`, /600 pezzi/.test(v.testo) && v.invalido && (await stato(page)).passi.join() === 'camicia', JSON.stringify(v));
-    await page.fill('#campo-quantita', '600');
-    v = await avviso(page, 'bottone');
-    controlla(`${formato}: scrivendo 600 camicie l'avviso del bottone sparisce subito`, !v.testo && !v.invalido, JSON.stringify(v));
-    s = await stato(page);
-    controlla(`${formato}: 600 camicie × 120 € con lo sconto del ${scontoPer(600)}% = ${euro(600 * scontato(120, 600))} nel totale`, s.totale === euro(600 * scontato(120, 600)), s.totale);
+    controlla(`${formato}: con il bottone personalizzato «Continua» si ferma: «${v.testo}»`, /su richiesta/.test(v.testo) && v.invalido && (await stato(page)).passi.join() === 'camicia', JSON.stringify(v));
+    await sceglieRadio(page, 'bottone', 'contrasto');
+    await page.fill('#campo-quantita', '100');
+    r = await richiesta();
+    controlla(`${formato}: 100 camicie con il bottone a contrasto: niente riquadro`, !r.visto, JSON.stringify(r));
+    await page.fill('#campo-quantita', '120');
+    r = await richiesta();
+    controlla(`${formato}: 120 camicie: la frase del proprietario e WhatsApp con «120 camicie» già scritto`, r.visto && r.testo === "Contattaci per ordini superiori ai 100 pz per un'offerta dedicata." && /120%20camicie/.test(r.wa), JSON.stringify(r));
+    await avanti(page);
+    a = await page.evaluate(() => ({ passi: [...document.querySelectorAll('[data-passo]')].filter((x) => !x.hidden).map((x) => x.dataset.passo).join(), fuoco: document.activeElement?.matches?.('[data-richiesta-wa]') }));
+    controlla(`${formato}: 120 camicie: «Continua» si ferma e il fuoco va su WhatsApp`, a.passi === 'camicia' && a.fuoco, JSON.stringify(a));
+    await sceglieRadio(page, 'bottone', 'personalizzato');
     // 999 e oltre
     await page.fill('#campo-quantita', '999');
     a = await page.evaluate(() => ({ piu: document.querySelector('[data-quanti="1"]').disabled, totale: document.querySelector('[data-conto-totale]').textContent, largo: document.documentElement.scrollWidth <= innerWidth }));

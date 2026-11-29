@@ -178,8 +178,25 @@ function aggiungi(S) {
     <p class="nascosto" role="status" data-annuncio></p>`;
 }
 
+/** Il riquadro per chiedere un'offerta dedicata (proprietario, 2026-11-29): oltre 100 camicie nell'ordine o con il
+ *  bottone personalizzato l'ordine online si ferma e qui ci sono la frase e i tasti WhatsApp ed email. Lo accende lo
+ *  script (src/configuratore/scheda.js), che scrive nel messaggio di WhatsApp quante camicie. */
+function richiesta(S, contatti = {}) {
+  const R = S.richiesta;
+  if (!R || !contatti.whatsapp_link) return '';
+  const wa = `${contatti.whatsapp_link}?text=${encodeURIComponent(R.wa_bottone)}`;
+  const posta = `mailto:${contatti.email}?subject=${encodeURIComponent(R.oggetto)}`;
+  return `<div class="richiesta" data-richiesta hidden>
+      <p class="richiesta__testo" data-richiesta-testo>${esc(R.pezzi)}</p>
+      <div class="richiesta__tasti">
+        <a class="pillola pillola--chiara richiesta__tasto" href="${esc(wa)}" target="_blank" rel="noopener" data-richiesta-wa data-wa="${esc(contatti.whatsapp_link)}">${esc(R.whatsapp)}</a>
+        <a class="pillola pillola--vetro richiesta__tasto" href="${esc(posta)}" data-richiesta-email>${esc(R.email)}</a>
+      </div>
+    </div>`;
+}
+
 /** I cinque passi, in ordine. Senza script si leggono uno sotto l'altro. */
-function passi(S, tessuti, turnstile, prova = false) {
+function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
   const P = Object.fromEntries(S.passi.map((p) => [p.id, p]));
   const testa = (p) => `<h2 class="passo__titolo" id="passo-${p.id}-titolo" tabindex="-1">${t(p.titolo)}</h2>${p.testo ? `<p class="passo__testo">${t(p.testo)}</p>` : ''}`;
   const sezione = (p, dentro) => `<section class="passo" id="passo-${p.id}" data-passo="${p.id}" aria-labelledby="passo-${p.id}-titolo">
@@ -196,6 +213,7 @@ function passi(S, tessuti, turnstile, prova = false) {
     sezione(P.camicia, `${carrello(S)}<div class="voci">
       ${S.camicia.campi.map((c) => voceCamicia(c, S, tessuti)).join('\n      ')}
     </div>
+    ${richiesta(S, contatti)}
     ${aggiungi(S)}`),
     sezione(P.misure, `${g ? `<button class="collegamento configura__come" type="button" data-apri-passi aria-haspopup="dialog">${esc(g.riapri)}</button>
     <noscript><div class="configura__senza-script">${passiMisura}</div></noscript>` : ''}
@@ -367,7 +385,7 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
     </nav>
     <div class="modulo__esca" aria-hidden="true"><label>Non compilare<input type="text" name="sito_web" tabindex="-1" autocomplete="off"></label></div>
     <div class="configura__passi" data-passi>
-  ${passi(S, tessuti, risorse.turnstile, risorse.pagamentoProva)}
+  ${passi(S, tessuti, risorse.turnstile, risorse.pagamentoProva, sito.contatti)}
     </div>
     <div class="configura__grazie" data-grazie hidden>
       <span class="configura__grazie-segno" aria-hidden="true">${ICONA.spunta}</span>

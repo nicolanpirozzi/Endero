@@ -181,6 +181,9 @@ console.log('Ordine del configuratore (dati inventati)');
     const d2 = { ...dati, ordine: o2, pagatoCentesimi: 23400, totaleCentesimi: 23400, miniature: [M, M],
       tessutiVeri: { ...dati.tessutiVeri, t0201: { articolo: 'Secondo Finto', codice: 'F-2' }, t0502: { articolo: 'Terzo Finto', codice: 'F-3', cartella: 'Cartella Finta' } } };
     const e2 = ordinePerEndero(d2), c2 = ordinePerCliente(d2);
+    // ordine di prova con più camicie: la frase in cima al plurale (controllo finale del 29); con una camicia com'era
+    const c2p = ordinePerCliente({ ...d2, prova: true }), c1p = ordinePerCliente({ ...d2, ordine: { ...o2, camicie: [camicia2] }, prova: true });
+    controlla('pagamento di prova con più camicie: «le camicie non vengono cucite», con una «la camicia non viene cucita»', c2p.testo.includes('le camicie non vengono cucite') && c2p.html.includes('le camicie non vengono cucite') && !c2p.testo.includes('la camicia non viene cucita') && c1p.testo.includes('la camicia non viene cucita'));
     controlla('più camicie, a Endero: il nome vero di ogni tessuto e le note per il corriere', /Articolo Finto · F-1/.test(e2.html) && /Secondo Finto · F-2/.test(e2.html) && /Terzo Finto · F-3/.test(e2.html) && /Citofono Prova/.test(e2.html) && /Taglia 41/.test(e2.html));
     controlla('più camicie, al cliente: nomi del sito, mai quelli veri, niente note né taglia', !/Articolo Finto|Secondo Finto|Terzo Finto|F-1|F-2|F-3|Cartella Finta|Citofono|Taglia 41/.test(c2.html + c2.testo) && /Popeline bianco/.test(c2.html));
     controlla('più camicie, a Endero: «Camicia 1 di 2» e «Camicia 2 di 2», ognuna con la sua foto e i suoi tessuti', /Camicia 1 di 2/.test(e2.html) && /Camicia 2 di 2/.test(e2.html) && e2.html.includes('src="cid:camicia-endero"') && e2.html.includes('src="cid:camicia-endero-2"') && /t0201\.webp/.test(e2.html) && /t0502\.webp/.test(e2.html));
