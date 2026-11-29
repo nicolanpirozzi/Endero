@@ -51,10 +51,13 @@ const avviso = async (page, nome) => { await page.waitForTimeout(60); return pag
   return { testo: riga.textContent, invalido: el.getAttribute('aria-invalid') === 'true', sotto: r.height > 0 && r.top >= a.top, dentro: r.right <= innerWidth + 1 };
 }, nome); };
 const euro = (n) => `${n.toLocaleString('it-IT')} €`;
-// sconti per quantità (2026-11-28) e Promo Natale (fino al 6 gennaio 2027): le stesse regole di src/configuratore/ordine.mjs
-const PROMO = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contenuti/it/promo.json'), 'utf8'));
-const promoOra = () => PROMO.attiva !== false && Date.now() < Date.parse(PROMO.fine);
-const scontoPer = (n) => Math.max(n >= 10 ? 20 : n >= 5 ? 15 : n >= 3 ? 10 : 0, promoOra() && n >= PROMO.da ? PROMO.sconto : 0);
+// sconti per quantità (2026-11-28) e Promo Natale (fino al 6 gennaio 2027): le stesse regole di src/configuratore/ordine.mjs,
+// con le soglie lette dai testi (prezzi.sconti e promo.json), come le legge la pagina
+const leggiJson = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
+const PROMO = leggiJson('contenuti/it/promo.json');
+const SCONTI = leggiJson('contenuti/it/configuratore.json').scheda.prezzi.sconti;
+const promoOra = (adesso = Date.now()) => PROMO.attiva !== false && adesso < Date.parse(PROMO.fine);
+const scontoPer = (n, adesso = Date.now()) => Math.max(0, ...SCONTI.filter((x) => n >= x.da).map((x) => x.sconto), promoOra(adesso) && n >= PROMO.da ? PROMO.sconto : 0);
 const scontato = (prezzo, n) => prezzo * (100 - scontoPer(n)) / 100;
 const valore = (page, nome) => page.evaluate((n) => document.querySelector(`form[data-configuratore] [name="${n}"]:is([type=radio]:checked, :not([type=radio]))`)?.value ?? '', nome);
 // si tocca la scritta della scelta, come una persona (il fondo con i tasti, che resta in vista, può coprire la riga: Playwright scorre finché la trova libera)
@@ -104,6 +107,149 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     });
     return { contesto, page, errori };
   };
+  const fine = async () => {
+    await browser.close();
+    console.log(`\n${passati} passati, ${falliti.length} falliti`);
+    if (falliti.length) { console.log(falliti.map((f) => ' - ' + f).join('\n')); process.exitCode = 1; }
+  };
+
+  // ------------------------------------------------ dalla revisione del 2026-11-29 (le prove sono in fondo, `revisione`)
+  /** Un ordine già scritto nella memoria della scheda, come lo scrive scheda.js (salva), per arrivare in fretta al punto
+   *  da provare: una camicia per ogni quantità di `quante`, ognuna con un tessuto diverso, aperto sul passo `passo`, con
+   *  il ritiro in laboratorio (la pagina si apre di nuovo: vale anche come ricarica sul passo). */
+  async function ordinePronto(page, quante, { passo = 'pagamento', dove = '?senza-passi' } = {}) {
+    await page.goto(PAGINA + '?senza-passi', { waitUntil: 'networkidle' });
+    await page.evaluate(({ quante, passo, MISURE }) => {
+      const form = document.querySelector('form[data-configuratore]');
+      const NON = new Set(['privacy', 'sito_web', 'cf-turnstile-response', 'cerca']);
+      const v = {};
+      for (const el of form.elements) {
+        if (!el.name || NON.has(el.name) || el.disabled) continue;
+        if (el.type === 'radio') { if (el.checked) v[el.name] = el.value; } else if (el.type !== 'checkbox' && el.type !== 'submit' && el.type !== 'button') v[el.name] = el.value;
+      }
+      const nomi = new Set([...form.querySelectorAll('[data-passo="camicia"] [name]')].map((x) => x.name));
+      const tessuti = [...document.querySelectorAll('#finestra-tessuti .campione')].map((x) => x.dataset.id);
+      const camicie = quante.map((q, k) => ({ ...Object.fromEntries(Object.entries(v).filter(([n]) => nomi.has(n))), tessuto: tessuti[k * 7], quantita: String(q) }));
+      Object.assign(v, camicie.at(-1), MISURE, { nome: 'Mario Rossi', telefono: '333 123 4567', email: 'mario.rossi@gmail.com', spedizione: 'ritiro' });
+      sessionStorage.setItem('endero-configuratore', JSON.stringify({ v, passo, fino: 4, camicie, corrente: camicie.length - 1 }));
+    }, { quante, passo, MISURE });
+    await page.goto(PAGINA + dove, { waitUntil: 'networkidle' });
+  }
+  const consenso = (page) => page.locator('.configura__consenso label').click({ position: { x: 10, y: 10 } });
+  const contiInVista = (page) => page.evaluate(() => ({
+    totale: document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' '),
+    conti: [...document.querySelectorAll('[data-conti-righe] .conti__riga')].map((x) => x.textContent.replace(/\s+/g, ' ').trim()).join(' | '),
+    esito: document.querySelector('[data-esito]').textContent.replace(/\s/g, ' '),
+    spinta: document.querySelector('[data-spinta]').textContent,
+    tasto: !document.querySelector('[data-avanti]').disabled,
+  }));
+  const voci = (page) => page.evaluate(() => [...document.querySelectorAll('.carrello__voce')].map((x) => x.querySelector('.carrello__dettagli').textContent));
+  // il Worker finto, che fa i conti con la sua ora (camicie senza personalizzazioni, ritiro: 80 € meno lo sconto)
+  const totaleFinto = (corpo, adesso) => { const q = corpo.camicie.reduce((t, c) => t + Number(c.quantita), 0); return q * 80 * (100 - scontoPer(q, adesso)); };
+  // le schermate per il proprietario (SCHERMATE_PROPRIETARIO=cartella)
+  const perLui = async (page, nome) => { if (process.env.SCHERMATE_PROPRIETARIO) { fs.mkdirSync(process.env.SCHERMATE_PROPRIETARIO, { recursive: true }); await page.screenshot({ path: path.join(process.env.SCHERMATE_PROPRIETARIO, nome + '.png') }); } };
+  async function revisione() {
+    console.log('\nDalla revisione del 2026-11-29: miniature dopo una ricarica, «Togli», «Aggiungi», la barra in fondo, la fine della Promo');
+    const FINE = Date.parse(PROMO.fine);
+
+    // (1) la Promo Natale finisce con la pagina aperta sul Pagamento e il consenso già spuntato (l'orologio della pagina
+    // portato a dieci minuti dalla fine): il riepilogo restava al 30% e il Worker faceva pagare di più
+    if (PROMO.attiva !== false) {
+      const prova = async (titolo, fai) => {
+        const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
+        const ordini = [];
+        await page.route('**/api/ordine', (r) => { ordini.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: '/stripe-finto/sessione' }) }); });
+        await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+        await page.clock.install({ time: new Date(FINE - 10 * 60000) });
+        await ordinePronto(page, [5]);
+        await consenso(page);
+        const c = await contiInVista(page);
+        controlla(`${titolo}: dieci minuti prima della fine, 5 camicie e il consenso spuntato: Promo 30%, ${c.totale}`, c.totale === euro(280) && /Promo Natale: sconto 30%/.test(c.conti), JSON.stringify(c));
+        await fai(page, ordini);
+        controlla(`${titolo}: nessun errore nella console`, !errori.length, errori.join(' | ').slice(0, 300));
+        await contesto.close();
+      };
+      await prova('fine della Promo, pagina ferma', async (page, ordini) => {
+        // il controllo di ogni minuto: si va avanti di undici minuti senza toccare nulla
+        await page.clock.fastForward('11:00');
+        await page.waitForTimeout(300);
+        const c = await contiInVista(page);
+        controlla(`fine della Promo, pagina ferma: i conti si rifanno da soli (${c.totale}, «${c.conti.split(' | ')[1]}») e si dice perché («${c.esito}»), senza mandare nulla`, c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && /Totale ?340 €/.test(c.conti) && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €/.test(c.esito) && ordini.length === 0 && !/Promo/.test(c.spinta), JSON.stringify(c));
+      });
+      await prova('fine della Promo, computer addormentato', async (page) => {
+        // i timer fermi (pauseAt), l'ora oltre la fine: tornando sulla pagina (visibilitychange) i conti si rifanno
+        await page.clock.pauseAt(new Date(FINE - 5 * 60000));
+        await page.clock.setSystemTime(new Date(FINE + 30000));
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        const c = await contiInVista(page);
+        await page.clock.resume();
+        controlla(`fine della Promo, computer addormentato: tornando sulla pagina i conti si rifanno (${c.totale})`, c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti), JSON.stringify(c));
+      });
+      await prova('fine della Promo, clic prima del controllo', async (page, ordini) => {
+        // l'ora oltre la fine e nessun timer partito: il clic su «Vai al pagamento» si ferma, con il totale nuovo
+        await page.clock.pauseAt(new Date(FINE - 5 * 60000));
+        await page.clock.setSystemTime(new Date(FINE + 30000));
+        await page.evaluate(() => document.querySelector('[data-avanti]').click());   // (con l'orologio fermo: senza le attese di Playwright)
+        const c = await contiInVista(page);
+        await page.clock.resume();
+        controlla(`fine della Promo, clic prima del controllo: l'ordine non parte, «${c.esito}», riepilogo e barra a ${c.totale}`, ordini.length === 0 && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €/.test(c.esito) && c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && c.tasto, JSON.stringify(c));
+        if (ordini.length) return;      // (è già partito: il resto non si può provare)
+        await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 15000 }).catch(() => {}), avanti(page)]);
+        controlla('fine della Promo, clic prima del controllo: al clic dopo l\'ordine parte e si apre il pagamento', ordini.length === 1 && /stripe-finto/.test(page.url()), `${ordini.length} ${page.url()}`);
+      });
+
+      // (1c) l'orologio del telefono è indietro: il Worker rimanda un totale diverso, con la sua ora. Il pagamento non si
+      // apre, i conti si rifanno con l'ora del Worker; al clic dopo si paga l'ordine già salvato, o se ne manda un altro
+      // se il cliente ha cambiato qualcosa
+      const ORA_WORKER = FINE + 30 * 60000;          // per il Worker mezz'ora dopo la fine, per il telefono un'ora prima
+      for (const [formato, opzioni] of [FORMATI[2], FORMATI[0]]) {
+        const { contesto, page, errori } = await nuovo(opzioni);
+        const ordini = [], mandate = [];
+        await page.route('**/api/ordine', (r) => {
+          const corpo = JSON.parse(r.request().postData() || '{}');
+          ordini.push(corpo);
+          const n = ordini.length;
+          return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: `/stripe-finto/sessione-${n}`, miniature: { o: String(n).repeat(32), t: 'a'.repeat(32) }, totale: totaleFinto(corpo, ORA_WORKER), adesso: ORA_WORKER }) });
+        });
+        await page.route('**/api/miniatura', (r) => { mandate.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+        await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+        await page.clock.install({ time: new Date(FINE - 60 * 60000) });
+        await ordinePronto(page, [5]);
+        await consenso(page);
+        let c = await contiInVista(page);
+        const prima = c.totale;
+        await avanti(page);
+        await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(400);
+        // (se il pagamento si è aperto, il resto non si può provare)
+        const aperto = /stripe-finto/.test(page.url());
+        c = aperto ? {} : await contiInVista(page);
+        controlla(`${formato}: il Worker conta 340 € (per lui la Promo è finita), la pagina ${prima}: il pagamento non si apre, «${c.esito}», riepilogo e barra a ${c.totale}`, !aperto && prima === euro(280) && ordini.length === 1 && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €: controlla e conferma di nuovo\.$/.test(c.esito) && c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && c.tasto, aperto ? page.url() : JSON.stringify(c));
+        if (aperto) { await contesto.close(); continue; }
+        if (formato === 'telefono') {
+          await foto(page, 'configuratore-totale-cambiato-telefono');
+          await perLui(page, 'totale-cambiato-telefono');
+          // al clic dopo, senza cambiare nulla: si paga l'ordine già salvato (nessun ordine in più), con le sue miniature
+          await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 20000 }).catch(() => {}), avanti(page)]);
+          controlla(`${formato}: al clic dopo, senza cambiare nulla, si apre il pagamento dell'ordine già salvato (ordini: ${ordini.length}), con la sua miniatura`, ordini.length === 1 && /stripe-finto\/sessione-1$/.test(page.url()) && mandate.length === 1 && mandate[0].o === '1'.repeat(32), `${ordini.length} ${page.url()} ${JSON.stringify(mandate.map((x) => [x.o.slice(0, 2), x.n]))}`);
+        } else {
+          // il cliente cambia la quantità: i conti sono fatti con l'ora del Worker (6 camicie: 15%, 408 €; con l'ora
+          // del telefono sarebbe ancora il 30% della Promo), e l'ordine parte di nuovo, uguale per tutti e due
+          await page.click('[data-modifica="camicia"]');
+          await page.fill('#campo-quantita', '6');
+          await page.click('[data-vai="pagamento"]');
+          await page.waitForTimeout(250);
+          c = await contiInVista(page);
+          controlla(`${formato}: dopo l'avviso i conti si fanno con l'ora del Worker: 6 camicie, ${c.totale}, sconto del 15%`, c.totale === euro(408) && /Sconto 15% per 6 camicie/.test(c.conti), JSON.stringify(c));
+          await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 20000 }).catch(() => {}), avanti(page)]);
+          controlla(`${formato}: cambiata la quantità l'ordine parte di nuovo e, con il totale uguale, si apre il pagamento (ordini: ${ordini.length})`, ordini.length === 2 && ordini[1].camicie[0].quantita === '6' && /stripe-finto\/sessione-2$/.test(page.url()), `${ordini.length} ${page.url()}`);
+        }
+        controlla(`${formato}: nessun errore nella console (totale del Worker)`, !errori.length, errori.join(' | ').slice(0, 300));
+        await contesto.close();
+      }
+    }
+  }
+  if (process.env.SOLO === 'revisione') { await revisione(); return fine(); }
 
   for (const [formato, opzioni] of FORMATI.filter(([f]) => !process.env.FORMATO || f === process.env.FORMATO)) {
     console.log(`\n${formato}`);
@@ -784,6 +930,8 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await contesto.close();
   }
 
+  await revisione();
+
   // ------------------------------------------------ senza JavaScript
   console.log('\nSenza JavaScript');
   {
@@ -810,7 +958,5 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await contesto.close();
   }
 
-  await browser.close();
-  console.log(`\n${passati} passati, ${falliti.length} falliti`);
-  if (falliti.length) { console.log(falliti.map((f) => ' - ' + f).join('\n')); process.exitCode = 1; }
+  await fine();
 })();

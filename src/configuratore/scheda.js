@@ -12,12 +12,14 @@
 // - ciò che si scrive resta nella scheda del browser (sessionStorage): ricaricando non si perde, chiudendola sì;
 // - più camicie nello stesso ordine, anche diverse (2026-11-28): i campi del passo Camicia sono quelli della camicia che
 //   si sta creando; le altre stanno in `elenco`, con l'elenco in cima al passo e «Aggiungi un'altra camicia» in fondo;
-//   misure, dati e spedizione valgono per tutte. Il prezzo tiene conto degli sconti per quantità e della Promo Natale;
+//   misure, dati e spedizione valgono per tutte. Il prezzo tiene conto degli sconti per quantità e della Promo Natale,
+//   e si rifà da solo quando la Promo finisce a pagina aperta (vedi «l'ora dei conti»);
 // - l'invio a /api/ordine, che apre il pagamento di Stripe (o dice che non è ancora attivo); subito prima di aprirlo,
-//   la miniatura di ogni camicia va a /api/miniatura, una per richiesta.
+//   la miniatura di ogni camicia va a /api/miniatura, una per richiesta. Se il totale del Worker non è quello in vista
+//   (l'orologio del telefono è sbagliato), il pagamento non si apre: prima il cliente vede il totale giusto.
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
 import testi from '../../contenuti/it/configuratore.json';
-import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, sconto as scontoPer, euro, PROMO } from './ordine.mjs';
+import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, sconto as scontoPer, euro, PROMO, promoAttiva } from './ordine.mjs';
 import { voce, finestraAperta, finestraChiusa, voceFinestraTolta } from './cronologia.mjs';
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
@@ -250,6 +252,32 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     document.dispatchEvent(new CustomEvent('endero:camicia', { detail }));
   }
 
+  // ------------------------------------------------------------------ l'ora dei conti
+  // La Promo Natale finisce a un'ora precisa (contenuti/it/promo.json). A pagina aperta la barra in cima se ne andava,
+  // ma riepilogo e totale restavano al 30% e il Worker faceva pagare di più (revisione del 2026-11-29): i conti si
+  // rifanno da soli quando la Promo finisce. Non con un'attesa sola fino alla fine (oltre 24,8 giorni il browser non la
+  // conta, e un computer in sospensione la ritarda): un controllo ogni minuto e quando la pagina torna in vista, che li
+  // rifà solo se la Promo è cambiata. L'ora è quella del telefono finché il Worker non dice che i suoi conti sono
+  // diversi (l'orologio del telefono è sbagliato): da lì in poi vale la sua, perché quanto si paga lo decide lui.
+  let scarto = 0;                // l'ora del Worker meno quella del telefono, in millisecondi
+  const adesso = () => Date.now() + scarto;
+  let promoVista = null;         // la Promo valeva negli ultimi conti in vista (null: non ancora fatti)
+  let totaleVisto = null;        // il totale in vista, in centesimi
+  function guardaPromo() {
+    if (promoVista === null || promoAttiva(adesso()) === promoVista || form.dataset.fatto) return;
+    const prima = totaleVisto, eraAttiva = promoVista;
+    aggiorna();
+    // al passo Pagamento il cliente sta per pagare: gli si dice perché il totale è cambiato (senza spostare la pagina)
+    if (attivo === 'pagamento' && totaleVisto !== prima && !inviando) esito.innerHTML = testo(fraseCambiato(eraAttiva && !promoVista));
+  }
+  if (PROMO.attiva !== false) {
+    setInterval(guardaPromo, 60 * 1000);
+    addEventListener('pageshow', guardaPromo);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') guardaPromo(); });
+  }
+  /** La frase per un totale cambiato: per la fine della Promo, o (dal Worker) con il totale nuovo. */
+  const fraseCambiato = (finita, totale = totaleVisto) => riempi(finita ? S.pagamento.cambiato_promo : S.pagamento.cambiato, { totale: euro(totale) });
+
   const contoCamicia = form.querySelector('[data-conto-camicia]');
   const contoTotale = form.querySelector('[data-conto-totale]');
   const contoListino = form.querySelector('[data-conto-listino]');
@@ -257,7 +285,10 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const scriviSe = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
   function prezzi() {
     const d = dati();
-    const c = conti(d);
+    const ora = adesso();
+    const c = conti(d, { adesso: ora });
+    promoVista = promoAttiva(ora);
+    totaleVisto = c.totale;
     // la camicia che si sta creando: quanto costa una, già scontata, e (con lo sconto) il prezzo pieno barrato
     const riga = c.righe[elenco.length ? corrente : 0] || c.righe[0];
     scriviSe(contoCamicia, euro(riga.unitario));
@@ -375,9 +406,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const riassunto = (x) => [campioni.get(x.tessuto)?.nome || K.senza_tessuto, nomeCollo(x.collo) && `collo ${nomeCollo(x.collo).toLowerCase()}`, `× ${Number.parseInt(x.quantita, 10) || 1}`].filter(Boolean).join(' · ');
   /** La riga che dice quanto manca al prossimo sconto, o lo sconto che c'è già. */
   function fraseSconto(c) {
-    const ora = c.sconto.percento;
+    const ora = c.sconto.percento, t = adesso();
     for (let n = c.quantita + 1; n <= c.quantita + 20; n++) {
-      const s = scontoPer(n);
+      const s = scontoPer(n, t);
       if (s.percento <= ora) continue;
       const manca = n - c.quantita;
       const modello = s.promo ? (manca === 1 ? K.spinta_promo_una : K.spinta_promo) : (manca === 1 ? K.spinta_una : K.spinta);
@@ -709,8 +740,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       + parte('spedizione', V.spedizione, righe(sped));
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
     mostraFoto();
-    // i conti: una riga per camicia a prezzo pieno, lo sconto, la consegna, il totale
-    const c = conti(d);
+    // i conti: una riga per camicia a prezzo pieno, lo sconto, la consegna, il totale (all'ora dei conti, come prezzi())
+    const c = conti(d, { adesso: adesso() });
     const PG = S.pagamento;
     const voci = c.righe.map((r, i) => [riempi(lista.length > 1 ? PG.riga_camicia : PG.riga_una, { n: i + 1, q: r.quantita, prezzo: euro(r.prezzo * 100) }), euro(r.prezzo * 100 * r.quantita)]);
     if (c.sconto.percento) voci.push([c.sconto.promo ? riempi(PG.promo, { nome: PROMO.nome, percento: c.sconto.percento }) : riempi(PG.sconto, { percento: c.sconto.percento, quante: c.quantita }), `−${euro(c.risparmio)}`, 'sconto']);
@@ -824,6 +855,16 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     avanti.disabled = false;
     avanti.textContent = avanti.dataset.paga;
   });
+  // Il totale del Worker diverso da quello in vista (l'orologio del telefono sbagliato, o la Promo finita proprio
+  // mentre l'ordine partiva): il pagamento non si apre, i conti si rifanno con l'ora del Worker e il cliente vede il
+  // totale giusto. L'ordine il Worker l'ha già salvato, con quel totale: se al clic dopo non è cambiato nulla, si paga
+  // quello (`sospeso`), senza salvarne un altro. Mandarlo di nuovo lasciava un ordine in più a ogni giro, e chiedeva
+  // di nuovo l'antispam; e se pagina e Worker non tornano per altro (una pagina rimasta aperta con i prezzi di prima)
+  // il cliente non sarebbe mai arrivato a pagare. Se ha cambiato qualcosa, o sono passati più di cinque minuti (il
+  // Worker accetta le miniature solo nei primi minuti dopo l'ordine), l'ordine parte di nuovo.
+  let sospeso = null;            // { vai, miniature, firma, visto, quando }
+  const RIUSO = 5 * 60 * 1000;
+  const firma = (d) => JSON.stringify({ ...d, 'cf-turnstile-response': '' });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (attivo !== 'pagamento') { prossimo(); return; }
@@ -832,12 +873,26 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const sbagliato = PASSI.find((p) => Object.keys(errori(p)).length);
     if (sbagliato && sbagliato !== 'pagamento') { vai(sbagliato); controllaPasso(sbagliato); return; }
     if (!controllaPasso('pagamento')) { mostraEsito(S.errori.riepilogo); return; }
+    // I conti rifatti adesso: se il totale non è più quello in vista (la Promo è finita e il controllo del minuto non è
+    // ancora passato, o il computer era in sospensione) ci si ferma, con il riepilogo nuovo e il perché
+    const visto = totaleVisto, promoPrima = promoVista;
+    aggiorna();
+    if (totaleVisto !== visto) { mostraEsito(fraseCambiato(promoPrima && !promoVista)); return; }
+    const ora = dati();
+    const pronto = sospeso && sospeso.firma === firma(ora) && sospeso.visto === totaleVisto && Date.now() - sospeso.quando < RIUSO ? sospeso : null;
+    sospeso = null;
     const testoTasto = avanti.textContent;
     inviando = true;
     avanti.disabled = true;
     avanti.textContent = avanti.dataset.attesa;
     esito.textContent = '';
     try {
+      if (pronto) {
+        partito = true;
+        if (pronto.miniature) await mandaMiniature(pronto.miniature, ora.camicie);
+        location.assign(pronto.vai);
+        return;
+      }
       // l'antispam di Cloudflare dà il suo gettone qualche secondo dopo: lo si aspetta un poco
       if (form.querySelector('.cf-turnstile')) {
         for (let i = 0; i < 40 && !form.elements['cf-turnstile-response']?.value; i++) await new Promise((fatto) => setTimeout(fatto, 200));
@@ -845,10 +900,23 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       }
       // (le miniature delle camicie non viaggiano con l'ordine: dopo, una per richiesta, con il gettone della risposta)
       const corpo = dati();
+      const mio = conti(corpo, { adesso: adesso() }).totale;
       const r = await fetch(form.getAttribute('action') || '/api/ordine', { method: 'POST', body: JSON.stringify(corpo), headers: { 'Content-Type': 'application/json', Accept: 'application/json' } });
       const risposta = await r.json().catch(() => ({}));
       // (solo la pagina di pagamento di Stripe, o un indirizzo di questo sito)
       if (r.ok && risposta.ok && typeof risposta.vai === 'string' && /^(https:\/\/checkout\.stripe\.com\/|\/(?!\/))/.test(risposta.vai)) {
+        // il Worker rimanda il suo totale (in centesimi) e la sua ora: se il totale non è quello in vista, prima di
+        // pagare il cliente vede quello giusto (un Worker che non li rimanda va al pagamento come sempre)
+        if (Number.isInteger(risposta.totale) && risposta.totale !== mio) {
+          if (Number.isFinite(risposta.adesso) && risposta.adesso > 0) scarto = risposta.adesso - Date.now();
+          const eraAttiva = promoVista;
+          aggiorna();
+          sospeso = { vai: risposta.vai, miniature: risposta.miniature || null, firma: firma(corpo), visto: totaleVisto, quando: Date.now() };
+          mostraEsito(fraseCambiato(eraAttiva && !promoVista, risposta.totale));
+          // (il gettone dell'antispam è speso: se l'ordine dovrà ripartire, ne serve un altro)
+          globalThis.turnstile?.reset?.(form.querySelector('.cf-turnstile'));
+          return;
+        }
         partito = true;
         if (risposta.miniature) await mandaMiniature(risposta.miniature, corpo.camicie);
         location.assign(risposta.vai);
