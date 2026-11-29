@@ -867,6 +867,18 @@ console.log('L\'ordine del configuratore');
   server.close();
 }
 
+console.log('Testi nuovi da far vedere al proprietario');
+{
+  // le frasi nostre del 2026-11-29 nella pagina di prova hanno accanto la loro nota (una voce che comincia per «_», con
+  // il nome della frase o che la cita fra «»): finché il proprietario non le ha viste. Quando le approva, via la nota e
+  // via da qui
+  const P = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/configuratore.json'), 'utf8')).scheda.pagamento.prova;
+  for (const chiave of ['non_partito', 'in_corso', 'riprova', 'whatsapp']) {
+    const note = Object.entries(P).filter(([k, v]) => k.startsWith('_') && typeof v === 'string' && (k === `_${chiave}` || v.includes(`«${chiave}»`)));
+    controlla(`configuratore.json, pagamento.prova.${chiave}: c'è la frase, con la nota «da far vedere al proprietario»`, typeof P[chiave] === 'string' && note.some(([, v]) => /da far vedere al proprietario/i.test(v)), note.map(([k]) => k).join() || 'nessuna nota');
+  }
+}
+
 rmSync(cartella, { recursive: true, force: true });
 console.log(`\n${passati} controlli passati, ${falliti.length} falliti`);
 if (falliti.length) { console.log(falliti.map((x) => ' - ' + x).join('\n')); process.exit(1); }
