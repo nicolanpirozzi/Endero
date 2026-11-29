@@ -638,8 +638,10 @@ export function ordinePerCliente(dati) {
   return { oggetto, testo: P ? `${P.al_cliente}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima: `${P ? `${P.al_cliente} ` : ''}${saluto} ${t.testo}`, tipo: 'ordine', corpo, nota: t.piede, avviso: P?.al_cliente, testata }), allegati };
 }
 
-/** A pagamento fatto: l'ordine a Endero e a Ennio, la conferma al cliente. Restituisce { endero, cliente }. */
-export async function avvisaOrdine(env, dati) {
+/** A pagamento fatto: l'ordine a Endero e a Ennio, la conferma al cliente. Restituisce { endero, cliente }.
+ *  `dopoEndero`, se c'è, si chiama appena l'ordine a Endero è partito, prima della conferma al cliente (worker/ordine.mjs
+ *  lo segna come arrivato: se il Worker si fermasse fra le due email, Endero non lo riceverebbe una seconda volta). */
+export async function avvisaOrdine(env, dati, { dopoEndero } = {}) {
   const esito = { endero: false, cliente: false };
   const elenco = String(env.EMAIL_ORDINI || env.EMAIL_DESTINATARIO || '').split(',').map((x) => x.trim()).filter(Boolean);
   if (!env.RESEND_API_KEY || !elenco.length) return esito;
@@ -651,6 +653,9 @@ export async function avvisaOrdine(env, dati) {
     esito.endero = await manda(env, { a: elenco, ...ordinePerEndero(dati), rispondiA: env.EMAIL_RISPOSTE || 'info@endero.men' });
   } catch (errore) {
     console.error('ordine a Endero non partito', dati.numero, errore);
+  }
+  if (esito.endero && dopoEndero) {
+    try { await dopoEndero(); } catch (errore) { console.error('ordine a Endero partito, ma non segnato', dati.numero, errore); }
   }
   // se l'ordine a Endero non è partito, Stripe ripete l'avviso e si rimanda tutto: la conferma aspetta quel giro,
   // così il cliente non la riceve due volte

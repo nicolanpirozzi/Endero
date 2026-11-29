@@ -50,5 +50,7 @@ PAGAMENTO_PROVA = "1"
 enabled = true
 
 # Ogni notte via le richieste più vecchie di 24 mesi dall'ultima (worker/conservazione.mjs), come promette l'informativa.
+# Ogni quarto d'ora gli ordini pagati che dopo dieci minuti non sono arrivati a Endero si rimandano (worker/ordine.mjs,
+# rimandaOrdini; il secondo cron deve restare uguale a RIMANDA_CRON, tools/prova-worker.mjs lo controlla).
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["17 3 * * *", "*/15 * * * *"]

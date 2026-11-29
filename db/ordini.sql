@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS ordini (
   pagato     TEXT,                                   -- quando Stripe ha detto che è pagato
   pagato_centesimi INTEGER,                          -- quanto ha detto Stripe
   email_pagamento  TEXT NOT NULL DEFAULT '',         -- l'email scritta nella pagina di Stripe
-  email_inviate    INTEGER NOT NULL DEFAULT 0,       -- 1 quando l'ordine è partito per email (una volta sola)
+  email_inviate    INTEGER NOT NULL DEFAULT 0,       -- 1 quando l'ordine è arrivato a Endero per email (una volta sola);
+                                                     -- 2 mentre una richiesta lo manda (presa che scade dopo 5 minuti
+                                                     -- da `aggiornato`, worker/ordine.mjs); 0 da mandare
   paese      TEXT    NOT NULL DEFAULT '',
   -- la miniatura della camicia per le email (src/configuratore/miniatura.js): JPEG in base64, allegato alle email
   -- dell'ordine e tolto appena partite. Sul database già esistente si aggiunge con db/ordini-miniatura.sql

@@ -23,7 +23,8 @@
 // una prova e non addebita nulla:
 //   GET  /api/pagamento-prova   la pagina, con l'ordine e il totale (o, t: l'ordine e il suo gettone, una volta sola)
 //   POST /api/pagamento-prova   «Completa il pagamento di prova»: l'ordine diventa «pagato» (pagamento = 'prova') e
-//                               partono le email, segnate PROVA in oggetto e in cima (worker/email.mjs)
+//                               partono le email, segnate PROVA in oggetto e in cima (worker/email.mjs). Il grazie solo
+//                               se l'ordine è arrivato a Endero; se no la pagina lo dice e il tasto lo rimanda
 // Appena c'è la chiave di Stripe, il pagamento vero prende il suo posto da sé.
 //
 // Segreti del Worker, mai nel repository: STRIPE_SECRET_KEY (la chiave segreta di Stripe, sk_…), STRIPE_WEBHOOK_SECRET
@@ -57,6 +58,10 @@ const PESO_WEBHOOK = 262144;           // un evento di Stripe è grande qualche 
 const TOLLERANZA = 300;                // secondi: una firma di Stripe più vecchia di cinque minuti non vale (anche ripetuta)
 const PAGINA = '/camicie-su-misura/configuratore/';
 const PROVA = '/api/pagamento-prova';
+const WHATSAPP = 'https://wa.me/393338548712';
+// le ore scritte nel database: «2026-11-29T12:30:00Z», adesso o un po' fa («5 minutes», «7 days»)
+const ORA = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
+const FA = (quanto) => `strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${quanto}')`;
 
 // ---------------------------------------------------------------- i campi che si accettano
 
@@ -211,7 +216,7 @@ function paginaSemplice(titolo, frasi, status) {
   const corpo = frasi.map((f) => `<p>${pulisci(f)}</p>`).join('');
   const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${pulisci(titolo)} · Endero</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:16px;padding:24px;max-width:560px;margin-inline:auto;text-align:center;font:300 15px/1.6 system-ui,sans-serif;color:#0f285e;background:#faf9f7}a{color:inherit}h1{font-size:22px;font-weight:600;text-transform:uppercase}h1,p{margin:0}</style></head>
-<body><h1>${pulisci(titolo)}</h1>${corpo}<p>Torna indietro con il tasto del browser: quello che hai scritto resta lì.</p><p><a href="${PAGINA}">Torna al configuratore</a> · <a href="https://wa.me/393338548712">Scrivici su WhatsApp</a></p></body></html>`;
+<body><h1>${pulisci(titolo)}</h1>${corpo}<p>Torna indietro con il tasto del browser: quello che hai scritto resta lì.</p><p><a href="${PAGINA}">Torna al configuratore</a> · <a href="${WHATSAPP}">Scrivici su WhatsApp</a></p></body></html>`;
   return new Response(html, { status, headers: { ...BASE, 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
@@ -482,7 +487,7 @@ function pagamentoAcceso(env) {
   return resto && (pagamentoDiProva(env) || !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET));
 }
 
-export async function stripe(request, env) {
+export async function stripe(request, env, ctx) {
   const no = (status, frase) => new Response(frase, { status, headers: BASE });
   if (!env.STRIPE_WEBHOOK_SECRET || !env.DB) return no(503, 'Pagamento non attivo');
   if (Number(request.headers.get('Content-Length') || 0) > PESO_WEBHOOK) return no(413, 'Troppo grande');
@@ -521,20 +526,132 @@ export async function stripe(request, env) {
   if (riga.sessione && s.id && riga.sessione !== s.id) console.error('sessione di Stripe diversa da quella salvata', riga.numero);
   if (pagatoCentesimi !== null && pagatoCentesimi !== riga.totale_centesimi) console.error('importo pagato diverso dal totale', riga.numero, pagatoCentesimi, riga.totale_centesimi);
 
-  // le email partono una volta sola: chi «prende» l'invio (0 → 1) lo fa. Se l'avviso a Endero non parte, si rimette
-  // a 0 e si risponde con un errore: Stripe riprova più tardi, e solo allora si rimanda
+  // le email partono una volta sola (emailOrdine). Stripe riprova finché non riceve un 200: quindi 200 solo quando
+  // l'ordine è arrivato a Endero. Se l'avviso a Endero non parte, un errore (Stripe riprova più tardi, e solo allora si
+  // rimanda); se un'altra richiesta lo sta mandando, 503: se quella si ferma a metà, al nuovo tentativo di Stripe la sua
+  // presa sarà scaduta (prima del 2026-11-29 qui si rispondeva 200, e l'ordine restava muto per sempre)
   // senza la chiave delle email si risponde con un errore: Stripe riprova, e l'ordine pagato non resta muto
   if (!env.RESEND_API_KEY) return no(500, 'Email non configurata');
-  const presa = await env.DB.prepare('UPDATE ordini SET email_inviate = 1 WHERE id = ? AND email_inviate = 0').bind(id).run();
-  if (!(presa.meta?.changes > 0)) return json({ ricevuto: true });
   // (un pagamento fatto con le chiavi di prova di Stripe arriva al reparto segnato PROVA, non come un ordine vero)
-  const esito = await avvisaOrdine(env, { ...(await comeEmail(env, riga)), ...(evento.livemode === false ? { prova: true } : {}) });
-  if (!esito.endero) {
-    await env.DB.prepare('UPDATE ordini SET email_inviate = 0 WHERE id = ?').bind(id).run().catch(() => {});
-    return no(500, 'Email non partita');
+  const invio = await emailOrdine(env, ctx, id, evento.livemode === false ? { prova: true } : {});
+  if (invio === 'inviate') return json({ ricevuto: true });
+  return invio === 'in_corso' ? no(503, 'Invio in corso') : no(500, 'Email non partita');
+}
+
+// ---------------------------------------------------------------- le email di un ordine pagato
+//
+// La colonna email_inviate: 0 da mandare, 2 invio in corso (preso da una richiesta all'ora scritta in `aggiornato`),
+// 1 arrivato a Endero. Prima del 2026-11-29 chi prendeva l'invio scriveva subito 1: se poi il Worker si fermava (un
+// errore passeggero del database, la scheda chiusa, Stripe che smette di aspettare mentre le email si caricano su
+// Resend) l'ordine restava pagato e muto per sempre (revisione del 2026-11-29). Ora la presa scade dopo cinque minuti,
+// ogni errore la lascia, e 1 si scrive solo quando l'email a Endero è partita. Nessuna colonna nuova: `aggiornato` c'era.
+
+// dopo cinque minuti senza esito la presa vale come abbandonata: chi l'aveva si è fermato a metà
+const PRESA_MINUTI = 5;
+// la pagina di prova, se l'ordine lo sta mandando un'altra richiesta (il tasto premuto due volte), aspetta al più tanto
+const ATTESA_PROVA = 12000, PASSO_ATTESA = 400;
+// il controllo di ogni quarto d'ora (rimandaOrdini): i cron sono in wrangler.sito.toml e wrangler.toml
+export const RIMANDA_CRON = '*/15 * * * *';
+const RIMANDA_DOPO = '10 minutes', RIMANDA_FINO_A = '7 days', RIMANDA_PER_VOLTA = 1;
+
+/** Com'è l'invio delle email di un ordine: 'inviate', 'in_corso' (lo sta facendo un'altra richiesta) o 'non_partite'. */
+async function statoInvio(env, id) {
+  try {
+    const r = await env.DB.prepare('SELECT email_inviate FROM ordini WHERE id = ?').bind(id).first();
+    return r?.email_inviate === 1 ? 'inviate' : r?.email_inviate === 2 ? 'in_corso' : 'non_partite';
+  } catch (errore) {
+    console.error('stato dell\'invio non letto', id, String(errore));
+    return 'non_partite';
   }
+}
+
+/**
+ * Manda le email di un ordine pagato, una volta sola: le manda chi «prende» l'invio. `extra` si aggiunge ai dati delle
+ * email ({ prova: true }: PROVA in oggetto e in cima). Restituisce come è andata (vedi statoInvio). Il lavoro è affidato
+ * a ctx.waitUntil: continua anche se chi l'ha chiesto se ne va (la scheda chiusa, Stripe che smette di aspettare), che
+ * altrimenti Cloudflare può fermare a metà.
+ */
+export function emailOrdine(env, ctx, id, extra = {}) {
+  const lavoro = inviaOrdine(env, id, extra);
+  if (ctx?.waitUntil) ctx.waitUntil(lavoro);
+  return lavoro;
+}
+
+async function inviaOrdine(env, id, extra) {
+  let presa = null;
+  try {
+    presa = await env.DB.prepare(
+      `UPDATE ordini SET email_inviate = 2, aggiornato = ${ORA}
+       WHERE id = ? AND stato = 'pagato' AND (email_inviate = 0 OR (email_inviate = 2 AND aggiornato < ${FA(`${PRESA_MINUTI} minutes`)}))
+       RETURNING aggiornato`
+    ).bind(id).first();
+  } catch (errore) {
+    // (se la presa è stata scritta lo stesso, scade fra cinque minuti)
+    console.error('invio delle email non preso', id, String(errore));
+    return 'non_partite';
+  }
+  if (!presa) return statoInvio(env, id);
+  let partite = false;
+  // l'email a Endero è partita: l'ordine è arrivato (anche se poi la conferma al cliente non partisse)
+  const segna = async () => {
+    partite = true;
+    for (let k = 0; k < 2; k++) {
+      try {
+        await env.DB.prepare('UPDATE ordini SET email_inviate = 1 WHERE id = ?').bind(id).run();
+        return;
+      } catch (errore) {
+        console.error('email partite ma non segnate', id, String(errore));
+      }
+    }
+  };
+  try {
+    const riga = await env.DB.prepare('SELECT * FROM ordini WHERE id = ?').bind(id).first();
+    await avvisaOrdine(env, { ...(await comeEmail(env, riga)), ...extra }, { dopoEndero: segna });
+  } catch (errore) {
+    console.error('email dell\'ordine non partite', id, errore);
+  } finally {
+    // non è arrivato a Endero, per qualunque motivo: l'invio si lascia (solo se è ancora questa presa), e chi riprova lo
+    // riprende. Se nemmeno questo riesce, la presa scade da sé
+    if (!partite) {
+      await env.DB.prepare(`UPDATE ordini SET email_inviate = 0, aggiornato = ${ORA} WHERE id = ? AND email_inviate = 2 AND aggiornato = ?`).bind(id, presa.aggiornato).run()
+        .catch((errore) => console.error('invio delle email non lasciato: si riprende fra cinque minuti', id, String(errore)));
+    }
+  }
+  if (!partite) return 'non_partite';
   await miniaturaUsata(env, id);
-  return json({ ricevuto: true });
+  return 'inviate';
+}
+
+/**
+ * La rete di sicurezza, ogni quarto d'ora (scheduled in worker/index.js e worker/anteprima.js): un ordine pagato che
+ * dopo dieci minuti non è ancora arrivato a Endero si rimanda (il cliente della pagina di prova che ha chiuso la scheda
+ * sull'avviso d'errore, un invio fermato a metà; Stripe riprova da sé, ma per tre giorni al più). Uno per volta, come
+ * un avviso di Stripe, partendo da quello lasciato da più tempo; quelli pagati da più di una settimana no. Restituisce
+ * quanti ne ha mandati.
+ */
+export async function rimandaOrdini(env) {
+  if (!env.DB || !env.RESEND_API_KEY) return 0;
+  let righe = [];
+  try {
+    righe = (await env.DB.prepare(
+      `SELECT id, numero, sessione FROM ordini
+       WHERE stato = 'pagato' AND email_inviate <> 1 AND pagato < ${FA(RIMANDA_DOPO)} AND pagato > ${FA(RIMANDA_FINO_A)}
+         AND (email_inviate = 0 OR aggiornato < ${FA(`${PRESA_MINUTI} minutes`)})
+       ORDER BY aggiornato LIMIT ${RIMANDA_PER_VOLTA}`
+    ).all()).results || [];
+  } catch (errore) {
+    // (un database senza la tabella degli ordini: niente da rimandare)
+    if (!/no such table/i.test(String(errore?.message || errore))) console.error('ordini da rimandare non letti', String(errore));
+    return 0;
+  }
+  let mandati = 0;
+  for (const r of righe) {
+    // (un pagamento con le chiavi di prova di Stripe: la sua pagina di pagamento comincia con cs_test_)
+    const invio = await emailOrdine(env, null, r.id, /^cs_test_/.test(String(r.sessione || '')) ? { prova: true } : {});
+    console.log('ordine pagato rimandato a Endero', r.numero, invio);
+    if (invio === 'inviate') mandati++;
+  }
+  return mandati;
 }
 
 /** Partite le email, la miniatura non serve più: la riga dell'ordine torna leggera, e la foto della camicia non resta
@@ -603,8 +720,9 @@ export async function miniaturaCamicia(request, env) {
 
 const centesimiInEuro = (c) => `${(Number(c || 0) / 100).toFixed(2).replace('.', ',')} €`;
 
-/** La pagina del pagamento di prova, nei colori del sito. Dice chiaro che non addebita nulla. */
-function paginaProva({ numero, totale, o, t }) {
+/** La pagina del pagamento di prova, nei colori del sito. Dice chiaro che non addebita nulla. Con `errore`: l'ordine è
+ *  pagato ma non è arrivato a Endero, e il tasto lo rimanda. */
+function paginaProva({ numero, totale, o, t, errore = false }, status = 200) {
   const P = S.pagamento.prova;
   const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${pulisci(P.titolo)} · Endero</title>
 <style>
@@ -613,6 +731,7 @@ main{width:100%;max-width:480px;background:#fff;border-radius:20px;padding:36px 
 .etichetta{margin:0;font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#5b6b8c}
 h1{margin:10px 0 0;font-size:26px;line-height:1.2;font-weight:600;text-transform:uppercase;letter-spacing:.01em}
 .avviso{margin:18px 0 0;padding:14px 16px;border-radius:12px;background:#fff3c4;font-weight:500}
+.errore{margin:18px 0 0;padding:14px 16px;border-radius:12px;background:#fbeae6;color:#9c2a1a;font-weight:600}
 dl{margin:22px 0 0;display:grid;grid-template-columns:1fr auto;gap:8px 16px}dt{color:#5b6b8c}dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 .totale{font-size:22px}
 form{margin:26px 0 0}button{width:100%;min-height:52px;border:0;border-radius:999px;background:#0f285e;color:#fff;font-family:inherit;font-weight:600;font-size:15px;line-height:1;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
@@ -624,15 +743,27 @@ button:focus-visible,a:focus-visible{outline:2px solid #2a63f5;outline-offset:3p
 <h1>${pulisci(P.titolo)}</h1>
 <p class="avviso">${pulisci(P.avviso)}</p>
 <dl><dt>${pulisci(P.ordine)}</dt><dd>${pulisci(numero)}</dd><dt>${pulisci(P.totale)}</dt><dd class="totale">${pulisci(totale)}</dd></dl>
-<form method="post" action="${PROVA}"><input type="hidden" name="o" value="${pulisci(o)}"><input type="hidden" name="t" value="${pulisci(t)}"><button type="submit">${pulisci(P.paga)}</button></form>
-<a class="annulla" href="${PAGINA}?ordine=annullato">${pulisci(P.annulla)}</a>
+${errore ? `<p class="errore" role="alert">${pulisci(P.non_partito)}</p>\n` : ''}<form method="post" action="${PROVA}"><input type="hidden" name="o" value="${pulisci(o)}"><input type="hidden" name="t" value="${pulisci(t)}"><button type="submit">${pulisci(errore ? P.riprova : P.paga)}</button></form>
+${errore
+    // (pagato: «Annulla» non vale più, resta WhatsApp)
+    ? `<a class="annulla" href="${WHATSAPP}">${pulisci(P.whatsapp)}</a>`
+    : `<a class="annulla" href="${PAGINA}?ordine=annullato">${pulisci(P.annulla)}</a>`}
 </main></body></html>`;
-  return new Response(html, { status: 200, headers: { ...BASE, 'Content-Type': 'text/html; charset=utf-8' } });
+  return new Response(html, { status, headers: { ...BASE, 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
+/** Il tasto premuto due volte: l'ordine lo sta mandando l'altra richiesta, e si aspetta (al più ATTESA_PROVA) come va. */
+async function aspettaInvio(env, id, invio) {
+  for (let k = 0; invio === 'in_corso' && k < ATTESA_PROVA / PASSO_ATTESA; k++) {
+    await new Promise((fatto) => setTimeout(fatto, PASSO_ATTESA));
+    invio = await statoInvio(env, id);
+  }
+  return invio;
 }
 const riempiProva = (modello, valori) => String(modello).replace(/\{(\w+)\}/g, (_, k) => valori[k] ?? '');
 
 /** GET e POST /api/pagamento-prova (vedi in cima al file). */
-export async function pagamentoProva(request, env) {
+export async function pagamentoProva(request, env, ctx) {
   const P = S.pagamento.prova;
   const fuori = (frase, stato = 404) => paginaSemplice(P.titolo, [frase], stato);
   if (!pagamentoDiProva(env) || !env.DB) return fuori(P.spento, 404);
@@ -656,30 +787,28 @@ export async function pagamentoProva(request, env) {
   if (!/^[0-9a-f]{32}$/.test(o) || !/^[0-9a-f]{32}$/.test(t)) return fuori(P.non_trovato, 404);
   const riga = await env.DB.prepare('SELECT * FROM ordini WHERE id = ? AND sessione = ?').bind(o, `prova:${t}`).first();
   if (!riga) return fuori(P.non_trovato, 404);
-  // già pagato (il tasto premuto due volte, la pagina ricaricata): si va al grazie, senza rifare nulla
-  if (riga.stato === 'pagato') return new Response(null, { status: 303, headers: { ...BASE, Location: `${PAGINA}?ordine=fatto` } });
+  const grazie = () => new Response(null, { status: 303, headers: { ...BASE, Location: `${PAGINA}?ordine=fatto` } });
+  // il grazie solo quando l'ordine è arrivato a Endero; se no la pagina lo dice e il tasto lo rimanda (revisione del
+  // 2026-11-29: prima il cliente vedeva il grazie, e l'ordine restava nel database senza che nessuno lo sapesse)
+  const dopo = async (invio) => ((await aspettaInvio(env, o, invio)) === 'inviate' ? grazie()
+    : paginaProva({ numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, errore: true }, 502));
+  if (riga.stato === 'pagato') {
+    // già pagato e arrivato (il tasto premuto due volte, la pagina ricaricata): al grazie, senza rifare nulla
+    if (riga.email_inviate === 1) return grazie();
+    // pagato ma non ancora arrivato: il tasto lo rimanda; ricaricando la pagina si aspetta solo un invio già in corso
+    return dopo(request.method === 'POST' ? await emailOrdine(env, ctx, o, { prova: true }) : await statoInvio(env, o));
+  }
   if (riga.stato !== 'da_pagare') return fuori(P.non_trovato, 404);
   if (request.method === 'GET') return paginaProva({ numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t });
 
-  // da pagare → pagato, una volta sola
-  const fatto = await env.DB.prepare(
+  // da pagare → pagato, una volta sola (con due clic insieme lo cambia uno solo)
+  await env.DB.prepare(
     `UPDATE ordini SET stato = 'pagato', pagato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
        pagamento = 'prova', pagato_centesimi = totale_centesimi
      WHERE id = ? AND sessione = ? AND stato = 'da_pagare'`
   ).bind(o, `prova:${t}`).run();
-  if (fatto.meta?.changes > 0) {
-    const presa = await env.DB.prepare('UPDATE ordini SET email_inviate = 1 WHERE id = ? AND email_inviate = 0').bind(o).run();
-    if (presa.meta?.changes > 0) {
-      const aggiornata = await env.DB.prepare('SELECT * FROM ordini WHERE id = ?').bind(o).first();
-      const esito = await avvisaOrdine(env, { ...(await comeEmail(env, aggiornata)), prova: true }).catch((errore) => {
-        console.error('email del pagamento di prova non partite', riga.numero, errore);
-        return { endero: false };
-      });
-      if (!esito.endero) await env.DB.prepare('UPDATE ordini SET email_inviate = 0 WHERE id = ?').bind(o).run().catch(() => {});
-      else await miniaturaUsata(env, o);
-    }
-  }
-  return new Response(null, { status: 303, headers: { ...BASE, Location: `${PAGINA}?ordine=fatto` } });
+  // poi le email, una volta sola: le manda chi prende l'invio, l'altro clic aspetta come va
+  return dopo(await emailOrdine(env, ctx, o, { prova: true }));
 }
 
 /** Dalla riga salvata a ciò che serve alle email: l'ordine, il numero, la taglia, gli importi, i nomi veri dei tessuti. */
