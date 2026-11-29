@@ -345,6 +345,30 @@ function controlla(nome, vero, dettaglio = '') {
         resta(prima) && aperto.stato === 'barra' && resta(chiuso) && chiuso.fuoco && resta(tocco) && !errori.length, JSON.stringify({ prima, aperto, chiuso, tocco, errori }));
       await contesto.close();
     }
+    // E scendendo subito dopo aver chiuso il menu col dito la testata si ritira davvero: con il fuoco rimasto sul tasto
+    // Menu (:focus-within) restava giù e copriva il filtro della collezione (controllo finale del 29). Lo stesso sul
+    // computer con «La tua camicia» chiusa con un clic sulla X
+    for (const [nome, opzioni, tel, apri_, chiudi] of [['telefono', TELEFONO, true, '.testata [aria-controls="menu"]', '#menu [data-menu-chiudi]'], ['computer', FORMATI[0][1], false, null, null]]) {
+      const { contesto, page, errori } = await apri(opzioni, '/collezione/');
+      await inBarra(page, tel, 2000);
+      let fatto = true;
+      if (tel) { await page.tap(apri_); await page.waitForTimeout(800); await page.tap(chiudi); }
+      else {
+        // (con lo script il link «La tua camicia» diventa un tasto con la stessa classe, src/sito.js finestra())
+        const tasto = page.locator('.testata .testata__principale').first();
+        if (await tasto.count()) {
+          await tasto.click(); await page.waitForTimeout(800);
+          const x = page.locator('dialog[open] [data-camicia-chiudi]').first();
+          if (await x.count()) await x.click(); else fatto = false;
+        } else fatto = false;
+      }
+      await page.waitForTimeout(800);
+      if (tel) await page.evaluate(() => scrollBy(0, 400)); else for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, 120); await page.waitForTimeout(80); }
+      await page.waitForTimeout(1200);
+      const giu = await testata(page);
+      controlla(`${nome} /collezione/: chiusa la finestra della testata con ${tel ? 'il dito' : 'il mouse'}, scendendo la testata si ritira`, fatto && giu.stato === 'via' && giu.top < 0 && !errori.length, JSON.stringify({ fatto, giu, errori }));
+      await contesto.close();
+    }
     for (const [nome, opzioni, tel] of [['computer', FORMATI[0][1], false], ['telefono', TELEFONO, true]]) {
       const { contesto, page, errori } = await apri(opzioni, '/privacy/');
       await inBarra(page, tel, 2400);

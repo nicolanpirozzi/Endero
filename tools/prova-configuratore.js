@@ -539,6 +539,24 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         const d = await comeElenco(page);
         controlla(`${formato}: due camicie, ${opzioni.hasTouch ? 'doppio tocco' : 'doppio clic'} su «Togli» della ${i + 1}: nessuna finestra aperta${d.dialogo ? ` (${d.dialogo})` : ''}, la camicia è tolta una volta e «Annulla» non è scattato`, !d.dialogo && d.salvate === 1 && d.righe.length === 2 && d.righe[i] === 'TOLTA', JSON.stringify(d));
       }
+      // E il fermo vale anche dopo «Annulla»: sul telefono sotto il dito torna il «Togli» della camicia rimessa, e un
+      // doppio tocco su «Annulla» la toglieva di nuovo (controllo finale del 29). Quattro camicie, in vista la 1, si
+      // toglie la 2 e si tocca due volte «Annulla»
+      {
+        await ordinePronto(page, [1, 1, 1, 1], { passo: 'camicia' });
+        await page.locator('[data-apri-camicia="0"]').click();
+        await page.waitForTimeout(400);
+        await page.locator('[data-togli-camicia="1"]').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        await tocca('[data-togli-camicia="1"]');
+        await page.waitForTimeout(900);
+        const b = await page.locator('[data-annulla-camicia]').boundingBox();
+        const x = b.x + b.width / 2, y = b.y + b.height / 2;
+        if (opzioni.hasTouch) { await page.touchscreen.tap(x, y); await page.waitForTimeout(110); await page.touchscreen.tap(x, y); } else await page.mouse.dblclick(x, y, { delay: 0 });
+        await page.waitForTimeout(800);
+        const d = await comeElenco(page);
+        controlla(`${formato}: quattro camicie, ${opzioni.hasTouch ? 'doppio tocco' : 'doppio clic'} su «Annulla»: la camicia resta rimessa (${d.righe.join(' · ')})`, d.salvate === 4 && d.righe.length === 4 && !d.righe.includes('TOLTA') && !d.dialogo, JSON.stringify(d));
+      }
       controlla(`${formato}: nessun errore nella console («Annulla»)`, !errori.length, errori.join(' | ').slice(0, 300));
       await contesto.close();
     }

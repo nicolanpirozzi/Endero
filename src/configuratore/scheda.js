@@ -552,6 +552,10 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   // se ne va quando il fuoco passa altrove (chi usa un lettore di schermo sente la frase e poi il tasto, sei secondi non
   // gli bastano).
   const TEMPO_ANNULLA = 6000;
+  // l'ultimo gesto nella pagina (mouse che si muove, dito, tasto, rotella): la riga di «Annulla» aspetta che passi
+  const QUIETE = 1500;
+  let ultimoGesto = -Infinity;
+  for (const tipo of ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel']) addEventListener(tipo, () => { ultimoGesto = performance.now(); }, { capture: true, passive: true });
   const annullaInVista = () => document.activeElement?.matches?.('[data-annulla-camicia]');
   function togliCamicia(i, { tastiera = false } = {}) {
     chiudiTolta({ rifai: false });
@@ -564,8 +568,10 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const inVista = i === corrente;
     if (inVista) { corrente = Math.min(i, elenco.length - 1); scriviCamicia(elenco[corrente]); } else if (i < corrente) corrente--;
     tolta = { camicia: via, i, alta, inVista, timer: setTimeout(function scade() {
-      // (con il fuoco su «Annulla» la riga aspetta che il fuoco se ne vada)
-      if (tolta && annullaInVista()) tolta.timer = setTimeout(scade, 500); else chiudiTolta();
+      // (con il fuoco su «Annulla» la riga aspetta che il fuoco se ne vada; e se ne va solo dopo un momento senza
+      // gesti, perché andandosene sposta ciò che sta sotto: un clic mirato un attimo prima finiva su un altro campo
+      // quando la pagina, già in cima, non poteva salire a compensare; controllo finale del 29)
+      if (tolta && (annullaInVista() || performance.now() - ultimoGesto < QUIETE)) tolta.timer = setTimeout(scade, 500); else chiudiTolta();
     }, TEMPO_ANNULLA) };
     aggiorna(); salva();
     annuncia(riempi(K.tolta, { n: i + 1 }));
@@ -590,6 +596,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     // «Annulla» rimette tutto com'era: se la camicia tolta era quella in vista torna in vista lei (quella che le aveva
     // preso il posto resta nell'elenco); se no la camicia in vista resta la stessa, e se sta dopo il suo numero cresce
     if (inVista) { corrente = k; scriviCamicia(via); } else if (k <= corrente) corrente++;
+    // (anche dopo «Annulla» il fermo di mezzo secondo: sul telefono sotto il dito torna il «Togli» della camicia
+    // rimessa, e un doppio tocco su «Annulla» la toglieva di nuovo; controllo finale del 29)
+    toltaIl = performance.now();
     aggiorna(); salva();
     annuncia(riempi(K.rimessa, { n: k + 1 }));
     (inVista ? boxCarrello.querySelector('.carrello__titolo') : listaCarrello.querySelector(`[data-apri-camicia="${k}"]`))?.focus({ preventScroll: true });
@@ -602,13 +611,22 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     tolta = null;
     if (!rifai) return;
     const dentro = boxCarrello.contains(document.activeElement);
+    // Quando la riga se ne va da sola (o con lei l'elenco), ciò che sta sotto non deve salire sotto il dito: un tocco
+    // pensato per il «+» della quantità cadeva sul Tessuto (controllo finale del 29). La pagina sale di quanto è sceso
+    // l'elenco, se quel che sta sotto si vede (o sta sopra lo schermo); se è più giù, nessuno se ne accorge.
+    const sotto = boxCarrello.nextElementSibling;
+    const prima = sotto?.getBoundingClientRect().top;
     aggiorna();
+    if (sotto && prima < innerHeight) {
+      const di = sotto.getBoundingClientRect().top - prima;
+      if (Math.abs(di) >= 1) document.dispatchEvent(new CustomEvent('endero:scorri', { detail: { di, subito: true } }));
+    }
     if (dentro && (boxCarrello.hidden || !boxCarrello.contains(document.activeElement))) sezioni.camicia.querySelector('.passo__titolo')?.focus({ preventScroll: true });
   }
   // Un doppio clic, o un doppio tocco, su «Togli» toglieva due camicie: dopo il primo l'elenco si ridisegna e il
   // «Togli» della camicia dopo sale sotto il dito (revisione del 2026-11-29). E con due camicie l'elenco sparisce, e il
   // secondo tocco cadeva sul Tessuto e apriva la finestra dei tessuti (seconda verifica del 29); ora sotto il dito può
-  // esserci «Annulla». Per mezzo secondo dopo una camicia tolta nessun clic nel passo Camicia conta, e nessun tocco ci
+  // esserci «Annulla». Per mezzo secondo dopo una camicia tolta (o rimessa) nessun clic nel passo Camicia conta, e nessun tocco ci
   // sposta il fuoco: si fermano qui, prima di arrivare al loro tasto. A tempo, non con e.detail: al doppio tocco di iOS
   // non dice sempre che è il secondo.
   let toltaIl = -Infinity;

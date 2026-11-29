@@ -898,17 +898,34 @@ html.menu-aperto {
   transform: translateY(-100%);
 }
 
-.js .testata[data-stato="via"]:focus-within {
+/* Ritirata ma in vista se il fuoco della tastiera è dentro di lei (Maiusc+Tab dalla pagina): con il fondo della
+   barra, come quando torna risalendo; senza, le sue scritte restavano sulla foto o sul testo sotto (seconda verifica
+   del 29). Solo per il fuoco della tastiera (:focus-visible): chiusi col dito o col mouse il Menu o «La tua camicia», il
+   fuoco torna sul loro tasto e con :focus-within la testata restava giù scendendo, sopra il filtro della collezione e
+   il selettore (controllo finale del 29). Dove :has non c'è resta :focus-within, come prima. */
+.js .testata[data-stato="via"]:has(:focus-visible) {
   transform: none;
 }
 
-/* ritirata ma in vista perché il fuoco è dentro di lei (Maiusc+Tab dalla pagina): con il fondo della barra, come
-   quando torna risalendo; senza, le sue scritte restavano sulla foto o sul testo sotto (seconda verifica del 29) */
-.js .testata[data-stato="barra"],
-.js .testata[data-stato="via"]:focus-within {
+.js .testata[data-stato="barra"] {
   background: rgba(10, 27, 69, 0.86);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
+}
+
+.js .testata[data-stato="via"]:has(:focus-visible) {
+  background: rgba(10, 27, 69, 0.86);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+@supports not selector(:has(*)) {
+  .js .testata[data-stato="via"]:focus-within {
+    transform: none;
+    background: rgba(10, 27, 69, 0.86);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
 }
 
 /* ------------------------------------------------------------------ pillola fissa */
@@ -3426,9 +3443,18 @@ body[data-barra] .selettore {
   box-shadow: none;
 }
 
-.js .pagina-chiara .testata[data-stato="barra"],
-.js .pagina-chiara .testata[data-stato="via"]:focus-within {
+.js .pagina-chiara .testata[data-stato="barra"] {
   background: rgba(255, 255, 255, 0.9);
+}
+
+.js .pagina-chiara .testata[data-stato="via"]:has(:focus-visible) {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+@supports not selector(:has(*)) {
+  .js .pagina-chiara .testata[data-stato="via"]:focus-within {
+    background: rgba(255, 255, 255, 0.9);
+  }
 }
 
 /* ------------------------------------------------------------------ strato di tocco (punto 11) */
