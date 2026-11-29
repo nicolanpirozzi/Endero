@@ -327,6 +327,13 @@ def sposta_bottoncini(pezzi, scena, dentro, piano, punte, np, resta=None, giro=N
     def normale(t):
         a, b, c = (W[i] for i in t)
         return (b - a).cross(c - a).normalized()
+
+    def media(punto, raggio, verso):
+        """La normale media della stoffa entro `raggio` da `punto`, girata come `verso`."""
+        somma = Vector()
+        for _, n, _, _ in albero.find_nearest_range(punto, raggio):
+            somma += n if n.dot(verso) > 0 else -n
+        return somma.normalized() if somma.length > 1e-9 else verso
     # i bottoncini: come li riconosce scena.togli_bottoni_del_colletto, dove stavano nel file prima di appendere la camicia
     riposo = pezzi['a_riposo']['bottoni']
     co = np.array([(riposo @ v.co)[:] for v in bottoni.data.vertices])
@@ -372,13 +379,25 @@ def sposta_bottoncini(pezzi, scena, dentro, piano, punte, np, resta=None, giro=N
             print('  un bottoncino non trova stoffa dove andare: resta dov\'era', flush=True)
             continue
         qui = barycentric_transform(arrivo, *(Q[i] for i in t2), *(W[i] for i in t2))
-        n1, n2 = normale(t), normale(t2)
+        # la stoffa sotto il bottoncino: la normale media dei triangoli entro il suo raggio, non quella di un triangolo
+        # solo (la stoffa è increspata: con un triangolo solo il bottoncino arrivava inclinato, un bordo affondato di
+        # 0,6 mm e l'altro alzato di quasi 3, con l'ombra staccata e una zona chiara accanto: revisione del 29 novembre)
+        prima = [bw @ bottoni.data.vertices[i].co for i in p]
+        raggio = max((w - centro).length for w in prima)
+        n1, n2 = media(dove, raggio, normale(t)), media(qui, raggio, normale(t2))
         if n1.dot(n2) < 0:
             n2 = -n2
         gira = n1.rotation_difference(n2).to_matrix()
-        for i in p:
-            v = bottoni.data.vertices[i]
-            v.co = bwi @ (qui + gira @ ((bw @ v.co) - dove))
+        sotto = min((w - dove).dot(n1) for w in prima)         # quanto il punto più basso stava sotto la stoffa
+        nuovi = [qui + gira @ (w - dove) for w in prima]
+        # appoggiato come prima: il punto più basso alla stessa altezza dalla stoffa che ha sotto (misurata lungo la
+        # normale di ciascun punto della stoffa più vicino)
+        def altezza(w):
+            c, n, _, _ = albero.find_nearest(w)
+            return (w - c).dot(n if n.dot(n2) > 0 else -n)
+        scarto = sotto - min(altezza(w) for w in nuovi)
+        for i, w in zip(p, nuovi):
+            bottoni.data.vertices[i].co = bwi @ (w + n2 * scarto)
         spostati += 1
         print(f'  bottoncino spostato di {(qui - dove).length * 100:.1f} cm sulla stoffa '
               f'(la punta di {np.hypot(*(nuova - vecchia)) * 100:.1f} cm nel cartamodello)', flush=True)
