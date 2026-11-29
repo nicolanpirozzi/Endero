@@ -219,6 +219,31 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       await contesto.close();
     }
 
+    // (5) dopo «Aggiungi un'altra camicia»: in vista la camicia nuova e, sotto, il Tessuto (anche sul telefono basso),
+    // fra la testata (con la barra della Promo) e la barra in fondo, come la vede una persona (movimento normale)
+    const MEDIO = { viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+    for (const [formato, opzioni] of [['telefono 390 x 664', MEDIO], FORMATI[3], FORMATI[1]]) {
+      const { contesto, page, errori } = await nuovo({ ...opzioni, reducedMotion: 'no-preference' });
+      for (const quante of [[1], [1, 1, 1, 1]]) {
+        await ordinePronto(page, quante, { passo: 'camicia' });
+        await page.click('[data-aggiungi]');
+        await page.waitForTimeout(1300);
+        const d = await page.evaluate(() => {
+          const v = document.querySelector('.carrello__voce--corrente')?.getBoundingClientRect();
+          const t = document.querySelector('[data-campo="tessuto"]').closest('.voce').getBoundingClientRect();
+          const su = Math.max(document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0, document.querySelector('[data-promo-barra]')?.getBoundingClientRect().bottom || 0);
+          const giu = document.querySelector('[data-fondo]').getBoundingClientRect().top;
+          return { voce: v ? [Math.round(v.top), Math.round(v.bottom)] : null, tessuto: [Math.round(t.top), Math.round(t.bottom)], su: Math.round(su), giu: Math.round(giu), fuoco: document.activeElement.id, voci: document.querySelectorAll('.carrello__voce').length };
+        });
+        const insieme = !!d.voce && d.tessuto[1] - d.voce[0] <= d.giu - d.su;
+        const vista = insieme ? d.voce[0] >= d.su - 1 && d.tessuto[1] <= d.giu + 1 : d.tessuto[0] >= d.su - 1 && d.tessuto[1] <= d.giu + 1;
+        controlla(`${formato}: «Aggiungi» (${d.voci} camicie): in vista ${insieme ? 'la camicia nuova e il Tessuto' : 'il Tessuto'}, fra la testata e la barra in fondo, con il fuoco sul Tessuto`, d.voci === quante.length + 1 && vista && d.fuoco === 'campo-tessuto', JSON.stringify(d));
+        if (quante.length > 1 && opzioni.isMobile) await perLui(page, `dopo-aggiungi-${opzioni.viewport.width}x${opzioni.viewport.height}`);
+      }
+      controlla(`${formato}: nessun errore nella console («Aggiungi»)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
     // (1) la Promo Natale finisce con la pagina aperta sul Pagamento e il consenso già spuntato (l'orologio della pagina
     // portato a dieci minuti dalla fine): il riepilogo restava al 30% e il Worker faceva pagare di più
     if (PROMO.attiva !== false) {

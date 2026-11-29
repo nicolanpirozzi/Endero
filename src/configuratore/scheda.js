@@ -479,9 +479,24 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     scriviCamicia(elenco[corrente]);
     aggiorna(); salva();
     annuncia(riempi(K.aggiunta, { n: corrente + 1 }));
-    inCima();
     const tasto = campoDi('tessuto')?.closest('[data-scegli]')?.querySelector('.scegli__tasto') || campoDi('tessuto');
     tasto?.focus({ preventScroll: true });
+    mostraNuova();
+  }
+  /** Dopo «Aggiungi»: in vista la camicia nuova dell'elenco e, sotto, il Tessuto da scegliere. Prima si portava in vista
+   *  la cima del riquadro, e sul telefono (o su uno schermo basso) la camicia nuova e il suo Tessuto restavano sotto la
+   *  barra con i tasti (revisione del 2026-11-29). Se non ci stanno tutte e due, il Tessuto, come vaiAlCampo. */
+  function mostraNuova() {
+    const voce = listaCarrello.querySelector('.carrello__voce--corrente');
+    const campo = campoDi('tessuto')?.closest('.voce');
+    if (!voce || !campo) { vaiAlCampo('tessuto'); return; }
+    const a = voce.getBoundingClientRect(), b = campo.getBoundingClientRect();
+    // (la barra con i tasti si misura dov'è a pagina spostata, attaccata al fondo dello schermo: adesso, con «Aggiungi»
+    // appena toccato in fondo al passo, sta più in su, e la camicia nuova finiva sotto la testata)
+    const su = Math.max(testata(), 0) + 16, giu = innerHeight - (fondo?.getBoundingClientRect().height || 0) - 12;
+    if (b.bottom - a.top > giu - su) { vaiAlCampo('tessuto'); return; }
+    if (a.top < su) scorri(a.top - su);
+    else if (b.bottom > giu) scorri(b.bottom - giu);
   }
   function togliCamicia(i) {
     const lista = camicieOra();
