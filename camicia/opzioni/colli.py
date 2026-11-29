@@ -51,7 +51,7 @@ TAGLI = {
     'mezzo_francese': {'apre': 24},
     'francese': {'apre': 46},
     'small': {'accorcia': (0.017, 0.4)},
-    'small_button_down': {'accorcia': (0.017, 0.4)},
+    'small_button_down': {'accorcia': (0.017, 0.4), 'margine': 1.6},
     'club': {'apre': 46, 'tonda': 0.030},
     'diplomatico': {'aletta': (0.050, 0.034, 0.85)},     # base lungo il listino, altezza, dove cade la punta lungo la base
 }
@@ -180,7 +180,17 @@ def forma(nome, piano, giro, np, punte=None):
                 sopra.append(p + q * 0.02 - n_ * 0.01); sotto.append(p + q * 0.02 + n_ * w)
         striscia = Polygon(sopra + sotto[::-1]).buffer(0)
         resta = grande(resta.difference(striscia))
-        ora = [np.array(nearest_points(resta.exterior, Point(p))[0].coords[0]) for _, p in estremi]
+        # le punte nuove: dove il davanti (dall'attacco alla punta di prima) incontra il taglio. Così un bottoncino che
+        # si sposta quanto la sua punta resta alla stessa distanza dai due bordi (il punto più vicino alla punta di
+        # prima sta sul taglio, non sul davanti: il bottoncino ci finiva sopra il bordo)
+        ora = []
+        for (attacco, punta), (ia, ip, evita) in zip(estremi, ((angolo['attacco_a'], angolo['punta_a'], angolo['punta_b']),
+                                                              (angolo['attacco_b'], angolo['punta_b'], angolo['punta_a']))):
+            davanti = senza(ia, ip, evita)
+            resto = davanti.intersection(resta.buffer(1e-7))
+            capi = [np.array(c) for g in getattr(resto, 'geoms', [resto]) if g.geom_type == 'LineString' for c in (g.coords[0], g.coords[-1])]
+            ora.append(max(capi, key=lambda c: np.linalg.norm(c - attacco)) if capi else
+                       np.array(nearest_points(resta.exterior, Point(punta))[0].coords[0]))
     if 'apre' in t:
         for attacco, punta in estremi:
             lungo = (punta - attacco) / np.linalg.norm(punta - attacco)
@@ -290,11 +300,14 @@ def taglia(camicia, dentro, piano, resta, bmesh, np):
     return len(via), resti
 
 
-def sposta_bottoncini(pezzi, scena, dentro, piano, punte, np):
+def sposta_bottoncini(pezzi, scena, dentro, piano, punte, np, resta=None, giro=None, margine=1.0):
     """Small button down: i due bottoncini del file stanno sulle punte dell'italiano; il colletto più corto ha le punte
     più su. Ogni bottoncino scivola sulla stoffa, nel piano del cartamodello, di quanto si è spostata la sua punta (lungo
     il bordo esterno): resta alla stessa distanza dai due bordi, come sul button down. Si posa sulla stoffa dove arriva,
-    girato come la stoffa lì (la stessa altezza sopra il tessuto). Va fatto prima del taglio (la stoffa è la stessa)."""
+    girato come la stoffa lì (la stessa altezza sopra il tessuto). Va fatto prima del taglio (la stoffa è la stessa).
+    Con `resta` e `giro`, se arrivato è più vicino al bordo di `margine` volte quanto lo fosse sul colletto intero, si
+    sposta verso l'interno finché ci arriva: sulla punta accorciata, che non sta piatta sul petto come quella lunga e si
+    vede più di sbieco, a pari distanza il bottoncino sembrava a filo del bordo."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     from mathutils.geometry import barycentric_transform, intersect_point_tri_2d
@@ -340,6 +353,20 @@ def sposta_bottoncini(pezzi, scena, dentro, piano, punte, np):
         # la punta più vicina, e di quanto si è spostata
         vecchia, nuova = min(punte, key=lambda c: (c[0][0] - nel_piano.x) ** 2 + (c[0][1] - nel_piano.y) ** 2)
         arrivo = nel_piano + Vector((nuova[0] - vecchia[0], nuova[1] - vecchia[1], 0.0))
+        if resta is not None and giro is not None:
+            from shapely.geometry import Point, Polygon
+            from shapely.ops import nearest_points
+            prima = Polygon([piano[i] for i in giro]).exterior.distance(Point(nel_piano.x, nel_piano.y)) * margine
+            for _ in range(40):
+                qui_ = Point(arrivo.x, arrivo.y)
+                if resta.contains(qui_) and resta.exterior.distance(qui_) >= prima - 1e-5:
+                    break
+                b = nearest_points(resta.exterior, qui_)[0]
+                via = Vector((arrivo.x - b.x, arrivo.y - b.y, 0.0))
+                if not resta.contains(qui_):
+                    via = -via
+                via = via.normalized() if via.length > 1e-9 else Vector((0.0, -1.0, 0.0))
+                arrivo = Vector((b.x, b.y, 0.0)) + via * prima
         t2 = next((u for u in tri if intersect_point_tri_2d(arrivo.to_2d(), *(Q[i].to_2d() for i in u))), None)
         if t2 is None:
             print('  un bottoncino non trova stoffa dove andare: resta dov\'era', flush=True)
@@ -381,7 +408,7 @@ def prepara(nome, a):
         if resta is not None:
             if nome in CON_BOTTONCINI:
                 bpy.context.view_layer.update()
-                sposta_bottoncini(pezzi, scena, dentro, piano, punte, np)
+                sposta_bottoncini(pezzi, scena, dentro, piano, punte, np, resta, giro, TAGLI[nome].get('margine', 1.0))
             tolti, rimasti = taglia(camicia, dentro, piano, resta, bmesh, np)
             print(f'{nome}: tagliati via {tolti} punti, ne restano {rimasti}', flush=True)
     bpy.context.view_layer.update()
