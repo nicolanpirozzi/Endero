@@ -62,10 +62,10 @@ const ORDINI = {
     nome: 'Luca Esposito', telefono: '+39 347 765 4321', email: 'luca.esposito@esempio.it',
     spedizione: 'cinque', destinatario: 'Luca Esposito', indirizzo: 'Via dei Mille 10, scala B', cap: '80121', citta: 'Napoli', provincia: 'NA', note_consegna: 'Citofono Esposito, terzo piano' },
 };
-// due camicie diverse nello stesso ordine (5 in tutto: con la Promo Natale il 30%)
+// due camicie diverse nello stesso ordine (5 in tutto: con la Promo Natale il 30%, dopo il 6 gennaio 2027 il 15%)
 ORDINI['ordine-due-camicie'] = { ...BASE, giro_collo: '41', nome: 'Mario Rossi', telefono: '333 123 4567', email: 'mario.rossi@esempio.it',
   camicie: [{ ...BASE, quantita: '2', tessuto: 't0501', collo: 'francese' }, { ...BASE, quantita: '3', tessuto: 't0502', collo: 'italiano', taschino: 'si', taschino_tessuto: 't0502' }] };
-// tre camicie diverse (4 in tutto: −10%) con la spedizione: a Endero misure, cliente, consegna e importi vengono prima
+// tre camicie diverse (4 in tutto: −15%, da 4 camicie dal 2026-11-29) con la spedizione: a Endero misure, cliente, consegna e importi vengono prima
 // delle camicie (2026-11-29: Gmail taglia le email lunghe)
 ORDINI['ordine-tre-camicie'] = { ...BASE, nome: 'Luca Esposito', telefono: '+39 347 765 4321', email: 'luca.esposito@esempio.it',
   spedizione: 'sette', destinatario: 'Luca Esposito', indirizzo: 'Via dei Mille 10, scala B', cap: '80121', citta: 'Napoli', provincia: 'NA', note_consegna: 'Citofono Esposito, terzo piano',

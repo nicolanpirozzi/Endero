@@ -274,15 +274,17 @@ console.log('L\'ordine del configuratore');
     // la pagina la riceve con il totale (revisione del 2026-11-29: la pagina può aver contato con un'altra ora)
     const fine = Date.parse(JSON.parse(readFileSync(join(RADICE, 'contenuti/it/promo.json'), 'utf8')).fine);
     const veroAdesso = Date.now;
-    for (const [quando, unitario, totale, nome] of [[fine - 1000, '5600', 28000, 'un secondo prima della fine: Promo Natale, 30%'], [fine, '6800', 34000, 'alla fine: sconto per quantità, 15%']]) {
+    // (e 4 camicie durante la Promo: lo sconto per quantità, che da 4 è il 15% dal 2026-11-29, prima il 10%)
+    for (const [quando, unitario, totale, nome, quante = 5] of [[fine - 1000, '5600', 28000, 'un secondo prima della fine: Promo Natale, 30%'], [fine, '6800', 34000, 'alla fine: sconto per quantità, 15%'],
+      [fine - 1000, '6800', 27200, 'durante la Promo Natale: sconto per quantità, 15%', 4]]) {
       Date.now = () => quando;
       try {
-        j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: '5' }] })).json();
+        j = await (await manda(env, { ...ORDINE, camicie: [{ ...ORDINE, quantita: String(quante) }] })).json();
       } finally {
         Date.now = veroAdesso;
       }
       riga = db.prepare('SELECT totale_centesimi FROM ordini ORDER BY n DESC').get();
-      controlla(`5 camicie, ${nome}; la risposta dà il totale salvato e l'ora del Worker`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === unitario && riga.totale_centesimi === totale && j.totale === totale && j.adesso === quando,
+      controlla(`${quante} camicie, ${nome}; la risposta dà il totale salvato e l'ora del Worker`, j.ok && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === unitario && riga.totale_centesimi === totale && j.totale === totale && j.adesso === quando,
         `${aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]')} ${riga.totale_centesimi} ${j.totale} ${j.adesso}`);
     }
   }
@@ -530,6 +532,27 @@ console.log('L\'ordine del configuratore');
         rp = await paga(q);
         controlla(`tasto premuto due volte, la prima richiesta lo sta mandando: la seconda aspetta (${nome})`, rp.status === atteso && email.length === primaD, `${rp.status} ${email.length - primaD}`);
       }
+      // … e se la prima è ancora a metà quando l'attesa finisce (Resend lentissimo, un invio fermato da poco): la pagina
+      // non dice che l'ordine non è partito, dice di riprovare tra poco (verifica del 2026-11-29). Qui l'attesa corre:
+      // i passi di 400 ms durano 5 ms
+      const q = await nuovoOrdine();
+      dbP.prepare("UPDATE ordini SET stato = 'pagato', pagamento = 'prova', pagato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), email_inviate = 2, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(q.o);
+      const primaD = email.length;
+      const veroTimeout = globalThis.setTimeout;
+      globalThis.setTimeout = (f, ms, ...a) => veroTimeout(f, Math.min(ms, 5), ...a);
+      let pagina, ricarica, rr;
+      try {
+        rp = await paga(q);
+        pagina = await rp.text();
+        rr = await vai(q.vai);
+        ricarica = await rr.text();
+      } finally {
+        globalThis.setTimeout = veroTimeout;
+      }
+      const giusta = (x) => /sta ancora partendo/.test(x) && !/Non siamo riusciti/.test(x) && />Riprova<\/button>/.test(x) && x.includes(`name="t" value="${q.t}"`) && !/ordine=annullato/.test(x);
+      controlla('tasto premuto due volte, la prima è ancora a metà quando l\'attesa finisce: «sta ancora partendo», con il tasto «Riprova» (503)', rp.status === 503 && rp.headers.get('Retry-After') === '5' && giusta(pagina) && email.length === primaD && statoP(q.o).email_inviate === 2,
+        `${rp.status} ${pagina.match(/<p class="[^"]*" role[^>]*>[^<]*/)?.[0]}`);
+      controlla('… ricaricando la pagina, lo stesso', rr.status === 503 && giusta(ricarica) && email.length === primaD, String(rr.status));
     }
     {
       // la rete di sicurezza di ogni quarto d'ora (scheduled con RIMANDA_CRON): un ordine pagato da più di dieci minuti
@@ -543,7 +566,7 @@ console.log('L\'ordine del configuratore');
       metti(c.o, 20, 1);             // già arrivato
       metti(d.o, 30, 2, 6);          // preso da un invio fermato a metà, sei minuti fa: scaduto
       metti(e.o, 8 * 24 * 60, 0);    // pagato otto giorni fa
-      const giro = async (W, cron = RIMANDA_CRON) => { const attese = []; await W.default.scheduled({ cron, scheduledTime: Date.now() }, envP, { waitUntil: (p) => attese.push(p) }); await Promise.all(attese); };
+      const giro = async (W, cron = RIMANDA_CRON, e = envP) => { const attese = []; await W.default.scheduled({ cron, scheduledTime: Date.now() }, e, { waitUntil: (p) => attese.push(p) }); await Promise.all(attese); };
       const primaG = email.length;
       await giro(anteprima);
       const uno = email.slice(primaG);
@@ -553,6 +576,39 @@ console.log('L\'ordine del configuratore');
       controlla('ogni quarto d\'ora: si rimanda l\'ordine pagato da più di dieci minuti e non arrivato, uno per volta, segnato PROVA', uno.length === 2 && uno.every((x) => x.subject.startsWith('[PROVA] ')) && statoP(a.o).email_inviate === 1, `${uno.length} ${JSON.stringify(statoP(a.o))}`);
       controlla('… al giro dopo (anche quello della notte, e da index.js) quello con la presa scaduta', due.length === 4 && statoP(d.o).email_inviate === 1, `${due.length} ${JSON.stringify(statoP(d.o))}`);
       controlla('… e poi più nulla: né quello appena pagato, né quello già arrivato, né quello di otto giorni fa', email.length === primaG + 4 && statoP(b.o).email_inviate === 0 && statoP(c.o).email_inviate === 1 && statoP(e.o).email_inviate === 0, String(email.length - primaG));
+      {
+        // la ricerca guarda anche quando l'ordine è stato fatto (sotto), ma con largo margine: un ordine fatto venti giorni
+        // fa (la pagina di prova riaperta tardi, un bonifico che arriva dopo) e pagato da venti minuti si rimanda lo stesso
+        const f = await nuovoOrdine();
+        metti(f.o, 20, 0);
+        dbP.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 days') WHERE id = ?").run(f.o);
+        const primaF = email.length;
+        await giro(anteprima);
+        controlla('… un ordine fatto venti giorni fa e pagato da venti minuti si rimanda', email.length === primaF + 2 && statoP(f.o).email_inviate === 1, `${email.length - primaF} ${JSON.stringify(statoP(f.o))}`);
+      }
+      {
+        // quante righe legge la ricerca, 96 volte al giorno (verifica del 2026-11-29): gli ordini pagati si tengono 10 anni
+        // e D1 conta le righe lette. Con la sola condizione sullo stato leggeva tutti gli ordini pagati a ogni giro; ora
+        // usa l'indice ordini_per_stato (stato, creato) e legge solo quelli recenti. Tremila ordini pagati in tre anni,
+        // tutti arrivati: il piano di SQLite (prima e dopo ANALYZE) e le righe davvero guardate
+        const { db: dbL, d1: d1L } = nuovoDb();
+        const metti3 = dbL.prepare("INSERT INTO ordini (id, ordine, quantita, camicia_centesimi, totale_centesimi, stato, pagato, creato, aggiornato, email_inviate) VALUES (?, '{}', 1, 8000, 8000, 'pagato', ?, ?, ?, 1)");
+        dbL.exec('BEGIN');
+        for (let k = 0; k < 3000; k++) { const t = new Date(Date.now() - k * 8.64e7 * 365 * 3 / 3000).toISOString().slice(0, 19) + 'Z'; metti3.run(`l${k}`, t, t, t); }
+        dbL.exec('COMMIT');
+        const lette = [];
+        await giro(anteprima, RIMANDA_CRON, { ...envP, DB: { prepare: (sql) => { lette.push(sql); return d1L.prepare(sql); } } });
+        const cerca = lette.find((x) => /FROM ordini/.test(x) && /email_inviate <> 1/.test(x)) || '';
+        const piano = () => dbL.prepare(`EXPLAIN QUERY PLAN ${cerca}`).all().map((x) => x.detail).join(' | ');
+        const prima = piano();
+        dbL.exec('ANALYZE');
+        const dopo = piano();
+        let guardate = 0;
+        dbL.function('guardata', () => { guardate++; return 1; });
+        dbL.prepare(cerca.replace("WHERE stato = 'pagato'", "WHERE stato = 'pagato' AND guardata()")).all();
+        controlla('ogni quarto d\'ora la ricerca usa l\'indice su stato e data (anche dopo ANALYZE), e guarda solo gli ordini recenti', /ordini_per_stato \(stato=\? AND creato>\?\)/.test(prima) && /ordini_per_stato \(stato=\? AND creato>\?\)/.test(dopo) && guardate > 0 && guardate < 150,
+          `${prima} · dopo ANALYZE ${dopo} · ${guardate} righe su 3000`);
+      }
       await giro(anteprima, RIMANDA_CRON);
       const senzaChiave = email.length;
       metti(b.o, 20, 0);
@@ -560,6 +616,36 @@ console.log('L\'ordine del configuratore');
       await anteprima.default.scheduled({ cron: RIMANDA_CRON }, { ...envP, RESEND_API_KEY: '' }, { waitUntil: (p) => attese.push(p) });
       await Promise.all(attese);
       controlla('… senza la chiave delle email non prova nemmeno', email.length === senzaChiave && statoP(b.o).email_inviate === 0);
+      {
+        // nel giro delle 3:15 i lavori sono tre, insieme: se una pulizia fallisce subito, il rimando dell'ordine e l'altra
+        // pulizia vanno avanti fino in fondo (verifica del 2026-11-29: con Promise.all l'attesa affidata a waitUntil finiva
+        // al primo errore, e Cloudflare può fermare lì il lavoro rimasto). Qui il database risponde piano, e la pulizia
+        // delle richieste fallisce
+        const piano = (ms) => new Promise((ok) => setTimeout(ok, ms));
+        let pulitiOrdini = false;
+        const d1G = { prepare: (sql) => {
+          if (/DELETE FROM richieste/.test(sql)) return { bind() { return this; }, run: async () => { throw new Error('D1_ERROR: finto'); } };
+          const p = d1P.prepare(sql);
+          const passo = {
+            bind: (...v) => { p.bind(...v); return passo; },
+            run: async () => { await piano(60); const x = await p.run(); if (/DELETE FROM ordini/.test(sql)) pulitiOrdini = true; return x; },
+            first: async () => { await piano(60); return p.first(); },
+            all: async () => { await piano(60); return p.all(); },
+          };
+          return passo;
+        } };
+        for (const [nomeW, W] of [['index.js', worker], ['anteprima.js', anteprima]]) {
+          metti(b.o, 20, 0);
+          pulitiOrdini = false;
+          const primaB = email.length;
+          const attese = [];
+          await W.default.scheduled({ cron: RIMANDA_CRON, scheduledTime: Date.parse('2026-12-01T03:15:00Z') }, { ...envP, DB: d1G }, { waitUntil: (p) => attese.push(p) });
+          let rifiutata = false;
+          await Promise.all(attese).catch(() => { rifiutata = true; });
+          controlla(`${nomeW}: nel giro delle 3:15 una pulizia che fallisce non ferma il rimando dell'ordine né l'altra pulizia`, attese.length > 0 && !rifiutata && email.length === primaB + 2 && statoP(b.o).email_inviate === 1 && pulitiOrdini,
+            `attesa ${rifiutata ? 'finita con l\'errore' : 'intera'}, ${email.length - primaB} email, ${JSON.stringify(statoP(b.o))}, ordini ${pulitiOrdini ? '' : 'non '}puliti`);
+        }
+      }
     }
   }
   // la miniatura della camicia (proprietario, 2026-11-27): arriva con l'ordine, si controlla (un JPEG vero, della misura
@@ -781,6 +867,18 @@ console.log('L\'ordine del configuratore');
 
   globalThis.fetch = veraFetch;
   server.close();
+}
+
+console.log('Testi nuovi da far vedere al proprietario');
+{
+  // le frasi nostre del 2026-11-29 nella pagina di prova hanno accanto la loro nota (una voce che comincia per «_», con
+  // il nome della frase o che la cita fra «»): finché il proprietario non le ha viste. Quando le approva, via la nota e
+  // via da qui
+  const P = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/configuratore.json'), 'utf8')).scheda.pagamento.prova;
+  for (const chiave of ['non_partito', 'in_corso', 'riprova', 'whatsapp']) {
+    const note = Object.entries(P).filter(([k, v]) => k.startsWith('_') && typeof v === 'string' && (k === `_${chiave}` || v.includes(`«${chiave}»`)));
+    controlla(`configuratore.json, pagamento.prova.${chiave}: c'è la frase, con la nota «da far vedere al proprietario»`, typeof P[chiave] === 'string' && note.some(([, v]) => /da far vedere al proprietario/i.test(v)), note.map(([k]) => k).join() || 'nessuna nota');
+  }
 }
 
 rmSync(cartella, { recursive: true, force: true });

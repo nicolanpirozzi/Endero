@@ -5,6 +5,7 @@
 // Il file del Worker importa i testi JSON come fa Cloudflare: qui lo si impacchetta con esbuild prima di provarlo.
 import { build } from 'esbuild';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -192,7 +193,15 @@ console.log('Ordine del configuratore (dati inventati)');
     // (nel testo semplice voce e valore sono uniti da «: »: la voce non ne ha un altro, revisione del 2026-11-29)
     controlla('la Promo Natale ha il suo nome nella riga dello sconto, con un «:» solo nel testo semplice', /Sconto Promo Natale 30%/.test(promo2.html) && /\nSconto Promo Natale 30%: −\d/.test(promo2.testo) && !/Natale: sconto/.test(promo2.html + promo2.testo), promo2.testo.match(/.*Promo Natale.*/)?.[0]);
     controlla('più camicie, al cliente: il testo alternativo di ogni miniatura dice tessuto e collo', c2.html.includes('alt="La tua camicia 1: Popeline bianco, collo francese"') && /alt="La tua camicia 2: [^"]+, collo italiano"/.test(c2.html), c2.html.match(/alt="La tua camicia[^"]*"/g)?.join(' | '));
-    controlla('al cliente, in fondo: perché riceve l\'email, giusto per una camicia e per più camicie', [b, c2].every((x) => /Ricevi questa email perché hai fatto un ordine sul sito di Endero\./.test(x.html)));
+    {
+      // in fondo, perché riceve l'email: con una camicia la frase approvata dal proprietario, con più camicie (anche due
+      // della stessa) la stessa al plurale (verifica del 2026-11-29: il piede di oggi aveva cambiato anche l'email di
+      // una camicia)
+      const una = ordinePerCliente({ ...dati, ordine: { ...o, quantita: 1, conti: { ...o.conti, quantita: 1, capi: 120, totale: 120 } }, pagatoCentesimi: 12000, totaleCentesimi: 12000 });
+      const piede = (x) => x.html.match(/Ricevi questa email[^<]*/)?.[0];
+      controlla('al cliente, in fondo: con una camicia «hai ordinato una camicia su misura»', piede(una) === 'Ricevi questa email perché hai ordinato una camicia su misura sul sito di Endero.', piede(una));
+      controlla('… con più camicie, diverse o due della stessa, «hai ordinato delle camicie su misura»', [b, c2].every((x) => piede(x) === 'Ricevi questa email perché hai ordinato delle camicie su misura sul sito di Endero.'), [b, c2].map(piede).join(' | '));
+    }
     controlla('una miniatura che manca: la camicia resta, senza foto', (() => { const x = ordinePerEndero({ ...d2, miniature: [undefined, M] }); return x.allegati.length === 1 && x.allegati[0].content_id === 'camicia-endero-2' && /Camicia 1 di 2/.test(x.html) && !x.html.includes('src="cid:camicia-endero"'); })());
     {
       // Gmail taglia un'email oltre i 102 KB circa (revisione del 2026-11-29): con più camicie misure, cliente, consegna
@@ -214,6 +223,46 @@ console.log('Ordine del configuratore (dati inventati)');
     }
   }
 
+  {
+    // con UNA camicia le email dell'ordine sono quelle approvate dal proprietario: uguali, parola per parola, a quelle del
+    // commit di riferimento, prima delle correzioni del 2026-11-29 (che avevano cambiato il piede al cliente anche per
+    // una camicia sola). Il Worker di allora si prende da git e si impacchetta come quello di oggi. Quando il proprietario
+    // approva un cambio all'email di una camicia, qui va il commit nuovo
+    const RIFERIMENTO = '4e82d25';
+    const vecchia = mkdtempSync(join(tmpdir(), 'prova-email-riferimento-'));
+    let V = null, perche = '';
+    try {
+      const archivio = execFileSync('git', ['-C', RADICE, 'archive', '--format=tar', RIFERIMENTO, 'worker', 'src', 'contenuti'], { maxBuffer: 512 * 1024 * 1024 });
+      execFileSync('tar', ['-x', '-C', vecchia], { input: archivio });
+      await build({ entryPoints: [join(vecchia, 'worker/email.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: join(vecchia, 'email-riferimento.mjs'), logLevel: 'silent' });
+      V = await import(pathToFileURL(join(vecchia, 'email-riferimento.mjs')).href);
+    } catch (errore) {
+      perche = `il commit ${RIFERIMENTO} non si legge: ${String(errore.message).split('\n')[0]}`;
+    }
+    const M = readFileSync(join(RADICE, 'tools/dati-prova/miniatura-1200.jpg')).toString('base64');
+    // una camicia nel formato di oggi (ordinePulito, conti in centesimi) e in quello di prima del 2026-11-28
+    const camicia = { quantita: 1, tessuto: 't0501', collo: 'francese', taschino: { tessuto: 't0502' }, asola: null, bottone: 'tinta', filato_bottone: null, iniziali: { posizione: 'polso', lettere: 'MR', colore: 'bianco' }, interno_collo: null, interno_polso: null, polsino: null };
+    const oggi = { camicie: [camicia], misure: o.misure, cliente: o.cliente, spedizione: { modo: 'ritiro' },
+      conti: { righe: [{ personalizzazioni: ['taschino', 'iniziali'], prezzo: 100, unitario: 10000, quantita: 1, importo: 10000 }], quantita: 1, sconto: { percento: 0, promo: false }, pieno: 10000, capi: 10000, risparmio: 0, spedizione: 0, gratis: false, totale: 10000 } };
+    const prima = { ...o, quantita: 1, conti: { ...o.conti, quantita: 1, capi: 120, totale: 120 } };
+    const casi = [
+      ['formato di oggi, ritiro, senza miniatura', { ...dati, ordine: oggi, pagatoCentesimi: 10000, totaleCentesimi: 10000 }],
+      ['formato di oggi, con la miniatura', { ...dati, ordine: oggi, pagatoCentesimi: 10000, totaleCentesimi: 10000, miniature: [M] }],
+      ['formato di prima, con la spedizione e la miniatura', { ...dati, ordine: prima, pagatoCentesimi: 12000, totaleCentesimi: 12000, miniatura: M }],
+      // (a Endero un ordine di prova dice da oggi «Pagamento di prova» al posto di «Pagato con Stripe»: lì si guarda solo
+      // l'email al cliente)
+      ['pagamento di prova', { ...dati, ordine: oggi, pagatoCentesimi: 10000, totaleCentesimi: 10000, prova: true }, { soloCliente: true }],
+    ];
+    const uguali = (x, y) => x.oggetto === y.oggetto && x.testo === y.testo && x.html === y.html && JSON.stringify(x.allegati) === JSON.stringify(y.allegati);
+    // (dove cominciano a differire, per capire che cosa è cambiato)
+    const dove = (x, y) => { let k = 0; while (k < x.html.length && x.html[k] === y.html[k]) k++; const pezzo = (h) => h.slice(k, k + 70).replace(/\s+/g, ' '); return `oggi «${pezzo(x.html)}» · ${RIFERIMENTO} «${pezzo(y.html)}»`; };
+    for (const [nome, d, { soloCliente = false } = {}] of casi) {
+      controlla(`una camicia, ${nome}: l'email al cliente è quella del commit ${RIFERIMENTO}`, V && uguali(ordinePerCliente(d), V.ordinePerCliente(d)), V ? dove(ordinePerCliente(d), V.ordinePerCliente(d)) : perche);
+      if (!soloCliente) controlla(`una camicia, ${nome}: quella a Endero anche`, V && uguali(ordinePerEndero(d), V.ordinePerEndero(d)), V ? dove(ordinePerEndero(d), V.ordinePerEndero(d)) : perche);
+    }
+    rmSync(vecchia, { recursive: true, force: true });
+  }
+
   const spedite2 = [];
   globalThis.fetch = async (url, opzioni) => { spedite2.push(JSON.parse(opzioni.body)); return new Response('{}', { status: 200 }); };
   let es = await avvisaOrdine({ RESEND_API_KEY: 'finta', EMAIL_DESTINATARIO: 'tutti@esempio.it' }, dati);
@@ -224,6 +273,19 @@ console.log('Ordine del configuratore (dati inventati)');
   spedite2.length = 0;
   es = await avvisaOrdine({ EMAIL_ORDINI: 'a@esempio.it' }, dati);
   controlla('senza la chiave di Resend non parte nulla', !es.endero && spedite2.length === 0);
+}
+
+console.log('Testi nuovi da far vedere al proprietario');
+{
+  // le frasi nostre del 2026-11-29 hanno accanto la loro nota (una voce che comincia per «_», con il nome della frase o
+  // che la cita fra «»): finché il proprietario non le ha viste. Quando le approva, via la nota e via da qui
+  const T = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/email.json'), 'utf8'));
+  const nuove = [['ordine.a_endero.voci', 'promo'], ['ordine.prova', 'pagato'], ['ordine.prova', 'pagamento'], ['ordine.al_cliente', 'alt_camicia_n'], ['ordine.al_cliente', 'piede_camicie']];
+  for (const [dove, chiave] of nuove) {
+    const oggetto = dove.split('.').reduce((x, k) => x?.[k], T) || {};
+    const note = Object.entries(oggetto).filter(([k, v]) => k.startsWith('_') && typeof v === 'string' && (k === `_${chiave}` || v.includes(`«${chiave}»`)));
+    controlla(`email.json, ${dove}.${chiave}: c'è la frase, con la nota «da far vedere al proprietario»`, typeof oggetto[chiave] === 'string' && note.some(([, v]) => /da far vedere al proprietario/i.test(v)), note.map(([k]) => k).join() || 'nessuna nota');
+  }
 }
 
 rmSync(cartella, { recursive: true, force: true });

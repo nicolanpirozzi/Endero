@@ -43,6 +43,7 @@ import { controllaOrdine, ordinePulito, ordineDiOggi, MISURE, CAMPI_CAMICIA, MAS
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
+import { ORDINI_GIORNI, dimentica, pulisciOrdini } from './conservazione.mjs';
 
 const S = configuratore.scheda;
 /** Gli id dei tessuti che esistono: un tessuto che non è nel catalogo non si ordina. */
@@ -559,7 +560,14 @@ export const giroDellaNotte = (evento) => {
   const t = new Date(evento?.scheduledTime ?? Date.now());
   return t.getUTCHours() === 3 && t.getUTCMinutes() >= 15 && t.getUTCMinutes() < 30;
 };
-const RIMANDA_DOPO = '10 minutes', RIMANDA_FINO_A = '7 days', RIMANDA_PER_VOLTA = 1;
+const RIMANDA_DOPO = '10 minutes', RIMANDA_GIORNI = 7, RIMANDA_PER_VOLTA = 1;
+// La ricerca guarda anche quando l'ordine è stato fatto, così usa l'indice ordini_per_stato (stato, creato) e legge solo
+// gli ordini recenti: quelli pagati si tengono 10 anni, il cron gira 96 volte al giorno e D1 conta le righe lette
+// (verifica del 2026-11-29: con 20.000 ordini pagati ne leggeva 20.000 a ogni giro, quasi due milioni al giorno). Il
+// margine è largo apposta: un ordine si può pagare finché la pulizia della notte non lo cancella (ORDINI_GIORNI, più il
+// giorno di quella pulizia: la pagina di prova riaperta tardi, un bonifico che arriva dopo), quindi uno pagato
+// nell'ultima settimana può essere stato fatto fino a 38 giorni prima. Si leggono così le righe di poco più di un mese
+const RIMANDA_CREATO = `${ORDINI_GIORNI + 1 + RIMANDA_GIORNI} days`;
 
 /** Com'è l'invio delle email di un ordine: 'inviate', 'in_corso' (lo sta facendo un'altra richiesta) o 'non_partite'. */
 async function statoInvio(env, id) {
@@ -642,7 +650,8 @@ export async function rimandaOrdini(env) {
   try {
     righe = (await env.DB.prepare(
       `SELECT id, numero, sessione FROM ordini
-       WHERE stato = 'pagato' AND email_inviate <> 1 AND pagato < ${FA(RIMANDA_DOPO)} AND pagato > ${FA(RIMANDA_FINO_A)}
+       WHERE stato = 'pagato' AND creato > ${FA(RIMANDA_CREATO)} AND email_inviate <> 1
+         AND pagato < ${FA(RIMANDA_DOPO)} AND pagato > ${FA(`${RIMANDA_GIORNI} days`)}
          AND (email_inviate = 0 OR aggiornato < ${FA(`${PRESA_MINUTI} minutes`)})
        ORDER BY aggiornato LIMIT ${RIMANDA_PER_VOLTA}`
     ).all()).results || [];
@@ -659,6 +668,20 @@ export async function rimandaOrdini(env) {
     if (invio === 'inviate') mandati++;
   }
   return mandati;
+}
+
+/**
+ * Il lavoro di ogni giro del cron (scheduled in worker/index.js e worker/anteprima.js): gli ordini da rimandare e, nel
+ * giro delle 3:15, la pulizia della notte (worker/conservazione.mjs). Ogni lavoro va fino in fondo anche se un altro
+ * fallisce: con Promise.all l'attesa affidata a waitUntil finiva al primo errore, e Cloudflare può fermare lì il lavoro
+ * rimasto, un ordine a metà invio o l'altra pulizia (verifica del 2026-11-29). Gli errori restano nei registri.
+ */
+export function giroDelCron(evento, env) {
+  const lavori = [['ordini da rimandare', rimandaOrdini(env)]];
+  if (giroDellaNotte(evento)) lavori.push(['richieste vecchie', dimentica(env.DB)], ['ordini vecchi', pulisciOrdini(env.DB)]);
+  return Promise.allSettled(lavori.map(([, lavoro]) => lavoro)).then((esiti) => esiti.forEach((esito, k) => {
+    if (esito.status === 'rejected') console.error('lavoro del cron non riuscito:', lavori[k][0], String(esito.reason?.message || esito.reason));
+  }));
 }
 
 /** Partite le email, la miniatura non serve più: la riga dell'ordine torna leggera, e la foto della camicia non resta
@@ -751,10 +774,12 @@ export async function miniaturaCamicia(request, env) {
 
 const centesimiInEuro = (c) => `${(Number(c || 0) / 100).toFixed(2).replace('.', ',')} €`;
 
-/** La pagina del pagamento di prova, nei colori del sito. Dice chiaro che non addebita nulla. Con `errore`: l'ordine è
- *  pagato ma non è arrivato a Endero, e il tasto lo rimanda. */
-function paginaProva({ numero, totale, o, t, errore = false }, status = 200) {
+/** La pagina del pagamento di prova, nei colori del sito. Dice chiaro che non addebita nulla. Con `invio`: l'ordine è
+ *  pagato ma non è arrivato a Endero ('non_partite', o 'in_corso' se un'altra richiesta lo sta ancora mandando), e il
+ *  tasto lo rimanda. */
+function paginaProva({ numero, totale, o, t, invio = '' }, status = 200, intestazioni = {}) {
   const P = S.pagamento.prova;
+  const errore = invio === 'non_partite' || invio === 'in_corso';
   const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${pulisci(P.titolo)} · Endero</title>
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font:300 16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:#0f285e;background:#f5f3ef}
@@ -763,6 +788,7 @@ main{width:100%;max-width:480px;background:#fff;border-radius:20px;padding:36px 
 h1{margin:10px 0 0;font-size:26px;line-height:1.2;font-weight:600;text-transform:uppercase;letter-spacing:.01em}
 .avviso{margin:18px 0 0;padding:14px 16px;border-radius:12px;background:#fff3c4;font-weight:500}
 .errore{margin:18px 0 0;padding:14px 16px;border-radius:12px;background:#fbeae6;color:#9c2a1a;font-weight:600}
+.attesa{margin:18px 0 0;padding:14px 16px;border-radius:12px;background:#e9eef8;font-weight:600}
 dl{margin:22px 0 0;display:grid;grid-template-columns:1fr auto;gap:8px 16px}dt{color:#5b6b8c}dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 .totale{font-size:22px}
 form{margin:26px 0 0}button{width:100%;min-height:52px;border:0;border-radius:999px;background:#0f285e;color:#fff;font-family:inherit;font-weight:600;font-size:15px;line-height:1;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
@@ -774,13 +800,13 @@ button:focus-visible,a:focus-visible{outline:2px solid #2a63f5;outline-offset:3p
 <h1>${pulisci(P.titolo)}</h1>
 <p class="avviso">${pulisci(P.avviso)}</p>
 <dl><dt>${pulisci(P.ordine)}</dt><dd>${pulisci(numero)}</dd><dt>${pulisci(P.totale)}</dt><dd class="totale">${pulisci(totale)}</dd></dl>
-${errore ? `<p class="errore" role="alert">${pulisci(P.non_partito)}</p>\n` : ''}<form method="post" action="${PROVA}"><input type="hidden" name="o" value="${pulisci(o)}"><input type="hidden" name="t" value="${pulisci(t)}"><button type="submit">${pulisci(errore ? P.riprova : P.paga)}</button></form>
+${invio === 'in_corso' ? `<p class="attesa" role="status">${pulisci(P.in_corso)}</p>\n` : errore ? `<p class="errore" role="alert">${pulisci(P.non_partito)}</p>\n` : ''}<form method="post" action="${PROVA}"><input type="hidden" name="o" value="${pulisci(o)}"><input type="hidden" name="t" value="${pulisci(t)}"><button type="submit">${pulisci(errore ? P.riprova : P.paga)}</button></form>
 ${errore
     // (pagato: «Annulla» non vale più, resta WhatsApp)
     ? `<a class="annulla" href="${WHATSAPP}">${pulisci(P.whatsapp)}</a>`
     : `<a class="annulla" href="${PAGINA}?ordine=annullato">${pulisci(P.annulla)}</a>`}
 </main></body></html>`;
-  return new Response(html, { status, headers: { ...BASE, 'Content-Type': 'text/html; charset=utf-8' } });
+  return new Response(html, { status, headers: { ...BASE, ...intestazioni, 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
 /** Il tasto premuto due volte: l'ordine lo sta mandando l'altra richiesta, e si aspetta (al più ATTESA_PROVA) come va. */
@@ -821,8 +847,14 @@ export async function pagamentoProva(request, env, ctx) {
   const grazie = () => new Response(null, { status: 303, headers: { ...BASE, Location: `${PAGINA}?ordine=fatto` } });
   // il grazie solo quando l'ordine è arrivato a Endero; se no la pagina lo dice e il tasto lo rimanda (revisione del
   // 2026-11-29: prima il cliente vedeva il grazie, e l'ordine restava nel database senza che nessuno lo sapesse)
-  const dopo = async (invio) => ((await aspettaInvio(env, o, invio)) === 'inviate' ? grazie()
-    : paginaProva({ numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, errore: true }, 502));
+  // Se l'altra richiesta lo sta ancora mandando quando l'attesa finisce (Resend lentissimo, o un invio fermato da poco, la
+  // cui presa non è ancora scaduta) non si dice che non è partito: si dice di riprovare tra poco (verifica del 2026-11-29)
+  const dopo = async (invio) => {
+    const esito = await aspettaInvio(env, o, invio);
+    if (esito === 'inviate') return grazie();
+    const pagina = { numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, invio: esito };
+    return esito === 'in_corso' ? paginaProva(pagina, 503, { 'Retry-After': '5' }) : paginaProva(pagina, 502);
+  };
   if (riga.stato === 'pagato') {
     // già pagato e arrivato (il tasto premuto due volte, la pagina ricaricata): al grazie, senza rifare nulla
     if (riga.email_inviate === 1) return grazie();

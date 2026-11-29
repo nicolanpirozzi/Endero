@@ -122,6 +122,7 @@
         "camicia_riga": "Camicia {n}",
         "listino": "{q} × {prezzo}",
         "sconto": "Sconto {percento}% per {quante} camicie",
+        "_promo": "La voce dello sconto della Promo Natale (revisione del 2026-11-29: era «{nome}: sconto {percento}%», che nel testo semplice usciva con due «:», «Promo Natale: sconto 30%: −120 €»). Frase nostra, da far vedere al proprietario.",
         "promo": "Sconto {nome} {percento}%",
         "personalizzazioni": "Personalizzazioni",
         "camicie": "Camicie",
@@ -135,6 +136,7 @@
     "prova": {
       "oggetto": "[PROVA]",
       "a_endero": "ORDINE DI PROVA · pagamento simulato, nessun addebito: non va cucito.",
+      "_pagato": "Ordini di prova, nell'email a Endero (revisione del 2026-11-29): «pagato» sotto il titolo e «pagamento» alla voce Pagamento, al posto di «Pagato con Stripe», che per un ordine di prova non era vero. Frasi nostre, da far vedere al proprietario.",
       "pagato": "Pagamento di prova, nessun addebito ({quando}).",
       "pagamento": "Di prova, nessun addebito",
       "al_cliente": "Questo è un ordine di prova: non ti abbiamo addebitato nulla e la camicia non viene cucita."
@@ -147,6 +149,7 @@
       "riepilogo": "Il tuo ordine",
       "misure": "Le tue misure",
       "alt_camicia": "La tua camicia Endero",
+      "_alt_camicia_n": "Con più camicie, il testo alternativo della miniatura di ognuna, letto da chi non vede le immagini (revisione del 2026-11-29: diceva «La tua camicia Endero 1: …»). Frase nostra, da far vedere al proprietario.",
       "alt_camicia_n": "La tua camicia {n}: {tessuto}, collo {collo}",
       "consegna": "Ritiro o spedizione",
       "whatsapp": "Scrivici su WhatsApp",
@@ -156,7 +159,9 @@
         "href": "/collezione/"
       },
       "firma": "A presto,",
-      "piede": "Ricevi questa email perché hai fatto un ordine sul sito di Endero."
+      "piede": "Ricevi questa email perché hai ordinato una camicia su misura sul sito di Endero.",
+      "_piede_camicie": "Il piede con più camicie, diverse o più della stessa (verifica del 2026-11-29): con una camicia resta «piede», quello di prima, approvato dal proprietario con tutta l'email. Frase nostra, da far vedere al proprietario.",
+      "piede_camicie": "Ricevi questa email perché hai ordinato delle camicie su misura sul sito di Endero."
     }
   }
 }
