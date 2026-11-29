@@ -580,10 +580,12 @@ button {
   text-overflow: ellipsis;
 }
 
-/* (prima si accorcia la frase, fino a sparire; poi la scadenza) */
+/* (prima si accorcia la frase, fino a sparire; poi la scadenza. Il flex toglie a ognuno in proporzione al suo fattore:
+   con 1000 alla scadenza toccava una frazione di punto, e bastava per i puntini, «FINO AL 6 GENNAI…» accanto a
+   «Ordina…»; con un milione la sua parte è sotto il sessantaquattresimo di punto con cui il browser misura, cioè zero) */
 .promo__frase-breve,
 .promo__frase {
-  flex-shrink: 1000;
+  flex-shrink: 1000000;
 }
 
 .promo__scadenza {

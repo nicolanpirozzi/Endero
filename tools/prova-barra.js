@@ -146,10 +146,19 @@ function controlla(nome, vero, dettaglio = '') {
         const m = await page.evaluate(() => {
           const barra = document.querySelector('.promo'), c = getComputedStyle(barra), b = barra.getBoundingClientRect();
           const dentro = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), ok: r.width > 2 && r.left >= b.left + parseFloat(c.paddingLeft) - 0.5 && r.right <= b.right - parseFloat(c.paddingRight) + 0.5 }; };
-          return { doc: document.documentElement.scrollWidth, sconto: dentro('.promo__sconto'), invito: dentro('.promo__link'), carattere: getComputedStyle(document.querySelector('.promo__link')).fontSize };
+          // prima si accorcia la frase: finché se ne vede un pezzo, la scadenza è intera (una frazione di punto tolta anche
+          // a lei bastava per i puntini: «FINO AL 6 GENNAI…» accanto a «Ordina…»)
+          const frase = document.querySelector('.promo__frase'), scadenza = document.querySelector('.promo__scadenza');
+          const inRiga = (e) => getComputedStyle(e).position !== 'absolute';
+          // (la larghezza intera la dà una copia senza vincoli: scrollWidth e clientWidth sono arrotondati e non la vedono)
+          const naturale = (e) => { const c = e.cloneNode(true); Object.assign(c.style, { position: 'static', visibility: 'hidden', width: 'max-content', flex: 'none' }); e.after(c); const w = c.getBoundingClientRect().width; c.remove(); return w; };
+          const largo = (e) => e.getBoundingClientRect().width;
+          const prima = !inRiga(frase) || largo(frase) < 2 || largo(scadenza) >= naturale(scadenza) - 0.01;
+          return { doc: document.documentElement.scrollWidth, sconto: dentro('.promo__sconto'), invito: dentro('.promo__link'), carattere: getComputedStyle(document.querySelector('.promo__link')).fontSize,
+            frase: inRiga(frase) ? Math.round(largo(frase)) : null, scadenza: inRiga(scadenza) ? `${largo(scadenza).toFixed(2)}/${naturale(scadenza).toFixed(2)}` : null, prima };
         });
-        controlla(`${tel ? 'telefono' : 'computer'} a ${larga} punti con i caratteri della barra ad almeno ${minimo} punti: sconto e invito interi dentro la barra`,
-          m.doc === larga && m.sconto.ok && m.invito.ok && parseFloat(m.carattere) >= minimo, JSON.stringify(m));
+        controlla(`${tel ? 'telefono' : 'computer'} a ${larga} punti con i caratteri della barra ad almeno ${minimo} punti: sconto e invito interi dentro la barra${tel ? '' : ', la scadenza si accorcia solo dopo la frase'}`,
+          m.doc === larga && m.sconto.ok && m.invito.ok && parseFloat(m.carattere) >= minimo && m.prima, JSON.stringify(m));
         if (schermate && larga === 1100 && minimo === 16) { fs.mkdirSync(schermate, { recursive: true }); await page.screenshot({ path: path.join(schermate, 'barra-1100-caratteri-16.png'), clip: { x: 0, y: 0, width: larga, height: 60 } }); }
         await contesto.close();
       }
