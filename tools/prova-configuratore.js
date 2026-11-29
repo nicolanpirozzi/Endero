@@ -222,10 +222,11 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         await page.waitForTimeout(7000);
         const aspetta = await fuoco();
         await page.keyboard.press('Tab');
-        await page.waitForTimeout(900);
+        // (se ne va dopo un momento senza gesti, un secondo e mezzo: controllo finale del 29)
+        await page.waitForTimeout(2600);
         f = await fuoco();
         const altrove = await page.evaluate(() => document.activeElement !== document.body && !!document.activeElement.closest('[data-passo="camicia"]'));
-        controlla(`${formato}: «Togli» della camicia in vista: dopo 7 s con il fuoco su «Annulla» la riga c'è ancora; con Tab se ne va (camicie: ${f.voci}) e il fuoco resta nel passo`, aspetta.tolta && aspetta.annulla && aspetta.voci === 3 && !f.tolta && f.voci === 3 && altrove, JSON.stringify({ aspetta, f, altrove }));
+        controlla(`${formato}: «Togli» della camicia in vista: dopo 7 s con il fuoco su «Annulla» la riga c'è ancora; con Tab, dopo un momento senza gesti, se ne va (camicie: ${f.voci}) e il fuoco resta nel passo`, aspetta.tolta && aspetta.annulla && aspetta.voci === 3 && !f.tolta && f.voci === 3 && altrove, JSON.stringify({ aspetta, f, altrove }));
       }
       controlla(`${formato}: nessun errore nella console («Togli»)`, !errori.length, errori.join(' | ').slice(0, 300));
       await contesto.close();
