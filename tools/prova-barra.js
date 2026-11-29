@@ -105,6 +105,21 @@ function controlla(nome, vero, dettaglio = '') {
       }
     }
 
+    // la riga intera vuole 1030 punti: sotto, frase breve e niente scadenza (anche fra 810 e 1039, dove c'è la riga del
+    // computer); in nessuna larghezza la barra allarga la pagina, né taglia lo sconto o l'invito
+    console.log('Larghezze');
+    for (const larga of [810, 900, 959, 1024, 1039, 1040, 1100]) {
+      const { contesto, page } = await apri({ viewport: { width: larga, height: 800 } }, '/collezione/');
+      const m = await page.evaluate(() => {
+        const vede = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return !!r && r.width > 2 && r.left >= 0 && r.right <= innerWidth; };
+        return { doc: document.documentElement.scrollWidth, sconto: vede('.promo__sconto'), invito: vede('.promo__link'), scadenza: vede('.promo__scadenza'), breve: vede('.promo__frase-breve') };
+      });
+      const intera = larga >= 1040;
+      controlla(`${larga} punti: la barra sta nello schermo, con sconto e invito; ${intera ? 'riga intera' : 'frase breve, senza scadenza'}`,
+        m.doc === larga && m.sconto && m.invito && m.scadenza === intera && m.breve === !intera, JSON.stringify(m));
+      await contesto.close();
+    }
+
     console.log('Nomi, tastiera, configuratore');
     for (const [nome, opzioni] of [FORMATI[0], FORMATI[2]]) {
       const { contesto, page, errori } = await apri(opzioni, '/');

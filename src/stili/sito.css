@@ -544,6 +544,8 @@ button {
   line-height: 1.25;
   /* resta ferma anche passando da una pagina all'altra: la dissolvenza tocca solo il resto */
   view-transition-name: promo;
+  /* non allarga mai la pagina (la zona da toccare dell'invito, che sporge in alto e in basso, resta) */
+  overflow-x: clip;
 }
 
 :root:not([data-promo]) .promo {
@@ -659,6 +661,24 @@ button {
 .promo__link::before {
   margin-right: 12px;
   text-decoration: none;
+}
+
+/* ---- fra 810 e 1039 punti la riga intera (1030 punti) non ci sta: frase breve e niente scadenza, che restano ai
+   lettori di schermo come sul telefono */
+@media (min-width: 810px) and (max-width: 1039px) {
+  .promo__frase,
+  .promo__scadenza {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .promo__frase-breve {
+    display: inline;
+  }
 }
 
 /* ---- sul telefono: una riga sola, con la frase breve; frase intera e scadenza restano ai lettori di schermo */

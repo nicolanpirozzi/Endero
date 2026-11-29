@@ -636,6 +636,9 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     // il riquadro che contiene tutti i colli, nella tela (grande il doppio del fotogramma, dal pezzo della camicia)
     const tutti = Object.values(D.colli).filter((c) => c?.riquadro).map((c) => c.riquadro);
     const box = [Math.min(...tutti.map((r) => r[0])), Math.min(...tutti.map((r) => r[1])), Math.max(...tutti.map((r) => r[2])), Math.max(...tutti.map((r) => r[3]))].map((v, i) => Math.round((v - (i % 2 ? cy : cx)) * 2));
+    // il giro del collo, fra la gruccia e il colletto (punti del fotogramma): lo small del 25 novembre, staccato dal
+    // listino, lì scopriva la parete; più in basso, sul profilo delle spalle, un colletto più corto ne scopre un filo
+    const giro = [690, 235, 770, 300].map((v, i) => Math.round((v - (i % 2 ? cy : cx)) * 2));
     const aspetta = (collo, id) => page.waitForFunction(([collo, id]) => {
       const k = window.__vesti?.stato?.stoffa?.chiave || '';
       return k.endsWith(`${id}|${id}|${id}`) && (collo === 'italiano' ? !k.includes('collo:') : k.includes(`collo:${collo}|`));
@@ -644,21 +647,25 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     const misura = async (collo, id) => {
       await manda(page, { tessuto: BIANCO, collo }); await tinta(page); const ok1 = await aspetta(collo, BIANCO); await posata(page); await page.waitForTimeout(400); await tela('__bianca');
       await manda(page, { tessuto: id, collo }); const ok2 = await aspetta(collo, id); await posata(page); await page.waitForTimeout(400); await tela('__tinta');
-      const m = await page.evaluate(([x0, y0, x1, y1]) => {
+      const m = await page.evaluate(([[x0, y0, x1, y1], [gx0, gy0, gx1, gy1]]) => {
         const a = window.__bianca, b = window.__tinta, w = a.width;
-        let stoffa = 0, ferma = 0, parete = 0, pareteTinta = 0;
+        let stoffa = 0, ferma = 0, parete = 0, pareteTinta = 0, pareteCollo = 0;
         for (let y = Math.max(0, y0); y < Math.min(a.height, y1); y++) for (let x = Math.max(0, x0); x < Math.min(w, x1); x++) {
           const i = (y * w + x) * 4;
           if (a.data[i + 3] < 250 || b.data[i + 3] < 250) continue;
           const R = a.data[i], G = a.data[i + 1], B = a.data[i + 2];
           const d = Math.abs(R - b.data[i]) + Math.abs(G - b.data[i + 1]) + Math.abs(B - b.data[i + 2]);
-          if (B >= 60 && (B - R) / B >= 0.62) { parete++; if (d > 45) pareteTinta++; continue; }        // (la parete: blu pieno)
+          if (B >= 60 && (B - R) / B >= 0.62) {                                                           // (la parete: blu pieno)
+            parete++; if (d > 45) pareteTinta++;
+            if (x >= gx0 && x < gx1 && y >= gy0 && y < gy1) pareteCollo++;
+            continue;
+          }
           if (Math.min(R, G, B) < 120 || Math.max(R, G, B) - Math.min(R, G, B) > 40) continue;          // (gruccia, ombre profonde)
           stoffa++;
           if (d <= 8) ferma++;                                                                             // non ha preso il tessuto
         }
-        return { stoffa, ferma, parete, pareteTinta, quota: +(ferma / Math.max(1, stoffa)).toFixed(4) };
-      }, box);
+        return { stoffa, ferma, parete, pareteTinta, pareteCollo, quota: +(ferma / Math.max(1, stoffa)).toFixed(4) };
+      }, [box, giro]);
       return { ...m, pronta: ok1 && ok2 };
     };
     for (const [nomeStoffa, id] of STOFFE) {
@@ -667,10 +674,10 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
         controlla(`collo ${collo}, ${nomeStoffa}: la stoffa del collo prende il tessuto come nel ${padre}`, n.pronta && p.pronta && n.stoffa > 0.6 * p.stoffa && n.quota <= p.quota + 0.02,
           JSON.stringify({ nuovo: n, [padre]: p }));
         controlla(`collo ${collo}, ${nomeStoffa}: la parete intorno al collo non si tinge`, n.pareteTinta < 80, JSON.stringify({ parete: n.parete, tinta: n.pareteTinta }));
-        // il colletto resta attaccato al listino: dietro il collo non si scopre più parete che nel collo da cui nasce (lo
-        // small del 25 novembre, tagliato lungo il lato cucito, si staccava e lasciava vedere la parete: proprietario,
-        // 2026-11-28, «è come se il collo non fosse attaccato alla camicia»)
-        if (nomeStoffa === 'tinta unita chiara') controlla(`collo ${collo}: attaccato, dietro il collo non si vede più parete che nel ${padre}`, n.parete <= p.parete * 1.03 + 40, JSON.stringify({ [collo]: n.parete, [padre]: p.parete }));
+        // il colletto resta attaccato al listino: nel giro del collo non si scopre più parete che nel collo da cui nasce
+        // (lo small del 25 novembre, tagliato lungo il lato cucito, si staccava e lasciava vedere la parete:
+        // proprietario, 2026-11-28, «è come se il collo non fosse attaccato alla camicia»)
+        if (nomeStoffa === 'tinta unita chiara') controlla(`collo ${collo}: attaccato, nel giro del collo non si vede più parete che nel ${padre}`, n.pareteCollo <= p.pareteCollo + 20, JSON.stringify({ [collo]: n.pareteCollo, [padre]: p.pareteCollo }));
         if (collo === 'club' && id === 't0502') await foto(page, 'colli-nuovi-club-celeste');
       }
     }
