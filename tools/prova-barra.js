@@ -5,7 +5,7 @@
 // da 320 a 809 punti, carattere più grande, zoom al 200%) sconto e invito restino interi nello schermo, il nome della
 // regione e dell'invito, la tastiera, la pagina del configuratore senza invito, senza JavaScript, con il movimento ridotto,
 // e la data: passata la fine non c'è (l'orologio del browser si sposta con page.clock), allo scoccare della fine se ne va
-// da sola.
+// da sola, e se ne va anche dalla pagina aperta da più di 24,8 giorni.
 // Se la pagina è stata costruita dopo la fine, o con «attiva»: false, controlla solo che la barra non ci sia.
 //
 //   node tools/prova-barra.js [indirizzo] [cartella per le schermate]   (predefinito: il sito in locale, npm run anteprima)
@@ -227,6 +227,34 @@ function controlla(nome, vero, dettaglio = '') {
           prima.visibile && !dopo.nelDom && !dopo.attributo && Math.abs(dopo.testata.top) < 0.5 && !errori.length, JSON.stringify({ prima: prima.visibile, dopo, errori }));
         await contesto.close();
       }
+    }
+    // aperta più di 24,8 giorni prima della fine (un'attesa che il browser non sa contare) la barra se ne va lo stesso
+    // (revisione del 2026-11-29): il sito rilegge l'ora ogni minuto, e quando la pagina torna in vista o dal tasto Indietro
+    {
+      const GIORNO = 86400e3;
+      const { contesto, page, errori } = await apri(FORMATI[0][1], '/privacy/', { ora: new Date(FINE - 30 * GIORNO) });
+      await page.clock.fastForward(GIORNO);
+      const prima = await stato(page);
+      // (un giorno alla volta: un salto più lungo di 24,8 giorni non lo sa fare nemmeno l'orologio finto)
+      for (let i = 0; i < 29; i++) await page.clock.fastForward(GIORNO);
+      await page.clock.fastForward(3600e3);
+      await page.waitForTimeout(300);
+      const dopo = await stato(page);
+      controlla('aperta 30 giorni prima: il giorno dopo la barra c\'è, un\'ora dopo la fine se n\'è andata da sola e la testata è in cima',
+        prima.visibile && !dopo.nelDom && !dopo.attributo && dopo.promo === 0 && Math.abs(dopo.testata.top) < 0.5 && !errori.length, JSON.stringify({ prima: prima.visibile, dopo, errori }));
+      await contesto.close();
+    }
+    for (const [evento, lancia] of [['torna in vista', () => document.dispatchEvent(new Event('visibilitychange'))],
+      ['torna con il tasto Indietro', () => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))]]) {
+      const { contesto, page, errori } = await apri(TELEFONO, '/privacy/', { ora: new Date(FINE - 30 * 86400e3) });
+      // l'orologio salta oltre la fine senza far partire nessuna attesa (come un computer che si sveglia)
+      await page.clock.setSystemTime(new Date(FINE + 3600e3));
+      const prima = await stato(page);
+      await page.evaluate(lancia);
+      await page.waitForTimeout(100);
+      const dopo = await stato(page);
+      controlla(`aperta 30 giorni prima, la pagina ${evento} dopo la fine: la barra se ne va`, prima.visibile && !dopo.nelDom && !dopo.attributo && !errori.length, JSON.stringify({ prima: prima.visibile, dopo, errori }));
+      await contesto.close();
     }
 
     console.log('Senza JavaScript e con il movimento ridotto');

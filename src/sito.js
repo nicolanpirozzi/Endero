@@ -19,11 +19,21 @@ function promo() {
   const barra = document.querySelector('[data-promo-barra]');
   if (!barra) return;
   let osserva = null;
+  let ogniMinuto = 0;
+  let allaFine = 0;
   const misura = () => {
     altoPromo = barra.getBoundingClientRect().height;
     radice.style.setProperty('--promo', `${altoPromo}px`);
   };
+  // rilegge l'ora: un'attesa sola non basta (revisione del 2026-11-29). Il browser non sa contare un'attesa più lunga di
+  // 24,8 giorni (aperta prima del 13 dicembre, la barra restava anche dopo il 6 gennaio), un computer in sospensione la
+  // ritarda, e una pagina tornata con il tasto Indietro non rifà né lo script di <head> né questo
+  const guarda = () => { if (!(Date.now() < fine)) togli(); };
   const togli = () => {
+    clearInterval(ogniMinuto);
+    clearTimeout(allaFine);
+    removeEventListener('pageshow', guarda);
+    document.removeEventListener('visibilitychange', guarda);
     osserva?.disconnect();
     barra.remove();
     radice.removeAttribute('data-promo');
@@ -43,9 +53,13 @@ function promo() {
     });
     osserva.observe(barra);
   }
-  // (un'attesa più lunga di 24 giorni il browser non la sa contare: chi tiene aperta la pagina tanto la ricarica prima)
+  // allo scoccare della fine, se arriva entro 24,8 giorni (più in là il browser non sa contare); poi ogni minuto, e
+  // quando la pagina torna in vista o dal tasto Indietro
   const resto = fine - Date.now();
-  if (resto < 2 ** 31 - 1) setTimeout(togli, resto);
+  if (resto < 2 ** 31 - 1) allaFine = setTimeout(guarda, resto);
+  ogniMinuto = setInterval(guarda, 60e3);
+  addEventListener('pageshow', guarda);
+  document.addEventListener('visibilitychange', guarda);
 }
 
 // ---------------------------------------------------------------- scorrimento morbido
