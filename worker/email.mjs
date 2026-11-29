@@ -625,6 +625,10 @@ export function ordinePerCliente(dati) {
   const camicie = camicieDi(o);
   const tot = camicie.length;
   const titoloCamicia = (i) => (tot > 1 ? riempi(testi.ordine.a_endero.camicia_n, { n: i + 1, tot }) : t.riepilogo);
+  // in fondo, perché riceve l'email: per una camicia la frase approvata, per più camicie (anche due della stessa) la
+  // stessa al plurale (verifica del 2026-11-29: «hai fatto un ordine» aveva cambiato anche l'email di una camicia)
+  const capi = camicie.reduce((n, c) => n + (Number(c.quantita) || 1), 0);
+  const piede = capi > 1 ? t.piede_camicie : t.piede;
   const dove = consegna(o, { note: false });
   const conti = importi(o, { dettagli: false, totaleCentesimi: Number.isInteger(dati.totaleCentesimi) ? dati.totaleCentesimi : null });
   const misure = misureCliente(o);
@@ -648,7 +652,7 @@ export function ordinePerCliente(dati) {
     `${t.whatsapp}: ${whatsapp}`, '', t.firma, 'Endero', '', `${sito.contatti.via}, ${sito.contatti.citta} · ${sito.contatti.email}`].join('\n').replace(/\n{3,}/g, '\n\n');
   const P = dati.prova ? testi.ordine.prova : null;
   const oggetto = inRiga(`${P ? `${P.oggetto} ` : ''}${riempi(t.oggetto, { numero: dati.numero })}`);
-  return { oggetto, testo: P ? `${P.al_cliente}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima: `${P ? `${P.al_cliente} ` : ''}${saluto} ${t.testo}`, tipo: 'ordine', corpo, nota: t.piede, avviso: P?.al_cliente, testata }), allegati };
+  return { oggetto, testo: P ? `${P.al_cliente}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima: `${P ? `${P.al_cliente} ` : ''}${saluto} ${t.testo}`, tipo: 'ordine', corpo, nota: piede, avviso: P?.al_cliente, testata }), allegati };
 }
 
 /** A pagamento fatto: l'ordine a Endero e a Ennio, la conferma al cliente. Restituisce { endero, cliente }.

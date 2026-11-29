@@ -156,7 +156,9 @@
         "href": "/collezione/"
       },
       "firma": "A presto,",
-      "piede": "Ricevi questa email perché hai fatto un ordine sul sito di Endero."
+      "piede": "Ricevi questa email perché hai ordinato una camicia su misura sul sito di Endero.",
+      "_piede_camicie": "Il piede con più camicie, diverse o più della stessa (verifica del 2026-11-29): con una camicia resta «piede», quello di prima, approvato dal proprietario con tutta l'email. Frase nostra, da far vedere al proprietario.",
+      "piede_camicie": "Ricevi questa email perché hai ordinato delle camicie su misura sul sito di Endero."
     }
   }
 }
