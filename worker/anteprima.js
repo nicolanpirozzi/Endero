@@ -5,8 +5,7 @@
 import { getAssetFromKV, mapRequestToAsset, NotFoundError, MethodNotAllowedError } from '@cloudflare/kv-asset-handler';
 import manifestJSON from '__STATIC_CONTENT_MANIFEST';
 import { contatto } from './index.js';
-import { ordine, stripe, pagamentoProva, miniaturaCamicia, rimandaOrdini, giroDellaNotte } from './ordine.mjs';
-import { dimentica, pulisciOrdini } from './conservazione.mjs';
+import { ordine, stripe, pagamentoProva, miniaturaCamicia, giroDelCron } from './ordine.mjs';
 import { INTESTAZIONI } from './intestazioni.mjs';
 import { destinazione } from './reindirizzamenti.mjs';
 
@@ -120,11 +119,9 @@ export default {
   },
   // dove c'è il database (endero.men), un cron ogni quarto d'ora (wrangler.sito.toml): gli ordini pagati che non sono
   // arrivati a Endero si rimandano (worker/ordine.mjs, rimandaOrdini); una volta al giorno, nel giro delle 3:15, anche
-  // via le richieste più vecchie di 24 mesi dall'ultima, come dice l'informativa privacy (worker/conservazione.mjs)
+  // via le richieste più vecchie di 24 mesi dall'ultima, come dice l'informativa privacy (worker/conservazione.mjs).
+  // Ogni lavoro fino in fondo, anche se un altro fallisce (giroDelCron)
   async scheduled(evento, env, ctx) {
-    if (!env.DB) return;
-    const lavori = [rimandaOrdini(env)];
-    if (giroDellaNotte(evento)) lavori.push(dimentica(env.DB), pulisciOrdini(env.DB));
-    ctx.waitUntil(Promise.all(lavori));
+    if (env.DB) ctx.waitUntil(giroDelCron(evento, env));
   },
 };

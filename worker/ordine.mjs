@@ -43,7 +43,7 @@ import { controllaOrdine, ordinePulito, ordineDiOggi, MISURE, CAMPI_CAMICIA, MAS
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
-import { ORDINI_GIORNI } from './conservazione.mjs';
+import { ORDINI_GIORNI, dimentica, pulisciOrdini } from './conservazione.mjs';
 
 const S = configuratore.scheda;
 /** Gli id dei tessuti che esistono: un tessuto che non è nel catalogo non si ordina. */
@@ -668,6 +668,20 @@ export async function rimandaOrdini(env) {
     if (invio === 'inviate') mandati++;
   }
   return mandati;
+}
+
+/**
+ * Il lavoro di ogni giro del cron (scheduled in worker/index.js e worker/anteprima.js): gli ordini da rimandare e, nel
+ * giro delle 3:15, la pulizia della notte (worker/conservazione.mjs). Ogni lavoro va fino in fondo anche se un altro
+ * fallisce: con Promise.all l'attesa affidata a waitUntil finiva al primo errore, e Cloudflare può fermare lì il lavoro
+ * rimasto, un ordine a metà invio o l'altra pulizia (verifica del 2026-11-29). Gli errori restano nei registri.
+ */
+export function giroDelCron(evento, env) {
+  const lavori = [['ordini da rimandare', rimandaOrdini(env)]];
+  if (giroDellaNotte(evento)) lavori.push(['richieste vecchie', dimentica(env.DB)], ['ordini vecchi', pulisciOrdini(env.DB)]);
+  return Promise.allSettled(lavori.map(([, lavoro]) => lavoro)).then((esiti) => esiti.forEach((esito, k) => {
+    if (esito.status === 'rejected') console.error('lavoro del cron non riuscito:', lavori[k][0], String(esito.reason?.message || esito.reason));
+  }));
 }
 
 /** Partite le email, la miniatura non serve più: la riga dell'ordine torna leggera, e la foto della camicia non resta

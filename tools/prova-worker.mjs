@@ -593,6 +593,36 @@ console.log('L\'ordine del configuratore');
       await anteprima.default.scheduled({ cron: RIMANDA_CRON }, { ...envP, RESEND_API_KEY: '' }, { waitUntil: (p) => attese.push(p) });
       await Promise.all(attese);
       controlla('… senza la chiave delle email non prova nemmeno', email.length === senzaChiave && statoP(b.o).email_inviate === 0);
+      {
+        // nel giro delle 3:15 i lavori sono tre, insieme: se una pulizia fallisce subito, il rimando dell'ordine e l'altra
+        // pulizia vanno avanti fino in fondo (verifica del 2026-11-29: con Promise.all l'attesa affidata a waitUntil finiva
+        // al primo errore, e Cloudflare può fermare lì il lavoro rimasto). Qui il database risponde piano, e la pulizia
+        // delle richieste fallisce
+        const piano = (ms) => new Promise((ok) => setTimeout(ok, ms));
+        let pulitiOrdini = false;
+        const d1G = { prepare: (sql) => {
+          if (/DELETE FROM richieste/.test(sql)) return { bind() { return this; }, run: async () => { throw new Error('D1_ERROR: finto'); } };
+          const p = d1P.prepare(sql);
+          const passo = {
+            bind: (...v) => { p.bind(...v); return passo; },
+            run: async () => { await piano(60); const x = await p.run(); if (/DELETE FROM ordini/.test(sql)) pulitiOrdini = true; return x; },
+            first: async () => { await piano(60); return p.first(); },
+            all: async () => { await piano(60); return p.all(); },
+          };
+          return passo;
+        } };
+        for (const [nomeW, W] of [['index.js', worker], ['anteprima.js', anteprima]]) {
+          metti(b.o, 20, 0);
+          pulitiOrdini = false;
+          const primaB = email.length;
+          const attese = [];
+          await W.default.scheduled({ cron: RIMANDA_CRON, scheduledTime: Date.parse('2026-12-01T03:15:00Z') }, { ...envP, DB: d1G }, { waitUntil: (p) => attese.push(p) });
+          let rifiutata = false;
+          await Promise.all(attese).catch(() => { rifiutata = true; });
+          controlla(`${nomeW}: nel giro delle 3:15 una pulizia che fallisce non ferma il rimando dell'ordine né l'altra pulizia`, attese.length > 0 && !rifiutata && email.length === primaB + 2 && statoP(b.o).email_inviate === 1 && pulitiOrdini,
+            `attesa ${rifiutata ? 'finita con l\'errore' : 'intera'}, ${email.length - primaB} email, ${JSON.stringify(statoP(b.o))}, ordini ${pulitiOrdini ? '' : 'non '}puliti`);
+        }
+      }
     }
   }
   // la miniatura della camicia (proprietario, 2026-11-27): arriva con l'ordine, si controlla (un JPEG vero, della misura
