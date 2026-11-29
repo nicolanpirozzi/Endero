@@ -561,8 +561,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const alta = listaCarrello.querySelector(`[data-togli-camicia="${i}"]`)?.closest('li')?.offsetHeight || 0;
     elenco = lista;
     const [via] = elenco.splice(i, 1);
-    if (i === corrente) { corrente = Math.min(i, elenco.length - 1); scriviCamicia(elenco[corrente]); } else if (i < corrente) corrente--;
-    tolta = { camicia: via, i, alta, timer: setTimeout(function scade() {
+    const inVista = i === corrente;
+    if (inVista) { corrente = Math.min(i, elenco.length - 1); scriviCamicia(elenco[corrente]); } else if (i < corrente) corrente--;
+    tolta = { camicia: via, i, alta, inVista, timer: setTimeout(function scade() {
       // (con il fuoco su «Annulla» la riga aspetta che il fuoco se ne vada)
       if (tolta && annullaInVista()) tolta.timer = setTimeout(scade, 500); else chiudiTolta();
     }, TEMPO_ANNULLA) };
@@ -579,18 +580,19 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   /** «Annulla»: la camicia tolta torna al suo posto. */
   function rimettiCamicia() {
     if (!tolta) return;
-    const { camicia: via, i } = tolta;
+    const { camicia: via, i, inVista } = tolta;
     chiudiTolta({ rifai: false });
     const lista = camicieOra();
     if (lista.length >= MASSIMO_CAMICIE) { aggiorna(); return; }
     elenco = lista;
     const k = Math.min(i, elenco.length);
     elenco.splice(k, 0, via);
-    // (la camicia in vista resta lei: se sta dopo, il suo numero cresce di uno)
-    if (k <= corrente) corrente++;
+    // «Annulla» rimette tutto com'era: se la camicia tolta era quella in vista torna in vista lei (quella che le aveva
+    // preso il posto resta nell'elenco); se no la camicia in vista resta la stessa, e se sta dopo il suo numero cresce
+    if (inVista) { corrente = k; scriviCamicia(via); } else if (k <= corrente) corrente++;
     aggiorna(); salva();
     annuncia(riempi(K.rimessa, { n: k + 1 }));
-    listaCarrello.querySelector(`[data-apri-camicia="${k}"]`)?.focus({ preventScroll: true });
+    (inVista ? boxCarrello.querySelector('.carrello__titolo') : listaCarrello.querySelector(`[data-apri-camicia="${k}"]`))?.focus({ preventScroll: true });
   }
   /** Via la riga «Camicia tolta · Annulla» (`rifai`: e l'elenco si ridisegna senza). Se con lei se ne va l'elenco (ne
    *  resta una) e il fuoco era lì, va al titolo del passo. */

@@ -519,7 +519,10 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         await page.waitForTimeout(200);
         const dopo = await comeElenco(page);
         controlla(`${titolo}: «Annulla» la rimette al suo posto con le sue scelte (${dopo.righe.length} camicie, «${dopo.annuncio}»), prezzi, sconto e totale di prima (${dopo.totale}${dopo.sconto ? ' ' + dopo.sconto : ''})`, dopo.righe.join() === prima.righe.join() && !dopo.tolta && dopo.annuncio.includes(`Camicia ${i + 1} rimessa.`) && dopo.totale === prima.totale && dopo.totale === euro(totale * scontato(80, totale)) && dopo.sconto === prima.sconto && dopo.prezzi.join() === prima.prezzi.join() && dopo.salvate === quante.length, JSON.stringify({ prima, dopo }));
-        controlla(`${titolo}: dopo «Annulla» la camicia in vista resta quella di prima di «Annulla» («${dopo.nomeInVista}»), anche sulla camicia`, dopo.nomeInVista === via.nomeInVista && dopo.tessuto === via.tessuto && dopo.camicia === via.camicia && (i === quante.length - 1 || dopo.inVista === prima.inVista), JSON.stringify({ via: [via.nomeInVista, via.camicia], dopo: [dopo.nomeInVista, dopo.camicia, dopo.inVista, prima.inVista] }));
+        // «Annulla» rimette tutto com'era: tolta la camicia in vista, torna in vista lei; tolta un'altra, quella in vista
+        // resta la stessa (con il numero che cresce se sta dopo)
+        if (i === prima.inVista) controlla(`${titolo}: era la camicia in vista, e dopo «Annulla» torna in vista lei («${dopo.nomeInVista}»), anche sulla camicia`, dopo.inVista === prima.inVista && dopo.nomeInVista === prima.nomeInVista && dopo.tessuto === prima.tessuto && dopo.camicia === prima.camicia, JSON.stringify({ prima: [prima.inVista, prima.nomeInVista, prima.camicia], dopo: [dopo.inVista, dopo.nomeInVista, dopo.camicia] }));
+        else controlla(`${titolo}: dopo «Annulla» la camicia in vista resta quella di prima di «Annulla» («${dopo.nomeInVista}»), anche sulla camicia`, dopo.nomeInVista === via.nomeInVista && dopo.tessuto === via.tessuto && dopo.camicia === via.camicia && dopo.inVista === prima.inVista, JSON.stringify({ via: [via.nomeInVista, via.camicia], dopo: [dopo.nomeInVista, dopo.camicia, dopo.inVista, prima.inVista] }));
       }
 
       // Il fermo dopo «Togli» vale per ogni clic del passo Camicia: con due camicie l'elenco spariva e il secondo tocco
