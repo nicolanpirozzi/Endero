@@ -49,8 +49,9 @@ PAGAMENTO_PROVA = "1"
 [observability]
 enabled = true
 
-# Ogni notte via le richieste più vecchie di 24 mesi dall'ultima (worker/conservazione.mjs), come promette l'informativa.
 # Ogni quarto d'ora gli ordini pagati che dopo dieci minuti non sono arrivati a Endero si rimandano (worker/ordine.mjs,
-# rimandaOrdini; il secondo cron deve restare uguale a RIMANDA_CRON, tools/prova-worker.mjs lo controlla).
+# rimandaOrdini); nel giro delle 3:15 (ora di Greenwich) anche via le richieste più vecchie di 24 mesi dall'ultima
+# (worker/conservazione.mjs), come promette l'informativa. Un cron solo, uguale a RIMANDA_CRON (tools/prova-worker.mjs
+# lo controlla): i cron si contano per account Cloudflare.
 [triggers]
-crons = ["17 3 * * *", "*/15 * * * *"]
+crons = ["*/15 * * * *"]

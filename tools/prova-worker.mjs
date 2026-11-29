@@ -45,10 +45,11 @@ for (const [nomeW, W, toml] of [['index.js', worker, 'wrangler.toml'], ['antepri
   const nomi = Object.keys(W).filter((n) => n !== 'default');
   controlla(`${nomeW}: esporta solo funzioni (altrimenti Cloudflare non lo avvia)`, nomi.every((n) => typeof W[n] === 'function'), nomi.filter((n) => typeof W[n] !== 'function').join(', '));
   controlla(`${nomeW}: ha fetch e scheduled`, typeof W.default?.fetch === 'function' && typeof W.default?.scheduled === 'function');
-  // due cron: uno di notte (la pulizia) e quello di ogni quarto d'ora (gli ordini da rimandare), uguale a quello del Worker
+  // un cron solo, ogni quarto d'ora, uguale a quello del Worker (gli ordini da rimandare; la pulizia della notte gira
+  // con lo stesso, nel giro delle 3:15): i cron si contano per account Cloudflare
   const elenco = /\[triggers\][\s\S]*?crons\s*=\s*\[([^\]]*)\]/.exec(readFileSync(join(RADICE, toml), 'utf8'))?.[1] || '';
   const cron = [...elenco.matchAll(/"([^"]+)"/g)].map((x) => x[1]);
-  controlla(`${toml}: un cron ogni notte e quello di ogni quarto d'ora`, cron.length === 2 && cron.every((c) => /^[0-9*,/ -]+$/.test(c) && c.split(' ').length === 5) && cron.includes(RIMANDA_CRON) && cron.some((c) => /^\d+ \d+ \* \* \*$/.test(c)), cron.join(' | '));
+  controlla(`${toml}: un cron solo, quello di ogni quarto d'ora`, cron.length === 1 && cron[0] === RIMANDA_CRON, cron.join(' | '));
 }
 
 // un database vero (SQLite, come D1) con lo schema del sito
@@ -135,18 +136,18 @@ console.log('Dopo 24 mesi dall\'ultima richiesta, via');
   // con molte richieste la cancellazione usa gli indici, non confronta ogni riga con tutte le altre
   const piano = db.prepare('EXPLAIN QUERY PLAN ' + conservazione.DIMENTICA).all().map((x) => x.detail).join(' | ');
   controlla('usa gli indici per telefono ed email', /richieste_per_telefono/.test(piano) && /richieste_per_email/.test(piano), piano);
-  // e i due Worker la fanno partire da sé, con il cron della notte; con quello di ogni quarto d'ora no (lì si rimandano
-  // solo gli ordini pagati che non sono arrivati)
+  // e i due Worker la fanno partire da sé, nel giro delle 3:15 (ora di Greenwich); negli altri giri del quarto d'ora no
+  // (lì si rimandano solo gli ordini pagati che non sono arrivati)
   const conta = () => db.prepare('SELECT COUNT(*) AS n FROM richieste').get().n;
   for (const [nomeW, W] of [['index.js', worker], ['anteprima.js', anteprima]]) {
     const prima = conta();
     metti('altra vecchia', '333 777 7777', '', 30);
     const attese = [];
-    const notte = (cron) => W.default.scheduled({ cron, scheduledTime: Date.now() }, { DB: d1 }, { waitUntil: (p) => attese.push(p) }).then(() => Promise.all(attese));
-    await notte(RIMANDA_CRON);
+    const giro = (ora) => W.default.scheduled({ cron: RIMANDA_CRON, scheduledTime: Date.parse(`2026-12-01T${ora}:00Z`) }, { DB: d1 }, { waitUntil: (p) => attese.push(p) }).then(() => Promise.all(attese));
+    await giro('03:00'); await giro('03:30'); await giro('15:15');
     const quarto = conta();
-    await notte('17 3 * * *');
-    controlla(`${nomeW}: il lavoro di ogni notte la cancella, quello di ogni quarto d'ora no`, quarto === prima + 1 && conta() === prima, `${prima} → ${quarto} → ${conta()}`);
+    await giro('03:15');
+    controlla(`${nomeW}: il giro delle 3:15 la cancella, gli altri giri del quarto d'ora no`, quarto === prima + 1 && conta() === prima, `${prima} → ${quarto} → ${conta()}`);
   }
 }
 

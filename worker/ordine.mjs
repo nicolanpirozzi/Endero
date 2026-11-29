@@ -550,8 +550,15 @@ export async function stripe(request, env, ctx) {
 const PRESA_MINUTI = 5;
 // la pagina di prova, se l'ordine lo sta mandando un'altra richiesta (il tasto premuto due volte), aspetta al più tanto
 const ATTESA_PROVA = 12000, PASSO_ATTESA = 400;
-// il controllo di ogni quarto d'ora (rimandaOrdini): i cron sono in wrangler.sito.toml e wrangler.toml
+// il controllo di ogni quarto d'ora (rimandaOrdini): il cron è in wrangler.sito.toml e wrangler.toml. Uno solo: i cron
+// sono contati per account Cloudflare, che il proprietario usa anche per altri progetti. La pulizia della notte
+// (worker/conservazione.mjs) gira con lo stesso cron, una volta al giorno, nel giro delle 3:15 (ora di Greenwich)
 export const RIMANDA_CRON = '*/15 * * * *';
+/** Il giro del cron è quello della pulizia di ogni notte (3:15-3:29 UTC: uno al giorno con un cron ogni 15 minuti). */
+export const giroDellaNotte = (evento) => {
+  const t = new Date(evento?.scheduledTime ?? Date.now());
+  return t.getUTCHours() === 3 && t.getUTCMinutes() >= 15 && t.getUTCMinutes() < 30;
+};
 const RIMANDA_DOPO = '10 minutes', RIMANDA_FINO_A = '7 days', RIMANDA_PER_VOLTA = 1;
 
 /** Com'è l'invio delle email di un ordine: 'inviate', 'in_corso' (lo sta facendo un'altra richiesta) o 'non_partite'. */
