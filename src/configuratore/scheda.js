@@ -17,7 +17,8 @@
 //   «l'ora dei conti»);
 // - l'invio a /api/ordine, che apre il pagamento di Stripe (o dice che non è ancora attivo); subito prima di aprirlo,
 //   la miniatura di ogni camicia va a /api/miniatura, una per richiesta. Se il totale del Worker non è quello in vista
-//   (l'orologio del telefono è sbagliato), il pagamento non si apre: prima il cliente vede il totale giusto.
+//   (l'orologio del telefono è sbagliato), il pagamento non si apre: prima il cliente vede il totale giusto (e se non
+//   è l'orologio, gli si chiede di ricaricare la pagina).
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
 import testi from '../../contenuti/it/configuratore.json';
 import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, sconto as scontoPer, euro, PROMO, promoAttiva } from './ordine.mjs';
@@ -264,6 +265,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   const adesso = () => Date.now() + scarto;
   let promoVista = null;         // la Promo valeva negli ultimi conti in vista (null: non ancora fatti)
   let totaleVisto = null;        // il totale in vista, in centesimi
+  let promoFinita = false;       // si è già detto a src/sito.js che la Promo è finita (l'avviso `endero:promo-finita`)
+  let prezziVecchi = false;      // i conti della pagina non tornano con quelli del Worker nemmeno alla sua ora
   function guardaPromo() {
     if (promoVista === null || promoAttiva(adesso()) === promoVista || form.dataset.fatto) return;
     const prima = totaleVisto, eraAttiva = promoVista;
@@ -277,7 +280,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') guardaPromo(); });
   }
   /** La frase per un totale cambiato: per la fine della Promo, o (dal Worker) con il totale nuovo. */
-  const fraseCambiato = (finita, totale = totaleVisto) => riempi(finita ? S.pagamento.cambiato_promo : S.pagamento.cambiato, { totale: euro(totale) });
+  // (con il nome del tasto da premere: «conferma di nuovo» rimandava a un tasto che si chiama «Vai al pagamento»)
+  const fraseCambiato = (finita, totale = totaleVisto) => riempi(finita ? S.pagamento.cambiato_promo : S.pagamento.cambiato, { totale: euro(totale), tasto: S.pagamento.paga });
 
   const contoCamicia = form.querySelector('[data-conto-camicia]');
   const contoTotale = form.querySelector('[data-conto-totale]');
@@ -291,6 +295,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const c = conti(d, { adesso: ora });
     promoVista = promoAttiva(ora);
     totaleVisto = c.totale;
+    // per l'ora dei conti la Promo è finita: anche la barra in cima se ne va (la toglie src/sito.js), che con l'ora del
+    // Worker diceva ancora «Promo Natale» sopra un riepilogo senza (seconda verifica del 2026-11-29)
+    if (!promoVista && !promoFinita && PROMO.attiva !== false) {
+      promoFinita = true;
+      document.dispatchEvent(new CustomEvent('endero:promo-finita'));
+    }
     // la camicia che si sta creando: quanto costa una, già scontata, e (con lo sconto) il prezzo pieno barrato. Nel
     // barrato c'è anche «Prezzo pieno», nascosto, per chi usa un lettore di schermo (che lo leggeva come un secondo
     // prezzo: revisione del 2026-11-29); qui si scrive solo la cifra, accanto
@@ -1000,9 +1010,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   // mentre l'ordine partiva): il pagamento non si apre, i conti si rifanno con l'ora del Worker e il cliente vede il
   // totale giusto. L'ordine il Worker l'ha già salvato, con quel totale: se al clic dopo non è cambiato nulla, si paga
   // quello (`sospeso`), senza salvarne un altro. Mandarlo di nuovo lasciava un ordine in più a ogni giro, e chiedeva
-  // di nuovo l'antispam; e se pagina e Worker non tornano per altro (una pagina rimasta aperta con i prezzi di prima)
-  // il cliente non sarebbe mai arrivato a pagare. Se ha cambiato qualcosa, o sono passati più di cinque minuti (il
-  // Worker accetta le miniature solo nei primi minuti dopo l'ordine), l'ordine parte di nuovo.
+  // di nuovo l'antispam. Se ha cambiato qualcosa, o sono passati più di cinque minuti (il Worker accetta le miniature
+  // solo nei primi minuti dopo l'ordine), l'ordine parte di nuovo. Se pagina e Worker non tornano nemmeno con l'ora del
+  // Worker, il motivo è un altro (i prezzi della pagina sono di prima): si chiede di ricaricare la pagina.
   let sospeso = null;            // { vai, miniature, firma, visto, quando }
   const RIUSO = 5 * 60 * 1000;
   const firma = (d) => JSON.stringify({ ...d, 'cf-turnstile-response': '' });
@@ -1010,6 +1020,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     e.preventDefault();
     if (attivo !== 'pagamento') { prossimo(); return; }
     if (inviando) return;
+    if (prezziVecchi) { mostraEsito(S.pagamento.ricarica); return; }
     // tutti i passi: il primo che non va si riapre con gli avvisi
     const sbagliato = PASSI.find((p) => Object.keys(errori(p)).length);
     if (sbagliato && sbagliato !== 'pagamento') { vai(sbagliato); controllaPasso(sbagliato); return; }
@@ -1052,10 +1063,19 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
           if (Number.isFinite(risposta.adesso) && risposta.adesso > 0) scarto = risposta.adesso - Date.now();
           const eraAttiva = promoVista;
           aggiorna();
-          sospeso = { vai: risposta.vai, miniature: risposta.miniature || null, firma: firma(corpo), visto: totaleVisto, quando: Date.now() };
-          mostraEsito(fraseCambiato(eraAttiva && !promoVista, risposta.totale));
           // (il gettone dell'antispam è speso: se l'ordine dovrà ripartire, ne serve un altro)
           globalThis.turnstile?.reset?.(form.querySelector('.cf-turnstile'));
+          // Rifatti i conti alla sua ora, il totale non torna ancora: non è l'orologio, sono i prezzi della pagina (una
+          // pagina rimasta aperta con quelli di prima). Riepilogo e barra direbbero una cifra e il pagamento ne
+          // chiederebbe un'altra (seconda verifica del 2026-11-29): niente ordine sospeso, si chiede di ricaricare, e
+          // finché non lo si fa il tasto ripete la frase senza mandare altri ordini
+          if (conti(corpo, { adesso: adesso() }).totale !== risposta.totale) {
+            prezziVecchi = true;
+            mostraEsito(S.pagamento.ricarica);
+            return;
+          }
+          sospeso = { vai: risposta.vai, miniature: risposta.miniature || null, firma: firma(corpo), visto: totaleVisto, quando: Date.now() };
+          mostraEsito(fraseCambiato(eraAttiva && !promoVista, risposta.totale));
           return;
         }
         partito = true;

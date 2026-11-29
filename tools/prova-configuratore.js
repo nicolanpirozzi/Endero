@@ -383,14 +383,22 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         await consenso(page);
         let c = await contiInVista(page);
         const prima = c.totale;
+        const barraPromo = () => page.evaluate(() => ({ barra: !!document.querySelector('[data-promo-barra]'), promo: document.documentElement.hasAttribute('data-promo') }));
+        const barraPrima = await barraPromo();
         await avanti(page);
         await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 5000 }).catch(() => {});
         await page.waitForTimeout(400);
         // (se il pagamento si è aperto, il resto non si può provare)
         const aperto = /stripe-finto/.test(page.url());
         c = aperto ? {} : await contiInVista(page);
-        controlla(`${formato}: il Worker conta 340 € (per lui la Promo è finita), la pagina ${prima}: il pagamento non si apre, «${c.esito}», riepilogo e barra a ${c.totale}`, !aperto && prima === euro(280) && ordini.length === 1 && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €: controlla e conferma di nuovo\.$/.test(c.esito) && c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && c.tasto, aperto ? page.url() : JSON.stringify(c));
+        // (la frase dice il nome del tasto da premere: prima diceva «conferma di nuovo», seconda verifica del 29)
+        controlla(`${formato}: il Worker conta 340 € (per lui la Promo è finita), la pagina ${prima}: il pagamento non si apre, «${c.esito}», riepilogo e barra a ${c.totale}`, !aperto && prima === euro(280) && ordini.length === 1 && /^Il totale è cambiato: la Promo Natale è finita\. Ora è 340 €\. Se va bene, premi «Vai al pagamento»\.$/.test(c.esito) && c.totale === euro(340) && /Sconto 15% per 5 camicie/.test(c.conti) && c.tasto, aperto ? page.url() : JSON.stringify(c));
         if (aperto) { await contesto.close(); continue; }
+        // per l'ora del Worker la Promo è finita: se ne va anche la barra in cima, che diceva ancora «Promo Natale» sopra
+        // il riepilogo senza (seconda verifica del 29)
+        const barraDopo = await barraPromo();
+        controlla(`${formato}: con l'ora del Worker la barra della Promo in cima se ne va (prima ${barraPrima.barra ? 'c\'era' : 'non c\'era'}, dopo ${barraDopo.barra ? 'c\'è ancora' : 'non c\'è'})`, barraPrima.barra && barraPrima.promo && !barraDopo.barra && !barraDopo.promo, JSON.stringify({ barraPrima, barraDopo }));
+        if (formato === 'computer') await perLui(page, 'totale-cambiato-computer');
         if (formato === 'telefono') {
           await foto(page, 'configuratore-totale-cambiato-telefono');
           await perLui(page, 'totale-cambiato-telefono');
@@ -443,8 +451,9 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     };
   });
   async function seconda() {
-    console.log('\nDalla seconda verifica del 2026-11-29: «Annulla» dopo «Togli», il fermo dopo «Togli»');
+    console.log('\nDalla seconda verifica del 2026-11-29: «Annulla» dopo «Togli», il fermo dopo «Togli», il totale del Worker che non torna');
     const FINE = Date.parse(PROMO.fine);
+    const RICARICA = leggiJson('contenuti/it/configuratore.json').scheda.pagamento.ricarica;
 
     // (1) «Togli» e poi «Annulla» (proprietario, 2026-11-29: «Sì, con «Annulla»»): la camicia torna al suo posto, con le
     // sue scelte, i prezzi e lo sconto di prima; la camicia in vista resta quella. Con 2, 3 e 4 camicie, togliendo anche
@@ -500,6 +509,38 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         controlla(`${formato}: due camicie, ${opzioni.hasTouch ? 'doppio tocco' : 'doppio clic'} su «Togli» della ${i + 1}: nessuna finestra aperta${d.dialogo ? ` (${d.dialogo})` : ''}, la camicia è tolta una volta e «Annulla» non è scattato`, !d.dialogo && d.salvate === 1 && d.righe.length === 2 && d.righe[i] === 'TOLTA', JSON.stringify(d));
       }
       controlla(`${formato}: nessun errore nella console («Annulla»)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
+    // (3) il Worker rimanda un totale diverso, e con la sua ora i conti della pagina non tornano lo stesso: non è
+    // l'orologio, sono i prezzi della pagina (rimasta aperta con quelli di prima). Prima si apriva il pagamento con un
+    // totale diverso da quello del riepilogo: ora si chiede di ricaricare, e il tasto non manda altri ordini
+    for (const [formato, opzioni] of [FORMATI[2], FORMATI[0]]) {
+      const { contesto, page, errori } = await nuovo(opzioni);
+      const ordini = [];
+      await page.route('**/api/ordine', (r) => {
+        const corpo = JSON.parse(r.request().postData() || '{}');
+        ordini.push(corpo);
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: `/stripe-finto/sessione-${ordini.length}`, totale: totaleFinto(corpo, Date.now()) + 3000, adesso: Date.now() }) });
+      });
+      await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+      await ordinePronto(page, [5]);
+      await consenso(page);
+      const prima = await contiInVista(page);
+      await avanti(page);
+      await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const aperto = /stripe-finto/.test(page.url());
+      const c = aperto ? {} : await contiInVista(page);
+      controlla(`${formato}: il Worker conta 30 € in più anche alla sua ora: il pagamento non si apre, «${c.esito}», riepilogo e barra restano a ${c.totale}`, !aperto && ordini.length === 1 && c.esito === RICARICA && c.totale === prima.totale && c.conti === prima.conti && c.tasto, aperto ? page.url() : JSON.stringify({ prima, c }));
+      if (aperto) { await contesto.close(); continue; }
+      await perLui(page, `ricarica-${formato}`);
+      await foto(page, `configuratore-ricarica-${formato}`);
+      await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 3000 }).catch(() => {}), avanti(page)]);
+      await page.waitForTimeout(300);
+      const d = /stripe-finto/.test(page.url()) ? { aperto: page.url() } : await contiInVista(page);
+      controlla(`${formato}: al clic dopo nessun ordine in più (ordini: ${ordini.length}), nessun pagamento, la stessa frase`, !d.aperto && ordini.length === 1 && d.esito === RICARICA, JSON.stringify(d));
+      controlla(`${formato}: nessun errore nella console (prezzi della pagina vecchi)`, !errori.length, errori.join(' | ').slice(0, 300));
       await contesto.close();
     }
 
