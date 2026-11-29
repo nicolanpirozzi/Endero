@@ -1,9 +1,11 @@
 // Controlla la barra della promozione in cima a ogni pagina (Promo Natale, proprietario 2026-11-28; testi e scadenza in
 // contenuti/it/promo.json, la barra in src/parti/telaio.mjs, src/stili/sito.css e src/sito.js), su computer e telefono:
 // che stia in cima con la testata sotto (anche scorrendo, e con la testata che si ritira o torna), che niente le finisca
-// sotto (selettore, filtro del lookbook, film dell'apertura, camicia del configuratore), il nome della regione e
-// dell'invito, la tastiera, la pagina del configuratore senza invito, senza JavaScript, con il movimento ridotto, e la data:
-// passata la fine non c'è (l'orologio del browser si sposta con page.clock), allo scoccare della fine se ne va da sola.
+// sotto (selettore, filtro del lookbook, film dell'apertura, camicia del configuratore), che a ogni larghezza (telefoni
+// da 320 a 809 punti, carattere più grande, zoom al 200%) sconto e invito restino interi nello schermo, il nome della
+// regione e dell'invito, la tastiera, la pagina del configuratore senza invito, senza JavaScript, con il movimento ridotto,
+// e la data: passata la fine non c'è (l'orologio del browser si sposta con page.clock), allo scoccare della fine se ne va
+// da sola.
 // Se la pagina è stata costruita dopo la fine, o con «attiva»: false, controlla solo che la barra non ci sia.
 //
 //   node tools/prova-barra.js [indirizzo] [cartella per le schermate]   (predefinito: il sito in locale, npm run anteprima)
@@ -117,6 +119,55 @@ function controlla(nome, vero, dettaglio = '') {
       const intera = larga >= 1040;
       controlla(`${larga} punti: la barra sta nello schermo, con sconto e invito; ${intera ? 'riga intera' : 'frase breve, senza scadenza'}`,
         m.doc === larga && m.sconto && m.invito && m.scadenza === intera && m.breve === !intera, JSON.stringify(m));
+      await contesto.close();
+    }
+
+    // sul telefono (revisione del 2026-11-29): la riga con l'etichetta vuole 478 punti e senza 348, quindi sui telefoni
+    // larghi 430-477 (iPhone Plus e Pro Max) e sotto i 350 sconto e invito uscivano dallo schermo. Ora sotto i 510 punti
+    // l'etichetta resta ai lettori di schermo e la frase breve si accorcia con i puntini: sconto e invito restano interi,
+    // a 16 punti dal bordo, a ogni larghezza; la frase breve resta intera da 360 punti in su (iPhone SE e mini a 375)
+    const riga = (page) => page.evaluate(() => {
+      const box = (sel) => {
+        const e = document.querySelector(sel), r = e?.getBoundingClientRect();
+        return r && r.width > 2 ? { l: Math.round(r.left * 10) / 10, r: Math.round(r.right * 10) / 10, intera: e.scrollWidth <= e.clientWidth } : null;
+      };
+      return { w: innerWidth, doc: document.documentElement.scrollWidth, barra: box('.promo'), sconto: box('.promo__sconto'), invito: box('.promo__link'), breve: box('.promo__frase-breve'), etichetta: box('.promo__etichetta') };
+    });
+    for (const larga of [320, 344, 350, 360, 375, 390, 414, 428, 430, 440, 460, 477, 480, 509, 510, 600, 809]) {
+      const { contesto, page } = await apri({ ...TELEFONO, viewport: { width: larga, height: 800 } }, '/privacy/');
+      const m = await riga(page);
+      const dentro = (b) => !!b && b.l >= 15.5 && b.r <= m.w - 15.5;
+      controlla(`telefono a ${larga} punti: sconto e invito interi a 16 punti dal bordo, la frase breve ${larga < 360 ? 'si legge' : 'intera'}, ${larga < 510 ? 'senza' : 'con'} l'etichetta, la pagina larga quanto lo schermo`,
+        m.doc === larga && dentro(m.sconto) && dentro(m.invito) && !!m.breve && m.breve.r - m.breve.l > 60 && (larga < 360 || m.breve.intera) && !m.etichetta === larga < 510, JSON.stringify(m));
+      if (schermate && [320, 375, 430, 480].includes(larga)) {
+        fs.mkdirSync(schermate, { recursive: true });
+        await page.screenshot({ path: path.join(schermate, `barra-${larga}.png`), clip: { x: 0, y: 0, width: larga, height: 120 } });
+      }
+      await contesto.close();
+    }
+    // con il testo ingrandito. Il carattere della radice al 200% (chi ha scelto caratteri più grandi): la barra ha le sue
+    // misure e non cambia, e niente allarga la pagina. Lo zoom al 200% (la finestra larga la metà, i punti più fitti): sul
+    // computer la pagina resta larga quanto la finestra; sul telefono (188-215 punti, sotto i 320 per cui è fatto il sito)
+    // basta che sconto e invito restino interi dentro la barra, cioè che la barra non li tagli e non allarghi la pagina
+    for (const larga of [320, 390]) {
+      const { contesto, page } = await apri({ ...TELEFONO, viewport: { width: larga, height: 800 } }, '/privacy/');
+      await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await page.waitForTimeout(300);
+      const m = await riga(page);
+      const dentro = (b) => !!b && b.l >= 15.5 && b.r <= m.w - 15.5;
+      controlla(`telefono a ${larga} punti con il carattere della radice al 200%: la pagina larga quanto lo schermo, sconto e invito interi`, m.doc === larga && dentro(m.sconto) && dentro(m.invito), JSON.stringify(m));
+      await contesto.close();
+    }
+    for (const [nome, opzioni] of [['computer a 1280 con lo zoom al 200%', { viewport: { width: 640, height: 400 }, deviceScaleFactor: 2 }],
+      ['computer a 1440 con lo zoom al 200%', { viewport: { width: 720, height: 450 }, deviceScaleFactor: 2 }],
+      ['telefono a 375 con lo zoom al 200%', { ...TELEFONO, viewport: { width: 188, height: 334 }, deviceScaleFactor: 4 }],
+      ['telefono a 390 con lo zoom al 200%', { ...TELEFONO, viewport: { width: 195, height: 422 }, deviceScaleFactor: 4 }],
+      ['telefono a 430 con lo zoom al 200%', { ...TELEFONO, viewport: { width: 215, height: 466 }, deviceScaleFactor: 4 }]]) {
+      const { contesto, page } = await apri(opzioni, '/privacy/');
+      const m = await riga(page);
+      const dentro = (b) => !!b && !!m.barra && b.l >= m.barra.l && b.r <= m.barra.r && m.barra.l >= 0;
+      const pagina = opzioni.isMobile || m.doc === m.w;
+      controlla(`${nome}: sconto e invito interi dentro la barra${opzioni.isMobile ? '' : ', la pagina larga quanto la finestra'}`, pagina && dentro(m.sconto) && dentro(m.invito), JSON.stringify(m));
       await contesto.close();
     }
 
