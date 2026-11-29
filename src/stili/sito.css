@@ -885,7 +885,10 @@ html.menu-aperto {
   transform: none;
 }
 
-.js .testata[data-stato="barra"] {
+/* ritirata ma in vista perché il fuoco è dentro di lei (Maiusc+Tab dalla pagina): con il fondo della barra, come
+   quando torna risalendo; senza, le sue scritte restavano sulla foto o sul testo sotto (seconda verifica del 29) */
+.js .testata[data-stato="barra"],
+.js .testata[data-stato="via"]:focus-within {
   background: rgba(10, 27, 69, 0.86);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
@@ -3406,7 +3409,8 @@ body[data-barra] .selettore {
   box-shadow: none;
 }
 
-.js .pagina-chiara .testata[data-stato="barra"] {
+.js .pagina-chiara .testata[data-stato="barra"],
+.js .pagina-chiara .testata[data-stato="via"]:focus-within {
   background: rgba(255, 255, 255, 0.9);
 }
 

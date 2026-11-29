@@ -259,6 +259,121 @@ function controlla(nome, vero, dettaglio = '') {
         prima.stato === 'barra' && prima.coperta && dopo.stato === 'via' && dopo.top === prima.top && !errori.length, JSON.stringify({ prima, dopo, errori }));
       await contesto.close();
     }
+    // il fuoco che non viene dalla tastiera non la ritira (seconda verifica del 2026-11-29: il menu del telefono, che dà
+    // il fuoco a «Chiudi» sotto la testata, la ritirava; chiuso, la testata restava in vista senza il suo fondo e al tocco
+    // dopo spariva. Lo stesso un clic o un tocco su un paragrafo delle pagine che danno il fuoco a <main>, e il visore
+    // delle foto). Si scende e si risale: la testata torna come barra
+    const inBarra = async (page, tel, giu = 1400) => {
+      if (tel) await page.evaluate((y) => scrollTo(0, y), giu);
+      else { await page.evaluate((y) => scrollTo(0, y - 600), giu); await page.waitForTimeout(300); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 100); await page.waitForTimeout(60); } }
+      await page.waitForTimeout(1200);
+      if (tel) await page.evaluate(() => scrollBy(0, -240));
+      else for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(80); }
+      await page.waitForTimeout(1000);
+    };
+    const testata = (page) => page.evaluate(() => {
+      const t = document.querySelector('[data-testata]'), c = getComputedStyle(t);
+      const fondo = (c.backgroundColor.match(/[\d.]+/g) || []).map(Number);
+      return { stato: t.dataset.stato || '', top: Math.round(t.getBoundingClientRect().top), fondo: fondo.length === 4 ? fondo[3] : fondo.length ? 1 : 0 };
+    });
+    for (const percorso of ['/diventa-rivenditore/', '/collezione/']) {
+      const { contesto, page, errori } = await apri(TELEFONO, percorso);
+      await inBarra(page, true, 2000);
+      const prima = await testata(page);
+      await page.tap('.testata [aria-controls="menu"]');
+      await page.waitForTimeout(800);
+      const aperto = await testata(page);
+      await page.tap('#menu [data-menu-chiudi]');
+      await page.waitForTimeout(800);
+      const chiuso = { ...(await testata(page)), fuoco: await page.evaluate(() => !!document.activeElement.closest('[data-testata]')) };
+      await page.touchscreen.tap(195, 600);
+      await page.waitForTimeout(800);
+      const tocco = await testata(page);
+      const resta = (s) => s.stato === 'barra' && s.top === 40 && s.fondo > 0.5;
+      controlla(`telefono ${percorso}: con la testata tornata come barra, il menu aperto e chiuso la lascia barra, con il suo fondo, anche al tocco dopo`,
+        resta(prima) && aperto.stato === 'barra' && resta(chiuso) && chiuso.fuoco && resta(tocco) && !errori.length, JSON.stringify({ prima, aperto, chiuso, tocco, errori }));
+      await contesto.close();
+    }
+    for (const [nome, opzioni, tel] of [['computer', FORMATI[0][1], false], ['telefono', TELEFONO, true]]) {
+      const { contesto, page, errori } = await apri(opzioni, '/privacy/');
+      await inBarra(page, tel, 2400);
+      const prima = await testata(page);
+      const punto = await page.evaluate(() => {
+        const p = [...document.querySelectorAll('main p')].find((e) => { const r = e.getBoundingClientRect(); return r.top > 220 && r.bottom < innerHeight - 80 && !e.closest('a, button, label'); });
+        const r = p.getBoundingClientRect();
+        return { x: Math.round(r.left + 12), y: Math.round(r.top + Math.min(10, r.height / 2)) };
+      });
+      if (tel) await page.touchscreen.tap(punto.x, punto.y); else await page.mouse.click(punto.x, punto.y);
+      await page.waitForTimeout(700);
+      const dopo = { ...(await testata(page)), fuoco: await page.evaluate(() => document.activeElement.tagName) };
+      controlla(`${nome} /privacy/: con la testata tornata come barra, un ${tel ? 'tocco' : 'clic'} su un paragrafo (il fuoco va a <main>) non la ritira`,
+        prima.stato === 'barra' && dopo.stato === 'barra' && dopo.fuoco === 'MAIN' && !errori.length, JSON.stringify({ prima, dopo, errori }));
+      await contesto.close();
+    }
+    for (const [nome, opzioni, tel] of [['computer', FORMATI[0][1], false], ['telefono', TELEFONO, true]]) {
+      const { contesto, page, errori } = await apri(opzioni, '/collezione/');
+      await inBarra(page, tel, 1600);
+      const prima = await testata(page);
+      const c = await page.evaluate(() => { const a = [...document.querySelectorAll('[data-lookbook] a, .lookbook a')].find((x) => { const r = x.getBoundingClientRect(); return r.top > 160 && r.bottom < innerHeight && r.width > 60; }); if (!a) return false; a.dataset.provaFoto = ''; return true; });
+      if (c) { if (tel) await page.tap('[data-prova-foto]'); else await page.click('[data-prova-foto]'); }
+      await page.waitForTimeout(900);
+      const aperto = { ...(await testata(page)), visore: await page.evaluate(() => !!document.querySelector('dialog.visore[open]')) };
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(900);
+      const chiuso = await testata(page);
+      controlla(`${nome} /collezione/: con la testata tornata come barra, una foto aperta e chiusa la lascia barra`,
+        c && prima.stato === 'barra' && aperto.visore && aperto.stato === 'barra' && chiuso.stato === 'barra' && !errori.length, JSON.stringify({ prima, aperto, chiuso, errori }));
+      await contesto.close();
+    }
+    // ritirata, con il fuoco da tastiera dentro di lei (Maiusc+Tab dalla pagina): in vista, con il fondo della barra
+    for (const [nome, opzioni, percorso] of [['computer', FORMATI[0][1], '/privacy/'], ['telefono', TELEFONO, '/diventa-rivenditore/']]) {
+      const { contesto, page, errori } = await apri(opzioni, percorso);
+      await page.evaluate(() => scrollTo(0, 1600));
+      await page.waitForTimeout(400);
+      await page.evaluate(() => scrollTo(0, 1800));
+      await page.waitForTimeout(800);
+      const prima = await testata(page);
+      await page.evaluate(() => [...document.querySelectorAll('.testata a, .testata button')].filter((e) => e.getClientRects().length).at(-1).focus());
+      await page.waitForTimeout(700);
+      const dopo = await testata(page);
+      controlla(`${nome} ${percorso}: la testata ritirata, con il fuoco dentro, torna in vista con il suo fondo`,
+        prima.stato === 'via' && dopo.stato === 'via' && Math.abs(dopo.top - (opzioni.isMobile ? 40 : 44)) < 1 && dopo.fondo > 0.5 && !errori.length, JSON.stringify({ prima, dopo, errori }));
+      await contesto.close();
+    }
+    // un tocco o un clic in un campo (anche lui conta come fuoco da tastiera: apre quella dello schermo) e, subito dopo,
+    // lo scorrimento in su a mano: la testata torna come barra (la finestra di 300 ms si rinnovava a ogni fotogramma e la
+    // teneva ritirata finché si scorreva). Con la rotella o il dito torna subito; con uno scorrimento senza gesti (come
+    // quello del browser) al più un secondo dopo il fuoco
+    for (const [nome, opzioni, tel, modo] of [['computer', FORMATI[0][1], false, 'rotella'], ['telefono', TELEFONO, true, 'dito'], ['telefono', TELEFONO, true, 'senza gesti']]) {
+      const { contesto, page, errori } = await apri(opzioni, '/diventa-rivenditore/');
+      const y = await page.evaluate(() => document.querySelector('[data-modulo] input[name="nome"]').getBoundingClientRect().top + scrollY - 300);
+      await page.evaluate((y) => scrollTo(0, y - 400), y);
+      await page.waitForTimeout(500);
+      await page.evaluate((y) => scrollTo(0, y), y);
+      await page.waitForTimeout(1000);
+      const prima = await testata(page);
+      if (tel) await page.tap('[data-modulo] input[name="nome"]'); else await page.click('[data-modulo] input[name="nome"]');
+      await page.waitForTimeout(100);
+      const visti = [];
+      if (modo === 'rotella') {
+        for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, -60); await page.waitForTimeout(80); visti.push((await testata(page)).stato[0]); }
+      } else if (modo === 'dito') {
+        const cdp = await contesto.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 500 }] });
+        for (let k = 1; k <= 8; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y: 500 + 30 * k }] }); await page.waitForTimeout(60); visti.push((await testata(page)).stato[0]); }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        for (let i = 0; i < 16; i++) { await page.evaluate(() => scrollBy(0, -30)); await page.waitForTimeout(100); visti.push((await testata(page)).stato[0]); }
+      }
+      await page.waitForTimeout(300);
+      const fine = (await testata(page)).stato;
+      // con la rotella e il dito torna entro i primi passi; senza gesti entro 1,2 secondi dal fuoco (il dodicesimo passo)
+      const entro = modo === 'senza gesti' ? 11 : 3;
+      controlla(`${nome}: un ${tel ? 'tocco' : 'clic'} nel campo e dopo 100 ms lo scorrimento in su (${modo}): la testata torna come barra`,
+        prima.stato === 'via' && visti.slice(entro).every((s) => s === 'b') && fine === 'barra' && !errori.length, JSON.stringify({ prima: prima.stato, visti: visti.join(''), fine, errori }));
+      await contesto.close();
+    }
+
     // sul telefono il browser porta in vista il campo a fuoco con uno scorrimento animato (le frecce della tastiera
     // dell'iPhone): qui 800 ms, a passi di 50. La testata resta ritirata fino alla fine; dopo una pausa, risalendo a mano,
     // torna come barra
