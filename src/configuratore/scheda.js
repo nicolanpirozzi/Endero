@@ -810,25 +810,40 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     }
   }
   /** Le miniature di tutte le camicie: quelle che mancano si fanno mostrando ogni camicia, poi torna quella di prima.
-   *  Intanto la camicia in vista non la cambia nessun altro (camicia() aspetta la fine del giro). */
+   *  Intanto la camicia in vista non la cambia nessun altro (camicia() aspetta la fine del giro).
+   *  Le camicie rimaste senza foto si riprovano una volta, alla fine del giro. Aprendo la pagina sul Pagamento (una
+   *  ricarica, il ritorno da Stripe) il giro parte prima che vesti.js sia pronto a fotografare, e la camicia in vista
+   *  restava senza miniatura, nel riepilogo e nell'email (revisione del 2026-11-29); il secondo tentativo copre anche
+   *  un fotografo che non ce l'ha fatta per altro (la memoria del telefono, un file non arrivato). */
   function fotoDiTutte() {
     if (ciclo) return ciclo;
     ciclo = (async () => {
       const lista = camicieOra();
+      let cambiata = false;
+      /** Fotografa le camicie `indici` di `lista`, una dopo l'altra; dice quali restano senza foto. `inVista`: la camicia
+       *  già sullo schermo, che non si rimanda alla camicia. */
+      const giro = async (indici, inVista) => {
+        const senza = [];
+        for (const i of indici) {
+          if (Object.keys(controllaCamicia(lista[i])).length) continue;
+          const scelta = dettaglioCamicia(lista[i]);
+          if (fotoPronta(scelta)) continue;
+          const chiave = JSON.stringify(scelta);
+          if (!inVista(i, chiave)) {
+            cambiata = true;
+            vestita = chiave;
+            document.dispatchEvent(new CustomEvent('endero:camicia', { detail: scelta }));
+          }
+          if (!(await preparaMiniatura(scelta))) senza.push(i);
+        }
+        return senza;
+      };
       // prima la camicia in vista (non c'è niente da cambiare), poi le altre
       const ordine = [corrente, ...lista.keys()].filter((i, k, a) => i < lista.length && a.indexOf(i) === k);
-      let cambiata = false;
-      for (const i of ordine) {
-        if (Object.keys(controllaCamicia(lista[i])).length) continue;
-        const scelta = dettaglioCamicia(lista[i]);
-        if (fotoPronta(scelta)) continue;
-        if (i !== corrente) {
-          cambiata = true;
-          vestita = JSON.stringify(scelta);
-          document.dispatchEvent(new CustomEvent('endero:camicia', { detail: scelta }));
-        }
-        await preparaMiniatura(scelta);
-      }
+      const senza = await giro(ordine, (i) => i === corrente);
+      // (al secondo giro la camicia in vista è l'ultima mandata alla camicia: anche quella in vista all'avvio, con
+      // camicia(true))
+      if (senza.length) await giro(senza, (i, chiave) => chiave === vestita);
       if (cambiata || rimandata) { rimandata = false; camicia(true); }
     })().finally(() => { ciclo = null; });
     return ciclo;
@@ -838,8 +853,13 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   async function mandaMiniature({ o, t } = {}, lista = []) {
     if (!/^[0-9a-f]{32}$/.test(String(o)) || !/^[0-9a-f]{32}$/.test(String(t))) return;
     const attesa = (ms) => new Promise((fatto) => setTimeout(fatto, ms));
+    const manca = () => lista.some((c) => !Object.keys(controllaCamicia(c)).length && !fotoPronta(dettaglioCamicia(c)));
     const lavoro = (async () => {
-      await Promise.race([fotoDiTutte(), attesa(8000)]);
+      // al più 8 secondi per le foto: il giro già in corso (quello dell'apertura sul Pagamento, che può essere partito
+      // con altre camicie) e, se ne manca ancora qualcuna, un giro nuovo, dentro gli stessi 8 secondi
+      const basta = attesa(8000);
+      await Promise.race([fotoDiTutte(), basta]);
+      if (manca()) await Promise.race([fotoDiTutte(), basta]);
       await Promise.allSettled(lista.map(async (c, n) => {
         const immagine = fotoPronta(dettaglioCamicia(c));
         if (!immagine) return;

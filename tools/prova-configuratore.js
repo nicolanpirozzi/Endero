@@ -152,6 +152,32 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     console.log('\nDalla revisione del 2026-11-29: miniature dopo una ricarica, «Togli», «Aggiungi», la barra in fondo, la fine della Promo');
     const FINE = Date.parse(PROMO.fine);
 
+    // (2, 3) le miniature dopo una ricarica sul Pagamento e tornando da Stripe senza pagare: all'apertura sul Pagamento
+    // la camicia in vista restava senza miniatura, nel riepilogo e nell'email
+    for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
+      const { contesto, page, errori } = await nuovo(opzioni);
+      const mandate = [];
+      await page.route('**/api/ordine', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, vai: '/stripe-finto/sessione', miniature: { o: 'e'.repeat(32), t: 'f'.repeat(32) } }) }));
+      await page.route('**/api/miniatura', (r) => { mandate.push(JSON.parse(r.request().postData() || '{}').n); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+      await page.route('**/stripe-finto**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Stripe</title>' }));
+      for (const quante of [[1], [1, 1, 1]]) {
+        await ordinePronto(page, quante);
+        const t0 = Date.now();
+        const tutte = await page.waitForFunction((n) => { const f = [...document.querySelectorAll('[data-foto-camicia]')]; return f.length === n && f.every((x) => !x.hidden && x.complete && x.naturalWidth > 0); }, quante.length, { timeout: 20000 }).then(() => true, () => false);
+        const quali = await page.evaluate(() => [...document.querySelectorAll('[data-foto-camicia]')].map((x) => (x.hidden ? 0 : 1)).join(''));
+        controlla(`${formato}: ricaricando sul Pagamento con ${quante.length} ${quante.length > 1 ? 'camicie' : 'camicia'}, nel riepilogo arriva la miniatura di ognuna (${quali}, ${((Date.now() - t0) / 1000).toFixed(1)} s)`, tutte, quali);
+      }
+      // tornando da Stripe senza pagare, con tre camicie, e pagando subito: partono le miniature di tutte e tre
+      await page.goto(PAGINA + '?ordine=annullato&senza-passi', { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.configura__consenso label');
+      mandate.length = 0;
+      await consenso(page);
+      await Promise.all([page.waitForURL('**/stripe-finto/**', { timeout: 25000 }).catch(() => {}), page.click('[data-avanti]')]);
+      controlla(`${formato}: ?ordine=annullato con tre camicie e il clic subito: partono le miniature di tutte e tre (${mandate.sort().join()})`, mandate.sort().join() === '0,1,2' && /stripe-finto/.test(page.url()), `${mandate.join()} ${page.url()}`);
+      controlla(`${formato}: nessun errore nella console (miniature)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
     // (1) la Promo Natale finisce con la pagina aperta sul Pagamento e il consenso già spuntato (l'orologio della pagina
     // portato a dieci minuti dalla fine): il riepilogo restava al 30% e il Worker faceva pagare di più
     if (PROMO.attiva !== false) {
