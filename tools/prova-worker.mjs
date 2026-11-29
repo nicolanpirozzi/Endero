@@ -530,6 +530,27 @@ console.log('L\'ordine del configuratore');
         rp = await paga(q);
         controlla(`tasto premuto due volte, la prima richiesta lo sta mandando: la seconda aspetta (${nome})`, rp.status === atteso && email.length === primaD, `${rp.status} ${email.length - primaD}`);
       }
+      // … e se la prima è ancora a metà quando l'attesa finisce (Resend lentissimo, un invio fermato da poco): la pagina
+      // non dice che l'ordine non è partito, dice di riprovare tra poco (verifica del 2026-11-29). Qui l'attesa corre:
+      // i passi di 400 ms durano 5 ms
+      const q = await nuovoOrdine();
+      dbP.prepare("UPDATE ordini SET stato = 'pagato', pagamento = 'prova', pagato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), email_inviate = 2, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(q.o);
+      const primaD = email.length;
+      const veroTimeout = globalThis.setTimeout;
+      globalThis.setTimeout = (f, ms, ...a) => veroTimeout(f, Math.min(ms, 5), ...a);
+      let pagina, ricarica, rr;
+      try {
+        rp = await paga(q);
+        pagina = await rp.text();
+        rr = await vai(q.vai);
+        ricarica = await rr.text();
+      } finally {
+        globalThis.setTimeout = veroTimeout;
+      }
+      const giusta = (x) => /sta ancora partendo/.test(x) && !/Non siamo riusciti/.test(x) && />Riprova<\/button>/.test(x) && x.includes(`name="t" value="${q.t}"`) && !/ordine=annullato/.test(x);
+      controlla('tasto premuto due volte, la prima è ancora a metà quando l\'attesa finisce: «sta ancora partendo», con il tasto «Riprova» (503)', rp.status === 503 && rp.headers.get('Retry-After') === '5' && giusta(pagina) && email.length === primaD && statoP(q.o).email_inviate === 2,
+        `${rp.status} ${pagina.match(/<p class="[^"]*" role[^>]*>[^<]*/)?.[0]}`);
+      controlla('… ricaricando la pagina, lo stesso', rr.status === 503 && giusta(ricarica) && email.length === primaD, String(rr.status));
     }
     {
       // la rete di sicurezza di ogni quarto d'ora (scheduled con RIMANDA_CRON): un ordine pagato da più di dieci minuti

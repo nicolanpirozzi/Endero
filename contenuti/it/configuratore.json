@@ -650,7 +650,9 @@
         "annulla": "Annulla",
         "non_trovato": "Questo pagamento non c'è più. Torna al configuratore e riprova.",
         "spento": "Il pagamento di prova non è attivo.",
+        "_non_partito": "Pagamento di prova fatto, ma l'ordine non è ancora arrivato a Endero (revisione e verifica del 2026-11-29): «non_partito» se l'invio non è riuscito, «in_corso» se lo sta ancora mandando un'altra richiesta (il tasto premuto due volte, l'invio lento); «riprova» è il tasto che lo rimanda, «whatsapp» il collegamento sotto, al posto di «Annulla». Frasi nostre, da far vedere al proprietario.",
         "non_partito": "Non siamo riusciti a mandare l'ordine a Endero. Premi «Riprova».",
+        "in_corso": "L'ordine sta ancora partendo: premi «Riprova» tra qualche secondo.",
         "riprova": "Riprova",
         "whatsapp": "Scrivici su WhatsApp",
         "grazie": "Era un pagamento di prova: non ti abbiamo addebitato nulla. L'ordine è arrivato a Endero segnato come prova."
