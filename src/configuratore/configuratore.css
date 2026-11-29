@@ -1811,6 +1811,8 @@ html:not(.js) .configura__fondo {
   font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+  /* (riceve il fuoco quando si toglie una camicia, come il titolo del passo) */
+  outline: none;
 }
 
 .carrello__elenco {

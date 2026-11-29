@@ -160,7 +160,7 @@ function campoTesto(c, { obbligatorio = true } = {}) {
 function carrello(S) {
   const K = S.carrello;
   return `<div class="carrello" data-carrello hidden>
-      <h3 class="carrello__titolo">${esc(K.titolo)}</h3>
+      <h3 class="carrello__titolo" tabindex="-1">${esc(K.titolo)}</h3>
       <ol class="carrello__elenco" data-carrello-elenco></ol>
     </div>`;
 }

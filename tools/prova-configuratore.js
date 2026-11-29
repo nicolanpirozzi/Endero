@@ -178,6 +178,47 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       await contesto.close();
     }
 
+    // (4) «Togli»: un doppio clic o un doppio tocco ne toglie una sola; il fuoco non va mai su un «Togli»
+    for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
+      const { contesto, page, errori } = await nuovo(opzioni);
+      await ordinePronto(page, [1, 1, 1, 1], { passo: 'camicia' });
+      const prima = await voci(page);
+      if (opzioni.hasTouch) {
+        await page.locator('[data-togli-camicia="1"]').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        const b = await page.locator('[data-togli-camicia="1"]').boundingBox();
+        await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+        await page.waitForTimeout(120);
+        await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+      } else await page.dblclick('[data-togli-camicia="1"]');
+      await page.waitForTimeout(300);
+      const dopo = await voci(page);
+      controlla(`${formato}: ${opzioni.hasTouch ? 'doppio tocco' : 'doppio clic'} su «Togli» della camicia 2: ne sparisce una sola (${prima.length} → ${dopo.length})`, prima.length === 4 && dopo.length === 3 && dopo.join() === [prima[0], prima[2], prima[3]].join(), JSON.stringify(dopo));
+      if (!opzioni.hasTouch) {
+        // con la tastiera: «Togli» di una camicia che non è in vista → il fuoco sul «Modifica» della dopo
+        await ordinePronto(page, [1, 1, 1, 1], { passo: 'camicia' });
+        await page.focus('[data-togli-camicia="0"]');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(100);
+        let f = await page.evaluate(() => ({ togli: !!document.activeElement.closest('[data-togli-camicia]'), modifica: document.activeElement.dataset.apriCamicia ?? null, voci: document.querySelectorAll('.carrello__voce').length }));
+        controlla(`${formato}: Invio su «Togli» della camicia 1: il fuoco va su «Modifica» della camicia dopo, non su un «Togli»`, f.voci === 3 && !f.togli && f.modifica === '0', JSON.stringify(f));
+        // «Togli» della camicia in vista (l'ultima) → il fuoco sul titolo «Le tue camicie»; un secondo Invio non toglie nulla
+        await page.waitForTimeout(600);
+        await page.focus('[data-togli-camicia="2"]');
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(100);
+        f = await page.evaluate(() => ({ titolo: document.activeElement.classList.contains('carrello__titolo'), voci: document.querySelectorAll('.carrello__voce').length }));
+        await page.waitForTimeout(600);
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(200);
+        // (con una camicia sola l'elenco si nasconde e non si ridisegna)
+        const restano = await page.evaluate(() => (document.querySelector('[data-carrello]').hidden ? 1 : document.querySelectorAll('.carrello__voce').length));
+        controlla(`${formato}: Invio su «Togli» della camicia in vista: il fuoco sul titolo «Le tue camicie», e un secondo Invio non toglie nulla (${f.voci} → ${restano})`, f.titolo && f.voci === 2 && restano === 2, JSON.stringify({ f, restano }));
+      }
+      controlla(`${formato}: nessun errore nella console («Togli»)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
+
     // (1) la Promo Natale finisce con la pagina aperta sul Pagamento e il consenso già spuntato (l'orologio della pagina
     // portato a dieci minuti dalla fine): il riepilogo restava al 30% e il Worker faceva pagare di più
     if (PROMO.attiva !== false) {

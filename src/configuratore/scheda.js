@@ -491,15 +491,28 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (i === corrente) { corrente = Math.min(i, elenco.length - 1); scriviCamicia(elenco[corrente]); } else if (i < corrente) corrente--;
     aggiorna(); salva();
     annuncia(K.tolta);
-    // il fuoco va alla camicia dopo (o a «Aggiungi», se l'elenco è sparito)
-    const dopo = listaCarrello.querySelectorAll('.carrello__voce')[Math.min(i, elenco.length - 1)]?.querySelector('button');
-    (boxCarrello.hidden ? tastoAggiungi : dopo || tastoAggiungi)?.focus();
+    // Il fuoco mai su un «Togli»: un secondo Invio toglieva anche la camicia dopo (revisione del 2026-11-29). Va al suo
+    // «Modifica»; se la camicia dopo è quella in vista (che «Modifica» non l'ha), al titolo «Le tue camicie»; se
+    // l'elenco è sparito (ne resta una), al titolo del passo, senza spostare la pagina.
+    const k = Math.min(i, elenco.length - 1);
+    const modifica = listaCarrello.querySelectorAll('.carrello__voce')[k]?.querySelector('[data-apri-camicia]');
+    if (boxCarrello.hidden) sezioni.camicia.querySelector('.passo__titolo')?.focus({ preventScroll: true });
+    else (k !== corrente && modifica ? modifica : boxCarrello.querySelector('.carrello__titolo'))?.focus({ preventScroll: true });
   }
+  // Un doppio clic, o un doppio tocco, su «Togli» toglieva due camicie: dopo il primo l'elenco si ridisegna e il
+  // «Togli» della camicia dopo sale sotto il dito (revisione del 2026-11-29). Per mezzo secondo dopo una camicia tolta un
+  // altro «Togli» non conta. A tempo, non con e.detail: al doppio tocco di iOS non dice sempre che è il secondo.
+  let toltaIl = -Infinity;
   form.addEventListener('click', (e) => {
     const apri = e.target.closest('[data-apri-camicia]');
     if (apri) { apriCamicia(Number(apri.dataset.apriCamicia)); return; }
     const togli = e.target.closest('[data-togli-camicia]');
-    if (togli) { togliCamicia(Number(togli.dataset.togliCamicia)); return; }
+    if (togli) {
+      if (performance.now() - toltaIl < 500) return;
+      toltaIl = performance.now();
+      togliCamicia(Number(togli.dataset.togliCamicia));
+      return;
+    }
     if (e.target.closest('[data-aggiungi]')) aggiungiCamicia();
   });
   form.addEventListener('input', (e) => {
