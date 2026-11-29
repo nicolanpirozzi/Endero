@@ -2,8 +2,10 @@
 // contenuti/it/promo.json, la barra in src/parti/telaio.mjs, src/stili/sito.css e src/sito.js), su computer e telefono:
 // che stia in cima con la testata sotto (anche scorrendo, e con la testata che si ritira o torna), che niente le finisca
 // sotto (selettore, filtro del lookbook, film dell'apertura, camicia del configuratore), che a ogni larghezza (telefoni
-// da 320 a 809 punti, carattere più grande, zoom al 200%) sconto e invito restino interi nello schermo, il nome della
-// regione e dell'invito, la tastiera (anche all'indietro: il fuoco non finisce sotto la testata né sotto la barra), la
+// da 320 a 809 punti, carattere più grande, carattere minimo del browser, zoom al 200%) sconto e invito restino interi
+// nello schermo, il nome della regione e dell'invito, la tastiera (anche all'indietro: il fuoco non finisce sotto la
+// testata né sotto la barra), che la testata tornata come barra non si ritiri per un fuoco che non viene dalla tastiera
+// (menu, clic su un paragrafo, foto del lookbook) e torni scorrendo a mano subito dopo un tocco in un campo, la
 // pagina del configuratore senza invito, senza JavaScript, con il movimento ridotto, e la data: passata la fine non c'è
 // (l'orologio del browser si sposta con page.clock), allo scoccare della fine se ne va da sola, e se ne va anche dalla
 // pagina aperta da più di 24,8 giorni.
@@ -115,18 +117,55 @@ function controlla(nome, vero, dettaglio = '') {
       const { contesto, page } = await apri({ viewport: { width: larga, height: 800 } }, '/collezione/');
       const m = await page.evaluate(() => {
         const vede = (sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return !!r && r.width > 2 && r.left >= 0 && r.right <= innerWidth; };
-        return { doc: document.documentElement.scrollWidth, sconto: vede('.promo__sconto'), invito: vede('.promo__link'), scadenza: vede('.promo__scadenza'), breve: vede('.promo__frase-breve') };
+        // (frase e scadenza si accorciano con i puntini solo con i caratteri più grandi: qui devono essere intere)
+        const intere = [...document.querySelectorAll('.promo__frase, .promo__frase-breve, .promo__scadenza')].filter((e) => vede(`.${e.className}`)).every((e) => e.scrollWidth <= e.clientWidth);
+        return { doc: document.documentElement.scrollWidth, sconto: vede('.promo__sconto'), invito: vede('.promo__link'), scadenza: vede('.promo__scadenza'), breve: vede('.promo__frase-breve'), frase: vede('.promo__frase'), intere };
       });
       const intera = larga >= 1040;
-      controlla(`${larga} punti: la barra sta nello schermo, con sconto e invito; ${intera ? 'riga intera' : 'frase breve, senza scadenza'}`,
-        m.doc === larga && m.sconto && m.invito && m.scadenza === intera && m.breve === !intera, JSON.stringify(m));
+      controlla(`${larga} punti: la barra sta nello schermo, con sconto e invito; ${intera ? 'riga intera' : 'frase breve, senza scadenza'}, senza puntini`,
+        m.doc === larga && m.sconto && m.invito && m.scadenza === intera && m.frase === intera && m.breve === !intera && m.intere, JSON.stringify(m));
+      await contesto.close();
+    }
+
+    // con il carattere minimo del browser (seconda verifica del 2026-11-29: Chrome, «Dimensione minima carattere» a 14-20
+    // punti): da 1040 punti in su la riga intera non aveva più niente che si accorciasse, e lo sconto usciva a sinistra,
+    // l'invito restava «CONFIGURA LE TUE CA». Ora si accorcia la frase, con i puntini, poi la scadenza; sotto i 1040 la
+    // frase breve. Qui i caratteri della barra si alzano a mano (CSSOM sui suoi elementi: il carattere della radice non la
+    // tocca, ha le misure in punti): sconto e invito interi dentro la barra, la pagina larga quanto lo schermo
+    const alzaCaratteri = (page, minimo) => page.evaluate((minimo) => {
+      for (const e of [document.querySelector('.promo'), ...document.querySelectorAll('.promo *')]) {
+        if (parseFloat(getComputedStyle(e).fontSize) < minimo) e.style.fontSize = `${minimo}px`;
+      }
+    }, minimo);
+    for (const [larga, minimi] of [[1040, [14, 16, 20]], [1100, [14, 16, 20]], [1200, [16, 20]], [1440, [20]], [900, [14, 16]], [390, [14, 16]], [320, [14]]]) {
+      const tel = larga < 810;
+      for (const minimo of minimi) {
+        const { contesto, page } = await apri(tel ? { ...TELEFONO, viewport: { width: larga, height: 800 } } : { viewport: { width: larga, height: 800 } }, '/privacy/');
+        await alzaCaratteri(page, minimo);
+        await page.waitForTimeout(150);
+        const m = await page.evaluate(() => {
+          const barra = document.querySelector('.promo'), c = getComputedStyle(barra), b = barra.getBoundingClientRect();
+          const dentro = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), ok: r.width > 2 && r.left >= b.left + parseFloat(c.paddingLeft) - 0.5 && r.right <= b.right - parseFloat(c.paddingRight) + 0.5 }; };
+          return { doc: document.documentElement.scrollWidth, sconto: dentro('.promo__sconto'), invito: dentro('.promo__link'), carattere: getComputedStyle(document.querySelector('.promo__link')).fontSize };
+        });
+        controlla(`${tel ? 'telefono' : 'computer'} a ${larga} punti con i caratteri della barra ad almeno ${minimo} punti: sconto e invito interi dentro la barra`,
+          m.doc === larga && m.sconto.ok && m.invito.ok && parseFloat(m.carattere) >= minimo, JSON.stringify(m));
+        if (schermate && larga === 1100 && minimo === 16) { fs.mkdirSync(schermate, { recursive: true }); await page.screenshot({ path: path.join(schermate, 'barra-1100-caratteri-16.png'), clip: { x: 0, y: 0, width: larga, height: 60 } }); }
+        await contesto.close();
+      }
+    }
+    if (schermate) {
+      const { contesto, page } = await apri({ viewport: { width: 1100, height: 800 } }, '/privacy/');
+      fs.mkdirSync(schermate, { recursive: true });
+      await page.screenshot({ path: path.join(schermate, 'barra-1100.png'), clip: { x: 0, y: 0, width: 1100, height: 120 } });
       await contesto.close();
     }
 
     // sul telefono (revisione del 2026-11-29): la riga con l'etichetta vuole 478 punti e senza 348, quindi sui telefoni
     // larghi 430-477 (iPhone Plus e Pro Max) e sotto i 350 sconto e invito uscivano dallo schermo. Ora sotto i 510 punti
-    // l'etichetta resta ai lettori di schermo e la frase breve si accorcia con i puntini: sconto e invito restano interi,
-    // a 16 punti dal bordo, a ogni larghezza; la frase breve resta intera da 360 punti in su (iPhone SE e mini a 375)
+    // l'etichetta resta ai lettori di schermo e, se non basta, la frase breve si accorcia con i puntini: sconto e invito
+    // restano interi, a 16 punti dal bordo, a ogni larghezza. Con la frase breve di oggi, «su 5 camicie» (dal 29), la riga
+    // vuole 251-279 punti: la frase resta intera a ogni larghezza del telefono, anche a 320
     const riga = (page) => page.evaluate(() => {
       const box = (sel) => {
         const e = document.querySelector(sel), r = e?.getBoundingClientRect();
@@ -138,8 +177,8 @@ function controlla(nome, vero, dettaglio = '') {
       const { contesto, page } = await apri({ ...TELEFONO, viewport: { width: larga, height: 800 } }, '/privacy/');
       const m = await riga(page);
       const dentro = (b) => !!b && b.l >= 15.5 && b.r <= m.w - 15.5;
-      controlla(`telefono a ${larga} punti: sconto e invito interi a 16 punti dal bordo, la frase breve ${larga < 360 ? 'si legge' : 'intera'}, ${larga < 510 ? 'senza' : 'con'} l'etichetta, la pagina larga quanto lo schermo`,
-        m.doc === larga && dentro(m.sconto) && dentro(m.invito) && !!m.breve && m.breve.r - m.breve.l > 60 && (larga < 360 || m.breve.intera) && !m.etichetta === larga < 510, JSON.stringify(m));
+      controlla(`telefono a ${larga} punti: sconto e invito interi a 16 punti dal bordo, la frase breve intera, ${larga < 510 ? 'senza' : 'con'} l'etichetta, la pagina larga quanto lo schermo`,
+        m.doc === larga && dentro(m.sconto) && dentro(m.invito) && !!m.breve && m.breve.r - m.breve.l > 60 && m.breve.intera && !m.etichetta === larga < 510, JSON.stringify(m));
       if (schermate && [320, 375, 430, 480].includes(larga)) {
         fs.mkdirSync(schermate, { recursive: true });
         await page.screenshot({ path: path.join(schermate, `barra-${larga}.png`), clip: { x: 0, y: 0, width: larga, height: 120 } });

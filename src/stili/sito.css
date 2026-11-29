@@ -562,19 +562,32 @@ button {
   white-space: nowrap;
 }
 
-/* sconto, etichetta e invito restano sempre interi; se la riga non ci sta (telefoni stretti, caratteri più grandi) si
-   accorcia solo la frase breve, con i puntini: «5 camicie, 30% di …». Così la riga non esce mai dalla barra e il
-   ritaglio della barra (overflow-x: clip) resta solo una rete (revisione del 2026-11-29: sui telefoni larghi 430-477
-   punti e sotto i 350 si leggeva «30%» senza il meno e la freccia dell'invito non c'era) */
+/* sconto, etichetta e invito restano sempre interi; se la riga non ci sta (caratteri più grandi) si accorcia la frase,
+   con i puntini: sul telefono e fino a 1039 punti la breve («su …»), da 1040 l'intera e, se non basta, la scadenza.
+   Così la riga non esce mai dalla barra e il ritaglio della barra (overflow-x: clip) resta solo una rete (revisione del
+   2026-11-29: sui telefoni larghi 430-477 punti e sotto i 350 si leggeva «30%» senza il meno e la freccia dell'invito
+   non c'era; seconda verifica: sul computer, con il carattere minimo del browser a 14-20 punti, lo sconto usciva a
+   sinistra e l'invito restava «CONFIGURA LE TUE CA») */
 .promo__riga > * {
   flex-shrink: 0;
 }
 
-.promo__frase-breve {
-  flex-shrink: 1;
+.promo__frase-breve,
+.promo__frase,
+.promo__scadenza {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* (prima si accorcia la frase, fino a sparire; poi la scadenza) */
+.promo__frase-breve,
+.promo__frase {
+  flex-shrink: 1000;
+}
+
+.promo__scadenza {
+  flex-shrink: 1;
 }
 
 .promo__frase-breve,
@@ -737,9 +750,10 @@ button {
   }
 }
 
-/* sotto i 510 punti (tutti i telefoni) l'etichetta resta ai lettori di schermo: «−30%» basta. La riga con l'etichetta
-   vuole 478 punti, più i 16 di margine per lato (prima la soglia era 430, e sugli iPhone Plus e Pro Max larghi 430
-   la riga usciva dallo schermo) */
+/* sotto i 510 punti (tutti i telefoni) l'etichetta resta ai lettori di schermo: «−30%» basta. Con la frase breve di
+   prima («5 camicie, 30% di sconto») la riga con l'etichetta voleva 478 punti, più i 16 di margine per lato (la soglia
+   era 430, e sugli iPhone Plus e Pro Max larghi 430 la riga usciva dallo schermo); con «su 5 camicie», dal 29, ne vuole
+   409: la soglia resta, così c'è posto per i caratteri più grandi */
 @media (max-width: 509px) {
   .promo__etichetta {
     position: absolute;
@@ -755,15 +769,16 @@ button {
   }
 }
 
-/* sotto i 390 punti (iPhone SE e mini, molti Android) niente punto filza davanti all'invito: senza, la riga vuole
-   356 punti con i margini, e la frase breve resta intera fino a 360 (con il punto filza a 375 si leggeva «di sco…») */
+/* sotto i 390 punti (iPhone SE e mini, molti Android) niente punto filza davanti all'invito, e sotto i 360 le parti più
+   vicine: con la frase breve di prima servivano a tenerla intera (con il punto filza a 375 si leggeva «di sco…»). Con
+   «su 5 camicie» la riga vuole 279 punti con il punto filza e 251 senza, margini esclusi: la frase è intera a ogni
+   larghezza del telefono, e i due ritocchi restano come spazio per i caratteri più grandi */
 @media (max-width: 389px) {
   .promo__link::before {
     display: none;
   }
 }
 
-/* sotto i 360 punti (iPhone SE di prima serie, Android piccoli) le parti più vicine; la frase breve si accorcia */
 @media (max-width: 359px) {
   .promo__riga {
     gap: 0 8px;
