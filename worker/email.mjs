@@ -547,9 +547,12 @@ export function ordinePerEndero(dati) {
   const totale = Number.isInteger(dati.totaleCentesimi) ? dati.totaleCentesimi : Math.round(o.conti?.totale || 0);
   const diverso = Number.isInteger(dati.pagatoCentesimi) && dati.pagatoCentesimi !== totale
     ? riempi(a.attenzione_importo, { pagato: euro(dati.pagatoCentesimi / 100), totale: euro(totale / 100) }) : '';
-  const pagato = riempi(a.pagato, { quando: quando(dati.pagato || new Date()) });
+  // un ordine pagato con il pagamento di prova (o con le chiavi di prova di Stripe): PROVA in oggetto e in cima, e il
+  // pagamento detto per quello che è, non «Pagato con Stripe» (revisione del 2026-11-29)
+  const P = dati.prova ? testi.ordine.prova : null;
+  const pagato = riempi(P ? P.pagato : a.pagato, { quando: quando(dati.pagato || new Date()) });
   const nota = '';
-  const conti = importi(o, { totaleCentesimi: totale }).concat([[v.pagamento, v.pagato_stripe]]);
+  const conti = importi(o, { totaleCentesimi: totale }).concat([[v.pagamento, P ? P.pagamento : v.pagato_stripe]]);
   const blocco = (html, sotto = 14) => `<tr><td class="dentro" style="padding:0 44px ${sotto}px;">${html}</td></tr>`;
   const allegati = allegatiMiniature(dati);
   const conFoto = new Set(allegati.map((x) => x.content_id));
@@ -606,8 +609,6 @@ export function ordinePerEndero(dati) {
     diverso, '',
     ...(tot > 1 ? [...testoResto, ...testoCamicie] : [...testoCamicie, ...testoResto]), nota,
   ].filter((x, i, arr) => x !== '' || (i > 0 && arr[i - 1] !== '')).join('\n');
-  // un ordine pagato con il pagamento di prova (o con le chiavi di prova di Stripe): PROVA in oggetto e in cima
-  const P = dati.prova ? testi.ordine.prova : null;
   const oggetto = inRiga(`${P ? `${P.oggetto} ` : ''}${t?.riga ? riempi(a.oggetto, { numero: dati.numero, nome, taglia: t.riga }) : riempi(a.oggetto_senza_taglia, { numero: dati.numero, nome })}`);
   const anteprima = [P?.a_endero, t?.riga, tot > 1 ? riempi(a.quante, { n: o.conti?.quantita || tot }) : `${camicie[0].quantita || 1} × ${tessutoSito(camicie[0].tessuto)}`, euro(totale / 100)].filter(Boolean).join(' · ');
   return { oggetto, testo: P ? `${P.a_endero}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima, tipo: 'ordine', corpo, nota: a.piede, avviso: P?.a_endero }), allegati };

@@ -138,6 +138,14 @@ console.log('Ordine del configuratore (dati inventati)');
       lungo.oggetto.length <= 160 && /cm…$/.test(lungo.oggetto) && lungo.oggetto.startsWith('[PROVA] Nuovo ordine E-2026-000007'), lungo.oggetto);
     controlla('a Endero, tante variazioni: la riga intera resta nel testo', lungo.testo.includes('dietro −2 cm'));
   }
+  {
+    // un ordine con il pagamento di prova: il pagamento detto per quello che è (revisione del 2026-11-29: diceva «Pagato
+    // con Stripe»); un ordine vero lo dice come prima
+    const pr = ordinePerEndero({ ...dati, prova: true });
+    controlla('a Endero, ordine di prova: «Pagamento di prova, nessun addebito», mai «Pagato con Stripe»', /Pagamento di prova, nessun addebito \(.+ alle \d{2}:\d{2}\)\./.test(pr.html) && /Pagamento di prova, nessun addebito \(/.test(pr.testo)
+      && /\nPagamento: Di prova, nessun addebito/.test(pr.testo) && !/Pagato con Stripe/.test(pr.html + pr.testo), pr.testo.match(/.*Pagamento.*/g)?.join(' | '));
+    controlla('a Endero, ordine vero: «Pagato con Stripe»', /Pagato con Stripe .+ alle \d{2}:\d{2}\./.test(a.html) && /\nPagamento: Pagato con Stripe/.test(a.testo) && !/nessun addebito/.test(a.html + a.testo));
+  }
   controlla('a Endero, taglia non calcolata: lo dice', /Taglia non calcolata/.test(ordinePerEndero({ ...dati, taglia: null }).html) && !/Taglia 41/.test(ordinePerEndero({ ...dati, taglia: null }).oggetto));
   controlla('al cliente: nomi del sito, mai quelli veri, niente note né taglia', !/Articolo Finto|F-1|Cartella Finta|Citofono|Taglia 41/.test(b.html + b.testo) && /Popeline bianco/.test(b.html));
   controlla('al cliente: numero d\'ordine, totale e WhatsApp', b.oggetto === 'Il tuo ordine Endero E-2026-000007' && /240\s€/.test(b.html) && /wa\.me\/393338548712\?text=Ciao%20Endero/.test(b.html));
@@ -165,11 +173,15 @@ console.log('Ordine del configuratore (dati inventati)');
     const M = readFileSync(join(RADICE, 'tools/dati-prova/miniatura-1200.jpg')).toString('base64');
     const camicia1 = { quantita: 2, tessuto: 't0501', collo: 'francese', taschino: null, asola: null, bottone: 'tinta', filato_bottone: null, iniziali: null, interno_collo: null, interno_polso: null, polsino: null };
     const camicia2 = { ...camicia1, quantita: 1, tessuto: 't0201', collo: 'italiano', taschino: { tessuto: 't0502' } };
-    const o2 = { camicie: [camicia1, camicia2], misure: o.misure, cliente: o.cliente, spedizione: { modo: 'ritiro' },
+    // (consegna a domicilio con le note per il corriere, e un nome vero per ogni tessuto: al cliente non devono arrivare)
+    const o2 = { camicie: [camicia1, camicia2], misure: o.misure, cliente: o.cliente, spedizione: { modo: 'cinque', indirizzo: { ...o.spedizione.indirizzo, note: 'Citofono Prova' } },
       conti: { righe: [{ personalizzazioni: [], prezzo: 80, unitario: 7200, quantita: 2, importo: 14400 }, { personalizzazioni: ['taschino'], prezzo: 100, unitario: 9000, quantita: 1, importo: 9000 }],
-        quantita: 3, sconto: { percento: 10, promo: false }, pieno: 26000, capi: 23400, risparmio: 2600, spedizione: 0, gratis: false, totale: 23400 } };
-    const d2 = { ...dati, ordine: o2, pagatoCentesimi: 23400, totaleCentesimi: 23400, miniature: [M, M] };
+        quantita: 3, sconto: { percento: 10, promo: false }, pieno: 26000, capi: 23400, risparmio: 2600, spedizione: 0, gratis: true, totale: 23400 } };
+    const d2 = { ...dati, ordine: o2, pagatoCentesimi: 23400, totaleCentesimi: 23400, miniature: [M, M],
+      tessutiVeri: { ...dati.tessutiVeri, t0201: { articolo: 'Secondo Finto', codice: 'F-2' }, t0502: { articolo: 'Terzo Finto', codice: 'F-3', cartella: 'Cartella Finta' } } };
     const e2 = ordinePerEndero(d2), c2 = ordinePerCliente(d2);
+    controlla('più camicie, a Endero: il nome vero di ogni tessuto e le note per il corriere', /Articolo Finto · F-1/.test(e2.html) && /Secondo Finto · F-2/.test(e2.html) && /Terzo Finto · F-3/.test(e2.html) && /Citofono Prova/.test(e2.html) && /Taglia 41/.test(e2.html));
+    controlla('più camicie, al cliente: nomi del sito, mai quelli veri, niente note né taglia', !/Articolo Finto|Secondo Finto|Terzo Finto|F-1|F-2|F-3|Cartella Finta|Citofono|Taglia 41/.test(c2.html + c2.testo) && /Popeline bianco/.test(c2.html));
     controlla('più camicie, a Endero: «Camicia 1 di 2» e «Camicia 2 di 2», ognuna con la sua foto e i suoi tessuti', /Camicia 1 di 2/.test(e2.html) && /Camicia 2 di 2/.test(e2.html) && e2.html.includes('src="cid:camicia-endero"') && e2.html.includes('src="cid:camicia-endero-2"') && /t0201\.webp/.test(e2.html) && /t0502\.webp/.test(e2.html));
     controlla('più camicie: due allegati in linea, uno per camicia', e2.allegati.length === 2 && e2.allegati.map((x) => `${x.filename}:${x.content_id}`).join() === 'camicia-1.jpg:camicia-endero,camicia-2.jpg:camicia-endero-2' && c2.allegati.length === 2);
     controlla('più camicie, al cliente: in cima la foto di sempre, ogni camicia con la sua sopra le sue scelte', /testata-ordine-\d+\.jpg/.test(c2.html) && c2.html.includes('src="cid:camicia-endero"') && c2.html.includes('src="cid:camicia-endero-2"') && /Camicia 2 di 2/.test(c2.html) && c2.html.indexOf('cid:camicia-endero-2') < c2.html.lastIndexOf('Camicia 2 di 2'));
@@ -177,7 +189,10 @@ console.log('Ordine del configuratore (dati inventati)');
     controlla('più camicie: anche nel testo semplice', /Camicia 2 di 2/.test(c2.testo) && /Sconto 10% per 3 camicie/.test(c2.testo) && /CAMICIA 2 DI 2/.test(e2.testo));
     controlla('più camicie: in anteprima a Endero «3 camicie»', /3 camicie/.test(e2.html.slice(0, 4000)));
     const promo2 = ordinePerCliente({ ...d2, ordine: { ...o2, conti: { ...o2.conti, sconto: { percento: 30, promo: true } } } });
-    controlla('la Promo Natale ha il suo nome nella riga dello sconto', /Promo Natale: sconto 30%/.test(promo2.html));
+    // (nel testo semplice voce e valore sono uniti da «: »: la voce non ne ha un altro, revisione del 2026-11-29)
+    controlla('la Promo Natale ha il suo nome nella riga dello sconto, con un «:» solo nel testo semplice', /Sconto Promo Natale 30%/.test(promo2.html) && /\nSconto Promo Natale 30%: −\d/.test(promo2.testo) && !/Natale: sconto/.test(promo2.html + promo2.testo), promo2.testo.match(/.*Promo Natale.*/)?.[0]);
+    controlla('più camicie, al cliente: il testo alternativo di ogni miniatura dice tessuto e collo', c2.html.includes('alt="La tua camicia 1: Popeline bianco, collo francese"') && /alt="La tua camicia 2: [^"]+, collo italiano"/.test(c2.html), c2.html.match(/alt="La tua camicia[^"]*"/g)?.join(' | '));
+    controlla('al cliente, in fondo: perché riceve l\'email, giusto per una camicia e per più camicie', [b, c2].every((x) => /Ricevi questa email perché hai fatto un ordine sul sito di Endero\./.test(x.html)));
     controlla('una miniatura che manca: la camicia resta, senza foto', (() => { const x = ordinePerEndero({ ...d2, miniature: [undefined, M] }); return x.allegati.length === 1 && x.allegati[0].content_id === 'camicia-endero-2' && /Camicia 1 di 2/.test(x.html) && !x.html.includes('src="cid:camicia-endero"'); })());
     {
       // Gmail taglia un'email oltre i 102 KB circa (revisione del 2026-11-29): con più camicie misure, cliente, consegna

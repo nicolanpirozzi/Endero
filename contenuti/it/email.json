@@ -122,7 +122,7 @@
         "camicia_riga": "Camicia {n}",
         "listino": "{q} × {prezzo}",
         "sconto": "Sconto {percento}% per {quante} camicie",
-        "promo": "{nome}: sconto {percento}%",
+        "promo": "Sconto {nome} {percento}%",
         "personalizzazioni": "Personalizzazioni",
         "camicie": "Camicie",
         "spedizione": "Spedizione",
@@ -135,6 +135,8 @@
     "prova": {
       "oggetto": "[PROVA]",
       "a_endero": "ORDINE DI PROVA · pagamento simulato, nessun addebito: non va cucito.",
+      "pagato": "Pagamento di prova, nessun addebito ({quando}).",
+      "pagamento": "Di prova, nessun addebito",
       "al_cliente": "Questo è un ordine di prova: non ti abbiamo addebitato nulla e la camicia non viene cucita."
     },
     "al_cliente": {
@@ -145,7 +147,7 @@
       "riepilogo": "Il tuo ordine",
       "misure": "Le tue misure",
       "alt_camicia": "La tua camicia Endero",
-      "alt_camicia_n": "La tua camicia Endero {n}: {tessuto}, collo {collo}",
+      "alt_camicia_n": "La tua camicia {n}: {tessuto}, collo {collo}",
       "consegna": "Ritiro o spedizione",
       "whatsapp": "Scrivici su WhatsApp",
       "whatsapp_testo": "Ciao Endero, vi scrivo per il mio ordine {numero}.",
@@ -154,7 +156,7 @@
         "href": "/collezione/"
       },
       "firma": "A presto,",
-      "piede": "Ricevi questa email perché hai ordinato una camicia su misura sul sito di Endero."
+      "piede": "Ricevi questa email perché hai fatto un ordine sul sito di Endero."
     }
   }
 }
