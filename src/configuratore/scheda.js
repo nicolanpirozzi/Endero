@@ -469,9 +469,10 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       const azioni = (i === corrente ? `<span class="carrello__stato">${esc(K.corrente)}</span>`
         : `<button class="carrello__azione" type="button" data-apri-camicia="${i}" aria-label="${esc(riempi(K.modifica_etichetta, { n: i + 1 }))}">${esc(K.modifica)}</button>`)
         + (lista.length > 1 ? `<button class="carrello__azione" type="button" data-togli-camicia="${i}" aria-label="${esc(riempi(K.togli_etichetta, { n: i + 1 }))}">${esc(K.togli)}</button>` : '');
+      // (il «·» fra il nome e quante lo mette configuratore.css: se la quantità va a capo, non comincia la riga)
       return `<li class="carrello__voce${i === corrente ? ' carrello__voce--corrente' : ''}"${i === corrente ? ' aria-current="true"' : ''}>
         <span class="carrello__campione" aria-hidden="true">${foto ? `<img src="${esc(foto)}" alt="" width="320" height="214" decoding="async" draggable="false">` : ''}</span>
-        <span class="carrello__testo"><span class="carrello__nome">${esc(nome)} <span class="carrello__quante">· ${esc(riempi(K.quante, { q: Number.parseInt(x.quantita, 10) || 1 }))}</span></span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
+        <span class="carrello__testo"><span class="carrello__nome"><span>${esc(nome)}</span> <span class="carrello__quante">${esc(riempi(K.quante, { q: Number.parseInt(x.quantita, 10) || 1 }))}</span></span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
         <span class="carrello__prezzo">${esc(euro(c.righe[i]?.importo || 0))}</span>
         <span class="carrello__tasti">${azioni}</span>
       </li>`;

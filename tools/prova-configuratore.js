@@ -295,16 +295,42 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       await page.waitForTimeout(200);
       const b = await page.evaluate(() => ({ annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
       controlla('computer: da 3 a 4 camicie (stesso sconto) la frase cambia ma non si annuncia di nuovo', b.annuncio === a.annuncio && b.spinta !== a.spinta, JSON.stringify(b));
-      // (8) la quantità sulla riga del nome, intera; tessuto e collo sulla riga che si taglia
+      // (8) la quantità sulla riga del nome, intera; tessuto e collo sulla riga che si taglia. Le righe del nome si
+      // contano sul testo, un Range per ogni pezzo (i rettangoli del blocco erano sempre uno: la prova non vedeva il
+      // «· × 999» andato a capo a 320 punti, seconda verifica del 29). Dove la quantità non ci sta va sotto, e il «·»
+      // non comincia la riga: resta fuori, a sinistra del riquadro che lo taglia
+      const righeNome = () => page.evaluate(() => [...document.querySelectorAll('.carrello__voce')].map((x) => {
+        const q = x.querySelector('.carrello__quante'), n = x.querySelector('.carrello__nome'), t = x.querySelector('.carrello__testo').getBoundingClientRect(), r = q?.getBoundingClientRect();
+        const alte = [];
+        const giro = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+        for (let z = giro.nextNode(); z; z = giro.nextNode()) {
+          if (!z.data.trim()) continue;
+          const rg = document.createRange();
+          rg.selectNodeContents(z);
+          for (const k of rg.getClientRects()) if (k.width > 0) alte.push(k.top);
+        }
+        const righe = alte.sort((p, s) => p - s).filter((v, i, tutte) => !i || v - tutte[i - 1] > 3).length;
+        const aCapo = !!r && r.top > n.firstElementChild.getBoundingClientRect().top + 3;
+        // il «·» sta nei primi punti della quantità: si vede se la quantità comincia dentro il riquadro del testo
+        const punto = !!r && r.left >= t.left - 0.5;
+        return { nome: n.textContent.replace(/\s+/g, ' ').trim(), q: q?.textContent.replace(/\s/g, ' ') || '', righe, aCapo, punto, intera: !!r && r.right <= t.right + 1, dettagli: x.querySelector('.carrello__dettagli').textContent };
+      }));
       await ordinePronto(page, [1, 22, 3], { passo: 'camicia' });
       for (const [formato, larga] of [['computer', 1440], ['telefono', 390]]) {
         await page.setViewportSize({ width: larga, height: larga === 390 ? 844 : 900 });
         await page.waitForTimeout(200);
-        a = await page.evaluate(() => [...document.querySelectorAll('.carrello__voce')].map((x) => {
-          const q = x.querySelector('.carrello__quante'), n = x.querySelector('.carrello__nome'), t = x.querySelector('.carrello__testo').getBoundingClientRect(), r = q?.getBoundingClientRect();
-          return { q: q?.textContent.replace(/\s/g, ' ').replace(/^· /, '') || '', intera: !!r && r.right <= t.right + 1 && new Set([...n.getClientRects()].map((z) => Math.round(z.top))).size === 1, dettagli: x.querySelector('.carrello__dettagli').textContent };
-        }));
-        controlla(`${formato}: nell'elenco la quantità sta sulla riga del nome, intera (${a.map((x) => x.q).join(', ')}), e non in fondo a tessuto e collo`, a.map((x) => x.q).join() === '× 1,× 22,× 3' && a.every((x) => x.intera && !/×/.test(x.dettagli)), JSON.stringify(a));
+        a = await righeNome();
+        controlla(`${formato}: nell'elenco la quantità sta sulla riga del nome, intera, con il «·» davanti (${a.map((x) => x.q).join(', ')}), e non in fondo a tessuto e collo`, a.map((x) => x.q).join() === '× 1,× 22,× 3' && a.every((x) => x.intera && x.righe === 1 && x.punto && !x.aCapo && !/×/.test(x.dettagli)), JSON.stringify(a));
+      }
+      // dieci camicie, quantità a tre cifre, prezzi a cinque: a 320 punti «Camicia 10» e «× 999» non ci stanno
+      const DIECI = [1, 22, 99, 999, 5, 22, 99, 999, 9, 999];
+      await ordinePronto(page, DIECI, { passo: 'camicia' });
+      for (const larga of [320, 390]) {
+        await page.setViewportSize({ width: larga, height: 844 });
+        await page.waitForTimeout(200);
+        a = await righeNome();
+        const aCapo = a.filter((x) => x.aCapo).map((x) => x.nome);
+        controlla(`${larga} punti, dieci camicie fino a «× 999»: la quantità intera, a capo solo dove non ci sta (${aCapo.join(', ') || 'mai'}) e mai con il «·» a inizio riga; ${larga === 320 ? '«Camicia 10 × 999» va a capo' : 'tutte su una riga'}`, a.length === 10 && a.every((x) => x.intera && x.righe === (x.aCapo ? 2 : 1) && x.punto === !x.aCapo) && (larga === 320 ? aCapo.includes('Camicia 10 × 999') : !aCapo.length), JSON.stringify(a.map((x) => [x.nome, x.righe, x.aCapo, x.punto, x.intera])));
       }
       // (9) al Pagamento: con più camicie diverse la barra non dice «a camicia» (nemmeno sul computer); con una sì
       await page.setViewportSize({ width: 1440, height: 900 });
