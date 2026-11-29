@@ -245,8 +245,11 @@ function controlla(nome, vero, dettaglio = '') {
     // o il collegamento a fuoco risalendo, e la testata tornava come barra proprio sopra di lui. Nessun elemento a fuoco
     // deve finire sotto la testata o sotto la barra della promozione
     console.log('Tastiera all\'indietro');
+    // (su /dove-siamo/ la casella del messaggio, già quasi tutta in vista, restava 6-14 punti sotto la barra: il browser
+    // non scorre, la pagina scende di quanto serve; seconda verifica del 2026-11-29)
     for (const [nome, opzioni, percorso] of [['computer', FORMATI[0][1], '/diventa-rivenditore/'], ['telefono', TELEFONO, '/camicie-su-misura/'],
-      ['computer', FORMATI[0][1], '/camicie-su-misura/'], ['telefono', TELEFONO, '/diventa-rivenditore/']]) {
+      ['computer', FORMATI[0][1], '/camicie-su-misura/'], ['telefono', TELEFONO, '/diventa-rivenditore/'],
+      ['portatile basso', FORMATI[1][1], '/dove-siamo/'], ['telefono', TELEFONO, '/dove-siamo/']]) {
       const { contesto, page, errori } = await apri(opzioni, percorso);
       await page.evaluate(() => [...document.querySelectorAll('.piede a')].at(-1).focus());
       await page.waitForTimeout(600);
