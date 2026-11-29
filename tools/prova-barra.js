@@ -3,9 +3,10 @@
 // che stia in cima con la testata sotto (anche scorrendo, e con la testata che si ritira o torna), che niente le finisca
 // sotto (selettore, filtro del lookbook, film dell'apertura, camicia del configuratore), che a ogni larghezza (telefoni
 // da 320 a 809 punti, carattere più grande, zoom al 200%) sconto e invito restino interi nello schermo, il nome della
-// regione e dell'invito, la tastiera, la pagina del configuratore senza invito, senza JavaScript, con il movimento ridotto,
-// e la data: passata la fine non c'è (l'orologio del browser si sposta con page.clock), allo scoccare della fine se ne va
-// da sola, e se ne va anche dalla pagina aperta da più di 24,8 giorni.
+// regione e dell'invito, la tastiera (anche all'indietro: il fuoco non finisce sotto la testata né sotto la barra), la
+// pagina del configuratore senza invito, senza JavaScript, con il movimento ridotto, e la data: passata la fine non c'è
+// (l'orologio del browser si sposta con page.clock), allo scoccare della fine se ne va da sola, e se ne va anche dalla
+// pagina aperta da più di 24,8 giorni.
 // Se la pagina è stata costruita dopo la fine, o con «attiva»: false, controlla solo che la barra non ci sia.
 //
 //   node tools/prova-barra.js [indirizzo] [cartella per le schermate]   (predefinito: il sito in locale, npm run anteprima)
@@ -199,6 +200,91 @@ function controlla(nome, vero, dettaglio = '') {
       const s = await stato(c.page);
       controlla(`${nome}: nel configuratore la barra c'è, senza tasto (porterebbe alla stessa pagina)`, s.visibile && (await c.page.locator('[data-promo-barra] a').count()) === 0);
       await c.contesto.close();
+    }
+
+    // con la tastiera all'indietro (Maiusc+Tab dal fondo, revisione del 2026-11-29): il browser porta in vista il campo
+    // o il collegamento a fuoco risalendo, e la testata tornava come barra proprio sopra di lui. Nessun elemento a fuoco
+    // deve finire sotto la testata o sotto la barra della promozione
+    console.log('Tastiera all\'indietro');
+    for (const [nome, opzioni, percorso] of [['computer', FORMATI[0][1], '/diventa-rivenditore/'], ['telefono', TELEFONO, '/camicie-su-misura/'],
+      ['computer', FORMATI[0][1], '/camicie-su-misura/'], ['telefono', TELEFONO, '/diventa-rivenditore/']]) {
+      const { contesto, page, errori } = await apri(opzioni, percorso);
+      await page.evaluate(() => [...document.querySelectorAll('.piede a')].at(-1).focus());
+      await page.waitForTimeout(600);
+      const coperti = [];
+      let visti = 0;
+      for (let i = 0; i < 60; i++) {
+        await page.keyboard.press('Shift+Tab');
+        // (la testata si ritira o torna in 420 ms)
+        await page.waitForTimeout(550);
+        const m = await page.evaluate(() => {
+          const a = document.activeElement;
+          if (!a || a === document.body || a.matches('.salta-al-contenuto') || a.closest('[data-testata], [data-promo-barra]')) return null;
+          const r = a.getBoundingClientRect();
+          if (!r.width && !r.height) return null;
+          const t = document.querySelector('[data-testata]').getBoundingClientRect(), b = document.querySelector('[data-promo-barra]')?.getBoundingClientRect();
+          // la parte alta dello schermo che copre ciò che passa sotto: la barra, e la testata dove sporge sotto di lei
+          // (sopra l'apertura e il video la testata è trasparente e ciò che vi sta sotto si vede: lì non copre)
+          const stato = document.querySelector('[data-testata]').dataset.stato || '';
+          const fondo = Math.max(b ? b.bottom : 0, stato ? t.bottom : 0);
+          // (un punto di tolleranza: il browser arrotonda la posizione a cui scorre, e una carta può restare 0,8 punti sotto)
+          return { el: `${a.tagName.toLowerCase()} ${(a.name || a.textContent || '').trim().slice(0, 30)}`, top: Math.round(r.top), bottom: Math.round(r.bottom), fondo: Math.round(fondo), stato, coperto: r.top < fondo - 1 && r.bottom > 0 };
+        });
+        if (!m) continue;
+        visti++;
+        if (m.coperto) coperti.push(`${m.el} ${m.top}-${m.bottom} sotto ${m.fondo} (${m.stato})`);
+      }
+      controlla(`${nome} ${percorso}: risalendo con Maiusc+Tab nessun elemento a fuoco finisce sotto la testata o la barra (${visti} fuochi), nessun errore`,
+        visti > 20 && !coperti.length && !errori.length, [...coperti.slice(0, 5), ...errori].join(' | '));
+      await contesto.close();
+    }
+    // la testata è tornata come barra e il fuoco arriva, senza che la pagina scorra, su qualcosa che lei copre: si ritira
+    for (const [nome, opzioni] of [['computer', FORMATI[0][1]], ['telefono', TELEFONO]]) {
+      const { contesto, page, errori } = await apri(opzioni, '/diventa-rivenditore/');
+      // una domanda frequente a 70 punti dall'alto dello schermo, arrivandoci risalendo: la testata torna come barra sopra di lei
+      const y = await page.evaluate(() => document.querySelector('main summary').getBoundingClientRect().top + scrollY - 70);
+      await page.evaluate((y) => scrollTo(0, y + 300), y);
+      await page.waitForTimeout(700);
+      await page.evaluate((y) => scrollTo(0, y), y);
+      await page.waitForTimeout(700);
+      const prima = await page.evaluate(() => {
+        const s = document.querySelector('main summary'), r = s.getBoundingClientRect(), t = document.querySelector('[data-testata]');
+        const esito = { stato: t.dataset.stato, coperta: r.top < t.getBoundingClientRect().bottom - 1, top: Math.round(r.top) };
+        s.focus({ preventScroll: true });
+        return esito;
+      });
+      await page.waitForTimeout(600);
+      const dopo = await page.evaluate(() => ({ stato: document.querySelector('[data-testata]').dataset.stato, top: Math.round(document.querySelector('main summary').getBoundingClientRect().top) }));
+      controlla(`${nome}: con la testata tornata come barra, il fuoco su una domanda che lei copre la fa ritirare, e la pagina resta ferma`,
+        prima.stato === 'barra' && prima.coperta && dopo.stato === 'via' && dopo.top === prima.top && !errori.length, JSON.stringify({ prima, dopo, errori }));
+      await contesto.close();
+    }
+    // sul telefono il browser porta in vista il campo a fuoco con uno scorrimento animato (le frecce della tastiera
+    // dell'iPhone): qui 800 ms, a passi di 50. La testata resta ritirata fino alla fine; dopo una pausa, risalendo a mano,
+    // torna come barra
+    for (const [nome, opzioni] of [['computer', FORMATI[0][1]], ['telefono', TELEFONO]]) {
+      const { contesto, page, errori } = await apri(opzioni, '/diventa-rivenditore/');
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(700);
+      const durante = await page.evaluate(async () => {
+        const t = document.querySelector('[data-testata]'), campo = document.querySelector('main summary'), visti = [];
+        campo.focus({ preventScroll: true });
+        const da = scrollY, a = campo.getBoundingClientRect().top + scrollY - 60;
+        for (let i = 1; i <= 16; i++) {
+          await new Promise((r) => setTimeout(r, 50));
+          scrollTo(0, da + (a - da) * (1 - (1 - i / 16) ** 3));
+          await new Promise((r) => requestAnimationFrame(r));
+          visti.push(t.dataset.stato);
+        }
+        return visti;
+      });
+      await page.waitForTimeout(600);
+      await page.evaluate(() => scrollBy(0, -200));
+      await page.waitForTimeout(600);
+      const aMano = await page.evaluate(() => document.querySelector('[data-testata]').dataset.stato);
+      controlla(`${nome}: lo scorrimento animato verso il campo a fuoco (800 ms) lascia la testata ritirata, poi risalendo a mano torna`,
+        durante.every((s) => s === 'via') && aMano === 'barra' && !errori.length, JSON.stringify({ durante, aMano, errori }));
+      await contesto.close();
     }
 
     console.log('La data');

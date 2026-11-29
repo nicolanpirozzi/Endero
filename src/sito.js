@@ -243,6 +243,22 @@ function testata() {
   let ultimo = scrollY;
   let stato = '';
   let richiesta = 0;
+  // quando il fuoco passa a un campo o a un collegamento fuori vista (Tab, Maiusc+Tab, il tasto «Avanti» della tastiera
+  // del telefono), il browser scorre la pagina per mostrarlo e lo lascia appena sotto la barra della promozione. Se quello
+  // scorrimento in su facesse tornare la testata come barra, il fuoco le finirebbe sotto (revisione del 2026-11-29: con
+  // Maiusc+Tab domande, campi e «Invia la richiesta» restavano coperti). Lo scorrimento che nasce da un cambio di fuoco
+  // la lascia dov'è o la ritira. (Lo spazio in cima per i salti, scroll-padding, non si allarga: sposterebbe le ancore.)
+  let fuoco = -Infinity;
+  document.addEventListener('focusin', (e) => {
+    if (el.contains(e.target)) return;
+    fuoco = performance.now();
+    // il fuoco arriva su qualcosa che la testata copre già, senza che la pagina scorra: la testata si ritira (un punto di
+    // tolleranza: il selettore delle sezioni e il filtro del lookbook le stanno attaccati sotto, e lì toccarli non la sposta)
+    if (stato === 'barra' && e.target.getBoundingClientRect) {
+      const r = e.target.getBoundingClientRect(), t = el.getBoundingClientRect();
+      if (r.top < t.bottom - 1 && r.bottom > t.top + 1) imposta('via');
+    }
+  });
 
   function imposta(nuovo) {
     if (nuovo === stato) return;
@@ -259,7 +275,13 @@ function testata() {
     const limite = eroe ? eroe.getBoundingClientRect().bottom + y - 80 : 160;
     if (y < limite) imposta('');
     else if (guidato) imposta('via');
-    else if (delta < -6) imposta('barra');
+    else if (delta < -6) {
+      // (sul telefono il browser anima lo scorrimento verso il campo, anche più di 300 ms: finché continua senza pause
+      // conta ancora come nato dal fuoco)
+      const daFuoco = performance.now() - fuoco < 300;
+      if (daFuoco) fuoco = performance.now();
+      imposta(daFuoco ? 'via' : 'barra');
+    }
     else if (delta > 6) imposta('via');
     else if (!stato) imposta('via');
     if (Math.abs(delta) > 6 || y < limite) ultimo = y;
