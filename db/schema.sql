@@ -27,8 +27,9 @@ CREATE INDEX IF NOT EXISTS richieste_per_data ON richieste (creata DESC);
 CREATE INDEX IF NOT EXISTS richieste_per_telefono ON richieste (chiave_telefono, creata);
 CREATE INDEX IF NOT EXISTS richieste_per_email ON richieste (chiave_email, creata);
 
--- Gli ordini del configuratore (worker/ordine.mjs): la stessa tabella di db/ordini.sql, che si lancia da sola sul
--- database che esiste già. Non entrano nella pulizia dei 24 mesi: sono documenti contabili (quanto tenerli lo dice
+-- Gli ordini del configuratore (worker/ordine.mjs): la stessa tabella di db/ordini.sql, che si lancia da sola su un
+-- database che non ha ancora gli ordini (endero-sito li ha: si aggiorna con db/ordini-miniatura.sql e
+-- db/ordini-camicie.sql). Non entrano nella pulizia dei 24 mesi: sono documenti contabili (quanto tenerli lo dice
 -- il consulente).
 CREATE TABLE IF NOT EXISTS ordini (
   n          INTEGER PRIMARY KEY AUTOINCREMENT,      -- il contatore che dà il numero leggibile

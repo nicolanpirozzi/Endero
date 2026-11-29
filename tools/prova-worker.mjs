@@ -766,8 +766,12 @@ console.log('L\'ordine del configuratore');
   r = await anteprima.default.fetch(new Request(`${SITO}/api/pagamento-prova?o=${'a'.repeat(32)}&t=${'b'.repeat(32)}`), {}, { waitUntil: () => {} });
   controlla('anteprima: la pagina di prova non c\'è, e porta le sue regole di sicurezza', r.status === 404 && /default-src 'none'/.test(r.headers.get('Content-Security-Policy') || '') && r.headers.get('X-Robots-Tag') === 'noindex, nofollow');
 
-  // lo schema: db/ordini.sql (per il database che esiste già) fa la stessa tabella di db/schema.sql
+  // lo schema: db/ordini.sql (solo per un database che non ha ancora gli ordini; endero-sito si aggiorna con
+  // db/ordini-miniatura.sql e db/ordini-camicie.sql, provati qui sopra) fa la stessa tabella di db/schema.sql
   const colonne = (sql) => { const x = new DatabaseSync(':memory:'); x.exec(sql); return JSON.stringify(x.prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('ordini')").all()); };
+  // (e lo dice: su un database che ha già la tabella non aggiunge le colonne nuove, revisione del 2026-11-29)
+  const testaOrdini = readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8').split('\nCREATE')[0];
+  controlla('db/ordini.sql dice che è solo per un database nuovo, e come si aggiorna endero-sito', /SOLO per un database che non ha ancora/.test(testaOrdini) && /ordini-miniatura\.sql[\s\S]*ordini-camicie\.sql/.test(testaOrdini) && !/database che esiste già/.test(testaOrdini));
   controlla('db/ordini.sql e db/schema.sql fanno la stessa tabella ordini', colonne(readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8')) === colonne(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')));
   const colonneM = (sql) => { const x = new DatabaseSync(':memory:'); x.exec(sql); return JSON.stringify(x.prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('miniature')").all()); };
   controlla('… e la stessa tabella miniature', colonneM(readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8')) === colonneM(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')) && colonneM(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')) !== '[]');
