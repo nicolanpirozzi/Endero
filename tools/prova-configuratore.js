@@ -285,16 +285,18 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     {
       const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
       // (6) il prezzo pieno barrato si legge «Prezzo pieno» (anche dopo che prezzi() l'ha riscritto); la frase dello
-      // sconto si annuncia quando lo sconto cambia, non a ogni +
-      await ordinePronto(page, [2], { passo: 'camicia' });
+      // sconto si annuncia quando lo sconto cambia, non a ogni +. Con gli sconti del 29 (da 3 −10%, da 4 −15%) lo
+      // stesso sconto con una frase diversa è da 1 a 2 camicie (nessuno sconto, con e senza la Promo)
+      await ordinePronto(page, [1], { passo: 'camicia' });
+      const leggiSpinta = () => page.evaluate(() => ({ s: document.querySelector('[data-conto-listino]').textContent.replace(/\s/g, ' ').trim(), nascosto: document.querySelector('[data-conto-listino] .nascosto')?.textContent.trim(), annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
       await page.click('[data-quanti="1"]');
       await page.waitForTimeout(200);
-      let a = await page.evaluate(() => ({ s: document.querySelector('[data-conto-listino]').textContent.replace(/\s/g, ' ').trim(), nascosto: document.querySelector('[data-conto-listino] .nascosto')?.textContent.trim(), annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
-      controlla(`computer: con lo sconto il barrato si legge «${a.s}»; passando a 3 camicie si annuncia «${a.annuncio}»`, a.nascosto === 'Prezzo pieno' && a.s === 'Prezzo pieno 80 €' && !!a.spinta && a.annuncio === a.spinta, JSON.stringify(a));
+      const b = await leggiSpinta();
+      controlla(`computer: da 1 a 2 camicie (stesso sconto) la frase cambia («${b.spinta}») ma non si annuncia`, b.annuncio === '' && b.spinta === 'Ancora una camicia e hai il 10% di sconto su tutte.', JSON.stringify(b));
       await page.click('[data-quanti="1"]');
       await page.waitForTimeout(200);
-      const b = await page.evaluate(() => ({ annuncio: document.querySelector('[data-annuncio]').textContent, spinta: document.querySelector('[data-spinta]').textContent }));
-      controlla('computer: da 3 a 4 camicie (stesso sconto) la frase cambia ma non si annuncia di nuovo', b.annuncio === a.annuncio && b.spinta !== a.spinta, JSON.stringify(b));
+      let a = await leggiSpinta();
+      controlla(`computer: con lo sconto il barrato si legge «${a.s}»; passando a 3 camicie si annuncia «${a.annuncio}»`, a.nascosto === 'Prezzo pieno' && a.s === 'Prezzo pieno 80 €' && a.spinta === 'Ancora una camicia e hai il 15% di sconto su tutte.' && a.annuncio === a.spinta, JSON.stringify(a));
       // (8) la quantità sulla riga del nome, intera; tessuto e collo sulla riga che si taglia. Le righe del nome si
       // contano sul testo, un Range per ogni pezzo (i rettangoli del blocco erano sempre uno: la prova non vedeva il
       // «· × 999» andato a capo a 320 punti, seconda verifica del 29). Dove la quantità non ci sta va sotto, e il «·»
@@ -477,7 +479,7 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     };
   });
   async function seconda() {
-    console.log('\nDalla seconda verifica del 2026-11-29: «Annulla» dopo «Togli», il fermo dopo «Togli», il totale del Worker che non torna');
+    console.log('\nDalla seconda verifica del 2026-11-29: «Annulla» dopo «Togli», il fermo dopo «Togli», il totale del Worker che non torna, gli sconti nuovi');
     const FINE = Date.parse(PROMO.fine);
     const RICARICA = leggiJson('contenuti/it/configuratore.json').scheda.pagamento.ricarica;
 
@@ -570,6 +572,28 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       await contesto.close();
     }
 
+    // (6) gli sconti per quantità del 29 (da 3 −10%, da 4 −15%, da 10 −20%; la Promo Natale da 5 −30%): la frase che
+    // dice quanto manca e la pillola nella barra, con la Promo e dopo la sua fine
+    const SPINTE = [
+      ['con la Promo', FINE - 864e5, { 1: ['Ancora 2 camicie e hai il 10% di sconto su tutte.', ''], 2: ['Ancora una camicia e hai il 10% di sconto su tutte.', ''], 3: ['Ancora una camicia e hai il 15% di sconto su tutte.', '−10%'], 4: ['Promo Natale: ancora una camicia e hai il 30% di sconto su tutte.', '−15%'], 5: ['Promo Natale: hai il 30% di sconto su tutte le camicie.', '−30%'], 10: ['Promo Natale: hai il 30% di sconto su tutte le camicie.', '−30%'] }],
+      ['dopo la Promo', FINE + 864e5, { 2: ['Ancora una camicia e hai il 10% di sconto su tutte.', ''], 3: ['Ancora una camicia e hai il 15% di sconto su tutte.', '−10%'], 4: ['Ancora 6 camicie e hai il 20% di sconto su tutte.', '−15%'], 9: ['Ancora una camicia e hai il 20% di sconto su tutte.', '−15%'], 10: ['Hai il 20% di sconto su tutte le camicie.', '−20%'] }],
+    ].filter(([quando]) => PROMO.attiva !== false || quando !== 'con la Promo');
+    for (const [quando, ora, attese] of SPINTE) {
+      const { contesto, page, errori } = await nuovo(FORMATI[0][1]);
+      await page.clock.install({ time: new Date(ora) });
+      await ordinePronto(page, [1], { passo: 'camicia' });
+      const viste = [];
+      for (let q = 1; q <= 10; q++) {
+        if (attese[q]) viste.push([q, ...(await page.evaluate(() => [document.querySelector('[data-spinta]').hidden ? '' : document.querySelector('[data-spinta]').textContent, document.querySelector('[data-conto-sconto]').hidden ? '' : document.querySelector('[data-conto-sconto]').textContent, document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' ')]))]);
+        await page.click('[data-quanti="1"]');
+        await page.waitForTimeout(80);
+      }
+      const sbagliate = viste.filter(([q, s, p]) => s !== attese[q][0] || p !== attese[q][1]);
+      const quattro = viste.find(([q]) => q === 4)?.[3];
+      controlla(`${quando}: la frase dello sconto e la pillola seguono gli sconti nuovi (${viste.map(([q, s, p]) => `${q}: ${p || '—'}`).join(', ')}); con 4 camicie ${quattro}`, !sbagliate.length && quattro === euro(4 * 68), JSON.stringify(sbagliate));
+      controlla(`${quando}: nessun errore nella console (sconti)`, !errori.length, errori.join(' | ').slice(0, 300));
+      await contesto.close();
+    }
   }
   if (process.env.SOLO === 'seconda') { await seconda(); return fine(); }
   if (process.env.SOLO === 'revisione') { await revisione(); return fine(); }
