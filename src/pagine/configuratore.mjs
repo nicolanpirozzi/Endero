@@ -115,7 +115,8 @@ function voceCamicia(c, S, tessuti) {
   const sotto = c.se_si ? `<div class="voce__sotto" data-se="${esc(c.nome)}" data-se-valore="${quando}">
         ${c.se_si.map((x) => voceCamicia(x, S, tessuti)).join('\n        ')}
       </div>` : '';
-  // un'opzione con un avviso (il bottone personalizzato: «Ordine minimo: 100 pezzi.») lo mostra quando è scelta
+  // un'opzione con un avviso (il bottone personalizzato: «Ordine minimo: 600 pezzi.», contati su tutte le camicie
+  // dell'ordine che lo hanno) lo mostra quando è scelta
   const avvisi = (c.opzioni || []).filter((o) => o.avviso).map((o) => `<p class="voce__avviso" data-se="${esc(c.nome)}" data-se-valore="${esc(o.id)}">${t(o.avviso)}</p>`).join('');
   const lunga = c.tipo === 'scelta';
   return `<fieldset class="voce voce--${lunga ? 'scelta' : 'sino'} voce--${esc(c.tipo)}" id="${id(c.nome)}" data-campo="${esc(c.nome)}"${parte}${descritto(c.nome)}>

@@ -1023,7 +1023,7 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       tessuto: document.querySelector('form[data-configuratore] [name="tessuto"]:not(select)')?.value ?? '', largo: document.documentElement.scrollWidth <= innerWidth,
     }));
     let v = await vede();
-    controlla(`${formato}: con una camicia l'elenco non c'è; «Aggiungi un'altra camicia» sì, con quanto manca allo sconto`, !v.elenco && /Ancora 2 e hai il 10%/.test(v.spinta), JSON.stringify(v));
+    controlla(`${formato}: con una camicia l'elenco non c'è; «Aggiungi un'altra camicia» sì, con quanto manca allo sconto`, !v.elenco && /Ancora 2 camicie e hai il 10%/.test(v.spinta), JSON.stringify(v));
     // «Aggiungi» con la camicia da finire: si ferma sul tessuto
     await page.click('[data-aggiungi]');
     v = await vede();
