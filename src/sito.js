@@ -253,17 +253,61 @@ function testata() {
   // scorrimento in su facesse tornare la testata come barra, il fuoco le finirebbe sotto (revisione del 2026-11-29: con
   // Maiusc+Tab domande, campi e «Invia la richiesta» restavano coperti). Lo scorrimento che nasce da un cambio di fuoco
   // la lascia dov'è o la ritira. (Lo spazio in cima per i salti, scroll-padding, non si allarga: sposterebbe le ancore.)
-  let fuoco = -Infinity;
+  // Conta solo il fuoco da tastiera (:focus-visible, che vale anche per un campo di testo toccato: apre la tastiera dello
+  // schermo), fuori dalle finestre. Il fuoco di un tocco o di un clic su un paragrafo (che lo dà a <main>), quello che
+  // il menu del telefono e le altre finestre danno da sole, ritiravano la testata: chiuso il menu restava in vista senza
+  // il suo fondo, e al tocco dopo spariva (seconda verifica del 2026-11-29)
+  const conVisibile = typeof CSS !== 'undefined' && CSS.supports?.('selector(:focus-visible)');
+  let tocco = -Infinity;
+  // (dove :focus-visible non c'è, Safari prima della 15.4: conta il fuoco che non segue da vicino un tocco o un clic)
+  if (!conVisibile) addEventListener('pointerdown', () => { tocco = performance.now(); }, { capture: true, passive: true });
+  const daTastiera = (t) => (conVisibile ? t.matches(':focus-visible') : performance.now() - tocco > 600) && !t.closest('dialog');
+  let fuoco = -Infinity;     // quando è arrivato l'ultimo fuoco da tastiera
+  let segue = -Infinity;     // l'ultimo fotogramma dello scorrimento nato da lui
+  let tab = -Infinity;       // l'ultimo Tab (o Maiusc+Tab)
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') tab = performance.now(); }, { capture: true, passive: true });
+  // la rotella o il dito chiudono la finestra: da lì lo scorrimento è della persona, e risalendo la testata torna
+  // (prima un tocco in un campo e subito uno scorrimento in su la tenevano ritirata finché si scorreva)
+  const aMano = () => { fuoco = -Infinity; };
+  addEventListener('wheel', aMano, { capture: true, passive: true });
+  addEventListener('touchmove', aMano, { capture: true, passive: true });
   document.addEventListener('focusin', (e) => {
-    if (el.contains(e.target)) return;
-    fuoco = performance.now();
+    const t = e.target;
+    if (el.contains(t) || !t.getBoundingClientRect || !daTastiera(t)) return;
+    fuoco = segue = performance.now();
     // il fuoco arriva su qualcosa che la testata copre già, senza che la pagina scorra: la testata si ritira (un punto di
     // tolleranza: il selettore delle sezioni e il filtro del lookbook le stanno attaccati sotto, e lì toccarli non la sposta)
-    if (stato === 'barra' && e.target.getBoundingClientRect) {
-      const r = e.target.getBoundingClientRect(), t = el.getBoundingClientRect();
-      if (r.top < t.bottom - 1 && r.bottom > t.top + 1) imposta('via');
+    if (stato === 'barra') {
+      const r = t.getBoundingClientRect(), b = el.getBoundingClientRect();
+      if (r.top < b.bottom - 1 && r.bottom > b.top + 1) imposta('via');
     }
+    if (fuoco - tab < 500) scopri(t);
   });
+
+  // con il Tab il browser scorre solo se il fuoco è fuori vista: un campo già quasi tutto in vista resta con il bordo
+  // alto sotto la barra della promozione (la casella del messaggio di /dove-siamo/ con Maiusc+Tab, 6-14 punti; seconda
+  // verifica del 2026-11-29). Finito lo scorrimento del browser, la pagina scende di quanto serve. Solo per ciò che sta
+  // tutto nello schermo e scorre con la pagina (non «Vai al contenuto», fisso in cima, né ciò che sta in un pezzo
+  // attaccato), e solo con il Tab: sul telefono un campo toccato lo porta in vista la tastiera dello schermo, e due
+  // spostamenti si darebbero noia. In un colpo, come lo scorrimento del browser verso il fuoco: uno morbido, con un altro
+  // Tab subito dopo, riporterebbe la pagina dove voleva lui e non dove il browser ha portato il fuoco nuovo
+  const fermo = (t) => {
+    for (let e = t; e && e !== document.body; e = e.parentElement) if (/^(fixed|sticky)$/.test(getComputedStyle(e).position)) return true;
+    return false;
+  };
+  function scopri(t) {
+    let prima = scrollY, giri = 0;
+    const guarda = () => {
+      // (durante uno scorrimento guidato la pagina si sta già spostando: non lo si interrompe)
+      if (document.activeElement !== t || guidato || corsa) return;
+      // (sul telefono, e con il movimento ridotto senza Lenis, lo scorrimento verso il fuoco può essere animato)
+      if (Math.abs(scrollY - prima) > 0.5 && giri++ < 60) { prima = scrollY; requestAnimationFrame(guarda); return; }
+      const r = t.getBoundingClientRect();
+      const fondo = Math.max(altoPromo, stato === 'barra' ? el.getBoundingClientRect().bottom : 0);
+      if (r.top < fondo - 0.5 && r.bottom > fondo && r.height + 24 < innerHeight - fondo && !fermo(t)) scorriDi({ di: r.top - fondo - 12, subito: true });
+    };
+    requestAnimationFrame(() => requestAnimationFrame(guarda));
+  }
 
   function imposta(nuovo) {
     if (nuovo === stato) return;
@@ -282,9 +326,10 @@ function testata() {
     else if (guidato) imposta('via');
     else if (delta < -6) {
       // (sul telefono il browser anima lo scorrimento verso il campo, anche più di 300 ms: finché continua senza pause
-      // conta ancora come nato dal fuoco)
-      const daFuoco = performance.now() - fuoco < 300;
-      if (daFuoco) fuoco = performance.now();
+      // conta ancora come nato dal fuoco, ma non oltre un secondo dal fuoco)
+      const ora = performance.now();
+      const daFuoco = ora - segue < 300 && ora - fuoco < 1000;
+      if (daFuoco) segue = ora;
       imposta(daFuoco ? 'via' : 'barra');
     }
     else if (delta > 6) imposta('via');
