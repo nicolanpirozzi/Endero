@@ -669,13 +669,20 @@ async function miniaturaUsata(env, id) {
 
 // una miniatura alla volta: il JPEG (al più MINIATURA.peso) in base64, più l'ordine, il gettone e il numero della camicia
 const PESO_UNA_MINIATURA = Math.ceil((400 * 1024) / 3) * 4 + 512;
-// la pagina le manda appena l'ordine è salvato: dopo un'ora il gettone non vale più
-const MINIATURE_MINUTI = 60;
+// la pagina le manda appena l'ordine è salvato, e aspetta al più 14 secondi (src/configuratore/scheda.js,
+// mandaMiniature): dopo dieci minuti il gettone non vale più (fino al 2026-11-29 un'ora)
+const MINIATURE_MINUTI = 10;
+// Tutte le miniature degli ordini non ancora pagati, insieme: al più tante (circa 100 MB). Un ordine può portarne fino a
+// 10 da 0,33 MB, e un ordine mai pagato le tiene fino alla pulizia della notte dopo un giorno: senza un tetto, un
+// centinaio di ordini fatti apposta riempirebbe il database, e con lui contatti, rivenditori e ordini veri (revisione del
+// 2026-11-29). Oltre, la miniatura non si salva e l'email mette la foto di sempre, come quando manca.
+export const MINIATURE_MASSIME = 300;
 
 /**
  * POST /api/miniatura { o, t, n, immagine }: la miniatura della camicia n (0 la prima) dell'ordine o, con il gettone t
- * che /api/ordine ha dato alla pagina. Solo per un ordine da pagare, nella prima ora, e solo un JPEG vero di 1200 × 1200
- * (miniaturaValida). Una richiesta per camicia: così ogni immagine si controlla da sola, nel tempo di una richiesta.
+ * che /api/ordine ha dato alla pagina. Solo per un ordine da pagare, nei primi dieci minuti, una volta per camicia, e
+ * solo un JPEG vero di 1200 × 1200 (miniaturaValida). Una richiesta per camicia: così ogni immagine si controlla da
+ * sola, nel tempo di una richiesta.
  */
 export async function miniaturaCamicia(request, env) {
   const no = (stato, frase) => json({ ok: false, errore: frase }, stato);
@@ -705,14 +712,31 @@ export async function miniaturaCamicia(request, env) {
   let quante = 0;
   try { quante = ordineDiOggi(JSON.parse(riga.ordine))?.camicie?.length || 0; } catch { quante = 0; }
   if (n >= quante) return no(400, 'Richiesta non valida.');
+  // una volta per camicia: la pagina la manda una volta sola, e con lo stesso gettone non si riscrive (prima ogni
+  // richiesta era una scrittura nel database, per un'ora, dopo un solo controllo antispam: revisione del 2026-11-29).
+  // Prima di guardare l'immagine, che costa di più
+  try {
+    if (await env.DB.prepare('SELECT 1 FROM miniature WHERE ordine = ? AND n = ?').bind(o, n).first()) return no(409, 'Già arrivata.');
+    const tutte = await env.DB.prepare("SELECT COUNT(*) AS n FROM miniature m JOIN ordini o ON o.id = m.ordine WHERE o.stato = 'da_pagare'").first();
+    if (Number(tutte?.n) >= MINIATURE_MASSIME) {
+      console.error('miniature degli ordini non pagati al massimo:', tutte.n);
+      return no(503, 'Non ora.');
+    }
+  } catch (errore) {
+    console.error('miniature non contate', o, n, String(errore));
+    return no(500, 'Miniatura non salvata.');
+  }
   const foto = miniaturaValida(f.immagine);
   if (!foto) return no(422, 'Immagine non valida.');
+  let scritta;
   try {
-    await env.DB.prepare('INSERT OR REPLACE INTO miniature (ordine, n, immagine) VALUES (?, ?, ?)').bind(o, n, foto).run();
+    scritta = await env.DB.prepare('INSERT INTO miniature (ordine, n, immagine) VALUES (?, ?, ?) ON CONFLICT (ordine, n) DO NOTHING').bind(o, n, foto).run();
   } catch (errore) {
     console.error('miniatura non salvata', o, n, String(errore));
     return no(500, 'Miniatura non salvata.');
   }
+  // (due richieste insieme per la stessa camicia: la seconda non scrive nulla)
+  if (!(scritta.meta?.changes > 0)) return no(409, 'Già arrivata.');
   return json({ ok: true });
 }
 

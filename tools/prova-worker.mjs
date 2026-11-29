@@ -35,8 +35,10 @@ const lavoro = join(cartella, 'anteprima.mjs');
 await build({ entryPoints: [join(RADICE, 'worker/anteprima.js')], bundle: true, format: 'esm', platform: 'neutral', outfile: lavoro, logLevel: 'silent', mainFields: ['module', 'main'],
   plugins: [{ name: 'manifesto', setup(b) { b.onResolve({ filter: /^__STATIC_CONTENT_MANIFEST$/ }, () => ({ path: 'm', namespace: 'm' })); b.onLoad({ filter: /.*/, namespace: 'm' }, () => ({ contents: 'export default "{}"' })); } }] });
 const anteprima = await import(pathToFileURL(lavoro));
-// il cron di ogni quarto d'ora, come lo conosce il Worker (worker/ordine.mjs)
-const RIMANDA_CRON = /export const RIMANDA_CRON = '([^']+)'/.exec(readFileSync(join(RADICE, 'worker/ordine.mjs'), 'utf8'))?.[1];
+// dal Worker (worker/ordine.mjs): il cron di ogni quarto d'ora, e il tetto alle miniature degli ordini non pagati
+const sorgenteOrdine = readFileSync(join(RADICE, 'worker/ordine.mjs'), 'utf8');
+const RIMANDA_CRON = /export const RIMANDA_CRON = '([^']+)'/.exec(sorgenteOrdine)?.[1];
+const MINIATURE_MASSIME = Number(/export const MINIATURE_MASSIME = (\d+);/.exec(sorgenteOrdine)?.[1]);
 
 console.log('Il Worker si avvia');
 for (const [nomeW, W, toml] of [['index.js', worker, 'wrangler.toml'], ['anteprima.js (endero.men)', anteprima, 'wrangler.sito.toml']]) {
@@ -637,15 +639,25 @@ console.log('L\'ordine del configuratore');
     const righeM = (id) => dbM.prepare('SELECT n FROM miniature WHERE ordine = ? ORDER BY n').all(id).map((x) => x.n).join(',');
     controlla(`${nomeW} · più camicie: la risposta dà il gettone delle miniature`, rm.status === 200 && /^[0-9a-f]{32}$/.test(jm.miniature?.o || '') && /^[0-9a-f]{32}$/.test(jm.miniature?.t || ''), JSON.stringify(jm));
     const { o: oM, t: tM } = jm.miniature || {};
+    // (un'immagine che non va si rifiuta prima che la camicia abbia la sua: dopo, la risposta sarebbe «già arrivata»)
+    for (const [nome, immagine] of [['immagine di un\'altra misura', dataUrl(file('miniatura-1000.jpg'))], ['non un JPEG', buona.replace('image/jpeg', 'image/png')]]) {
+      const z = await mini({ o: oM, t: tM, n: 0, immagine });
+      controlla(`${nomeW} · /api/miniatura, ${nome}: 422`, z.status === 422 && righeM(oM) === '', `${z.status} ${righeM(oM)}`);
+    }
     let x = await mini({ o: oM, t: tM, n: 0, immagine: buona });
     let y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
     controlla(`${nomeW} · una miniatura per camicia, salvate a parte`, x.status === 200 && y.status === 200 && righeM(oM) === '0,1', `${x.status} ${y.status} ${righeM(oM)}`);
+    // con lo stesso gettone non si riscrive: la pagina manda ogni camicia una volta sola (revisione del 2026-11-29: prima
+    // ogni richiesta era una scrittura nel database)
+    const creataIl = () => dbM.prepare('SELECT creato FROM miniature WHERE ordine = ? AND n = 0').get(oM)?.creato;
+    dbM.prepare("UPDATE miniature SET creato = '2020-01-01T00:00:00Z' WHERE ordine = ? AND n = 0").run(oM);
+    x = await mini({ o: oM, t: tM, n: 0, immagine: buona });
+    controlla(`${nomeW} · /api/miniatura, la stessa camicia una seconda volta: 409, e la riga resta com'era`, x.status === 409 && creataIl() === '2020-01-01T00:00:00Z' && righeM(oM) === '0,1', `${x.status} ${creataIl()}`);
+    dbM.prepare("UPDATE miniature SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE ordine = ? AND n = 0").run(oM);
     const rifiuti = [
       ['gettone sbagliato', { o: oM, t: '0'.repeat(32), n: 0, immagine: buona }, 404],
       ['camicia che non c\'è (la terza di due)', { o: oM, t: tM, n: 2, immagine: buona }, 400],
       ['numero non intero', { o: oM, t: tM, n: '0', immagine: buona }, 400],
-      ['immagine di un\'altra misura', { o: oM, t: tM, n: 0, immagine: dataUrl(file('miniatura-1000.jpg')) }, 422],
-      ['non un JPEG', { o: oM, t: tM, n: 0, immagine: buona.replace('image/jpeg', 'image/png') }, 422],
       ['ordine inventato', { o: 'a'.repeat(32), t: tM, n: 0, immagine: buona }, 404],
       ['JSON rotto', '{', 400],
     ];
@@ -656,10 +668,33 @@ console.log('L\'ordine del configuratore');
     controlla(`${nomeW} · /api/miniatura da un altro sito: 403`, (await mini({ o: oM, t: tM, n: 0, immagine: buona }, 'https://altro.example')).status === 403);
     controlla(`${nomeW} · /api/miniatura troppo grande: 413`, (await mini({ o: oM, t: tM, n: 0, immagine: 'data:image/jpeg;base64,' + 'A'.repeat(600000) })).status === 413);
     controlla(`${nomeW} · /api/miniatura solo POST`, (await vai(`${SITO}/api/miniatura`)).status === 405);
-    // dopo un'ora il gettone non vale più
-    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE id = ?").run(oM);
-    controlla(`${nomeW} · /api/miniatura dopo un'ora: troppo tardi`, (await mini({ o: oM, t: tM, n: 0, immagine: buona })).status === 410);
+    // il gettone vale dieci minuti (la pagina manda le miniature subito dopo l'ordine): a nove si accetta, a undici no
+    dbM.prepare('DELETE FROM miniature WHERE ordine = ? AND n = 1').run(oM);
+    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes') WHERE id = ?").run(oM);
+    y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
+    controlla(`${nomeW} · /api/miniatura dopo nove minuti: ancora sì`, y.status === 200 && righeM(oM) === '0,1', `${y.status} ${righeM(oM)}`);
+    dbM.prepare('DELETE FROM miniature WHERE ordine = ? AND n = 1').run(oM);
+    dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-11 minutes') WHERE id = ?").run(oM);
+    y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
+    controlla(`${nomeW} · /api/miniatura dopo dieci minuti: troppo tardi`, y.status === 410 && righeM(oM) === '0', `${y.status} ${righeM(oM)}`);
     dbM.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(oM);
+    y = await mini({ o: oM, t: tM, n: 1, immagine: buona });
+    // un tetto a tutte le miniature degli ordini non pagati (revisione del 2026-11-29): oltre, 503, e l'email mette la
+    // foto di sempre. Quelle degli ordini pagati non contano
+    {
+      const jt = await (await ordina({ ...ORDINE, camicie: [A, B] })).json();
+      const metti = dbM.prepare("INSERT INTO miniature (ordine, n, immagine) VALUES (?, 0, 'x')");
+      const ordiniFinti = dbM.prepare("INSERT INTO ordini (id, ordine, quantita, camicia_centesimi, totale_centesimi, stato) VALUES (?, '{}', 1, 8000, 8000, 'da_pagare')");
+      const contaM = () => dbM.prepare("SELECT COUNT(*) AS n FROM miniature m JOIN ordini o ON o.id = m.ordine WHERE o.stato = 'da_pagare'").get().n;
+      for (let k = 0; contaM() < MINIATURE_MASSIME; k++) { ordiniFinti.run(`tetto${k}`); metti.run(`tetto${k}`); }
+      const z = await mini({ ...jt.miniature, n: 0, immagine: buona });
+      controlla(`${nomeW} · /api/miniatura con ${MINIATURE_MASSIME} miniature di ordini non pagati: 503, non si salva`, z.status === 503 && righeM(jt.miniature.o) === '', `${z.status} ${righeM(jt.miniature.o)}`);
+      dbM.prepare("UPDATE ordini SET stato = 'pagato' WHERE id LIKE 'tetto%'").run();
+      const w = await mini({ ...jt.miniature, n: 0, immagine: buona });
+      controlla(`${nomeW} · … quelle degli ordini pagati non contano`, w.status === 200 && righeM(jt.miniature.o) === '0', `${w.status} ${righeM(jt.miniature.o)}`);
+      dbM.prepare("DELETE FROM miniature WHERE ordine LIKE 'tetto%'").run();
+      dbM.prepare("DELETE FROM ordini WHERE id LIKE 'tetto%'").run();
+    }
     // pagato: in tutte e due le email le due camicie, ognuna con la sua miniatura; poi le miniature si tolgono
     const primaM = email.length;
     await paga(dbM.prepare('SELECT id, sessione FROM ordini WHERE id = ?').get(oM));
