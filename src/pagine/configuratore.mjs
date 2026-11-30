@@ -75,7 +75,7 @@ function voceCamicia(c, S, tessuti, dopo = {}) {
         <label class="voce__nome" id="${nome}" for="${id(c.nome)}">${esc(c.etichetta)}</label>
         <div class="contatore">
           <button class="contatore__tasto" type="button" data-quanti="-1" aria-label="${esc(c.meno)}" aria-controls="${id(c.nome)}">${ICONA.meno}</button>
-          <input class="contatore__numero" id="${id(c.nome)}" name="${esc(c.nome)}" data-campo="${esc(c.nome)}" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="${esc(c.predefinita)}" autocomplete="off" required data-min="${esc(c.min)}" data-max="${esc(c.max)}"${descritto(c.nome)}>
+          <input class="contatore__numero" id="${id(c.nome)}" name="${esc(c.nome)}" data-campo="${esc(c.nome)}" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="${String(c.max).length}" value="${esc(c.predefinita)}" autocomplete="off" required data-min="${esc(c.min)}" data-max="${esc(c.max)}"${descritto(c.nome)}>
           <button class="contatore__tasto" type="button" data-quanti="1" aria-label="${esc(c.piu)}" aria-controls="${id(c.nome)}">${ICONA.piu}</button>
         </div>
         ${riga(c.nome)}
@@ -192,8 +192,10 @@ function richiesta(S, contatti, quale) {
   const wa = `${contatti.whatsapp_link}?text=${encodeURIComponent(messaggio)}`;
   const posta = `mailto:${contatti.email}?subject=${encodeURIComponent(R.oggetto)}`;
   const testo = `richiesta-${quale}-testo`;
-  const se = quale === 'bottone' ? ' data-se="bottone" data-se-valore="personalizzato"' : '';
-  return `<div class="richiesta" data-richiesta="${quale}"${se} hidden>
+  // (quello del bottone esce visibile, come i sotto-campi: senza script resta accanto al bottone, e lo script lo
+  // nasconde finché non si sceglie «Personalizzato»; quello dei pezzi dipende dalla somma, che senza script non si fa)
+  const se = quale === 'bottone' ? ' data-se="bottone" data-se-valore="personalizzato"' : ' hidden';
+  return `<div class="richiesta" data-richiesta="${quale}"${se}>
           <p class="richiesta__testo" id="${testo}">${esc(R[quale])}</p>
           <div class="richiesta__tasti">
             <a class="pillola pillola--chiara richiesta__tasto" href="${esc(wa)}" target="_blank" rel="noopener" aria-describedby="${testo}" data-richiesta-wa data-wa="${esc(contatti.whatsapp_link)}">${esc(R.whatsapp)}</a>
@@ -265,7 +267,7 @@ function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
       <button class="pillola pillola--chiara pillola--grande" type="submit">${esc(pg.paga)}</button>
     </div>
     <p class="configura__nota-paga${prova ? ' configura__nota-paga--prova' : ''}">${prova && pg.prova.nota_camicie
-      // con più camicie la frase al plurale (la sceglie lo script; senza script si ordina una riga sola)
+      // con più camicie la frase al plurale (la sceglie lo script; senza script resta quella al singolare)
       ? `<span data-nota-una>${t(pg.prova.nota)}</span><span data-nota-piu hidden>${t(pg.prova.nota_camicie)}</span>`
       : t(prova ? pg.prova.nota : pg.nota)}</p>
     <p class="configura__esito" role="status" aria-live="polite" data-esito></p>`),

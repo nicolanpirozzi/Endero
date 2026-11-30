@@ -2962,3 +2962,10 @@ html:not(.js) .configura__fondo {
 .conto--richiesta .conto__totale {
   display: none;
 }
+
+/* sui telefoni stretti la barra resta su una riga, accanto a «Continua» */
+@media (max-width: 440px) {
+  .conto__richiesta {
+    font-size: 1rem;
+  }
+}

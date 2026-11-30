@@ -59,7 +59,7 @@
           "tipo": "quantita",
           "etichetta": "Quantità",
           "min": 1,
-          "max": 999,
+          "max": 9999,
           "predefinita": 1,
           "meno": "Una in meno",
           "piu": "Una in più"

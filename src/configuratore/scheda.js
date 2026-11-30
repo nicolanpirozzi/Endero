@@ -22,7 +22,7 @@
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
 import testi from '../../contenuti/it/configuratore.json';
 import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, MASSIMO_PEZZI, pezziDi, bottoneSuRichiesta, sconto as scontoPer, euro, PROMO, promoAttiva } from './ordine.mjs';
-import { voce, finestraAperta, finestraChiusa, voceFinestraTolta } from './cronologia.mjs';
+import { voce, finestraAperta, finestraChiusa, voceFinestraTolta, indietroZitto } from './cronologia.mjs';
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
 
@@ -340,7 +340,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   }
   // solo cifre, anche incollando «3 camicie»
   quantita?.addEventListener('input', () => {
-    const solo = (quantita.value.match(/\d+/)?.[0] || '').slice(0, 3);
+    // (tante cifre quante ne ammette il campo: con tre, 1000 diventava 100 e l'ordine andava avanti; revisione del 29)
+    const solo = (quantita.value.match(/\d+/)?.[0] || '').slice(0, quantita.maxLength > 0 ? quantita.maxLength : 4);
     if (solo !== quantita.value) quantita.value = solo;
   });
 
@@ -451,8 +452,15 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (!box) return;
     if (fuoco) {
       box.querySelector('[data-richiesta-wa]')?.focus({ preventScroll: true });
-      portaInVista(box.closest('.voce') || box);
+      // la voce intera se ci sta fra testata e barra in fondo, se no il riquadro, se no i suoi tasti (telefono di
+      // traverso: i tasti restavano sotto la barra; revisione del 2026-11-29)
+      // (la barra in fondo misurata con la sua altezza: in fondo alla pagina non è ancora attaccata al bordo dello
+      // schermo, e la sua posizione di quel momento faceva sembrare lo spazio più piccolo)
+      const spazio = (innerHeight - (fondo?.offsetHeight || 0) - 12) - (Math.max(testata(), 0) + 16);
+      const quale = [box.closest('.voce'), box, box.querySelector('.richiesta__tasti')].find((x) => x && x.getBoundingClientRect().height <= spazio);
+      portaInVista(quale || box.querySelector('[data-richiesta-wa]') || box);
     }
+    scoperti = [];
     annuncia(box.querySelector('.richiesta__testo')?.textContent || '');
   }
 
@@ -502,7 +510,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     spinta.classList.toggle('carrello__spinta--promo', !!(c.sconto.promo || /Promo/.test(frase)));
     // chi usa un lettore di schermo sente la frase quando lo sconto cambia (non a ogni + o −: parlerebbe di continuo)
     const scaglione = `${c.sconto.percento}${c.sconto.promo ? 'p' : ''}`;
-    if (scaglioneVisto !== null && scaglione !== scaglioneVisto) annuncia(frase);
+    // oltre 100 camicie sconti e prezzi non si mostrano (vale l'offerta dedicata): non si annunciano nemmeno
+    const troppe = pezziDi(lista) > MASSIMO_PEZZI;
+    if (scaglioneVisto !== null && scaglione !== scaglioneVisto && !troppe) annuncia(frase);
     scaglioneVisto = scaglione;
     // (mentre c'è «Camicia tolta · Annulla» l'elenco resta, anche se di camicie ne è rimasta una)
     boxCarrello.hidden = lista.length < 2 && !tolta;
@@ -521,7 +531,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       return `<li class="carrello__voce${i === corrente ? ' carrello__voce--corrente' : ''}"${i === corrente ? ' aria-current="true"' : ''}>
         <span class="carrello__campione" aria-hidden="true">${foto ? `<img src="${esc(foto)}" alt="" width="320" height="214" decoding="async" draggable="false">` : ''}</span>
         <span class="carrello__testo"><span class="carrello__nome"><span>${esc(nome)}</span> <span class="carrello__quante">${esc(riempi(K.quante, { q: Number.parseInt(x.quantita, 10) || 1 }))}</span></span><span class="carrello__dettagli">${esc(riassunto(x))}</span></span>
-        <span class="carrello__prezzo">${esc(euro(c.righe[i]?.importo || 0))}</span>
+        <span class="carrello__prezzo">${troppe ? '' : esc(euro(c.righe[i]?.importo || 0))}</span>
         <span class="carrello__tasti">${azioni}</span>
       </li>`;
     });
@@ -551,6 +561,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       scriviCamicia(elenco[i]);
     }
     aggiorna(); salva();
+    scoperti = [];
     annuncia(riempi(K.camicia, { n: i + 1 }));
     if (porta && attivo === 'camicia') { inCima(); sezioni.camicia.querySelector('.passo__titolo')?.focus({ preventScroll: true }); }
   }
@@ -622,6 +633,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       if (tolta && (annullaInVista() || performance.now() - ultimoGesto < QUIETE)) tolta.timer = setTimeout(scade, 500); else chiudiTolta();
     }, TEMPO_ANNULLA) };
     aggiorna(); salva();
+    scoperti = [];
     annuncia(riempi(K.tolta, { n: i + 1 }));
     // Il fuoco mai su un «Togli»: un secondo Invio toglieva anche la camicia dopo (revisione del 2026-11-29). Con la
     // tastiera va su «Annulla»; col dito o col mouse sul «Modifica» della camicia dopo, o (se la camicia dopo è quella
@@ -648,6 +660,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     // rimessa, e un doppio tocco su «Annulla» la toglieva di nuovo; controllo finale del 29)
     toltaIl = performance.now();
     aggiorna(); salva();
+    scoperti = [];
     annuncia(riempi(K.rimessa, { n: k + 1 }));
     (inVista ? boxCarrello.querySelector('.carrello__titolo') : listaCarrello.querySelector(`[data-apri-camicia="${k}"]`))?.focus({ preventScroll: true });
   }
@@ -700,8 +713,11 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (apri) { chiudiTolta(); apriCamicia(Number(apri.dataset.apriCamicia)); return; }
     if (e.target.closest('[data-aggiungi]')) { chiudiTolta(); aggiungiCamicia(); }
   });
+  // (scoperti si svuota prima: scopri() porta in vista solo ciò che compare con questa scelta, non un riquadro comparso
+  // aprendo un'altra camicia; revisione del 2026-11-29: il primo «+» faceva scendere la pagina fino al Bottone)
   form.addEventListener('input', (e) => {
     if (e.target.closest('dialog')) return;
+    scoperti = [];
     aggiorna(); scopri(); riguarda(); salva();
     if (e.target.name === 'email') { e.target.closest('.misura').querySelector('.campo__forse')?.remove(); forseVisto = false; }
   });
@@ -709,6 +725,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (e.target.closest('dialog')) return;
     // la provincia scritta per esteso diventa la sua sigla («Napoli» → «NA»)
     if (e.target.name === 'provincia') { const s = provincia(e.target.value); if (s && s !== e.target.value) e.target.value = s; }
+    scoperti = [];
     aggiorna(); scopri(); riguarda(); salva();
   });
   // Invio in una casella non fa «Continua» (sul telefono lo si preme per chiudere la tastiera, e ci si ritrovava al
@@ -779,6 +796,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
         const su = new Set(lista.map((x, i) => (bottoneSuRichiesta([x]) ? i : -1)).filter((i) => i >= 0));
         const k = su.has(corrente) ? corrente : [...su][0] ?? -1;
         if (k >= 0) {
+          // (la frase la dice fermaSuRichiesta, una volta: non anche mostraRichiesta aprendo la camicia)
+          richiestaPrima = 'bottone';
           if (k !== corrente) apriCamicia(k, { porta: false });
           condizioni();
           mostraRichiesta();
@@ -866,7 +885,17 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (!PASSI.includes(p) || p === attivo) return;
     // con Avanti del browser, come dai nomi in cima: ci si ferma al primo passo che non va
     const fermo = PASSI.slice(indice(attivo), indice(p)).find((x) => Object.keys(errori(x)).length);
-    if (fermo) { if (fermo !== attivo) vai(fermo, { storia: false }); controllaPasso(fermo); return; }
+    if (fermo) {
+      if (fermo !== attivo) vai(fermo, { storia: false });
+      // La cronologia torna di una voce, in silenzio, e quella voce diventa il passo in vista: così il primo Indietro
+      // porta al passo di prima e non resta a vuoto (revisione del 2026-11-29). Il passo si controlla lì, dopo che il
+      // browser ha rimesso lo scorrimento di quella voce.
+      indietroZitto(() => requestAnimationFrame(() => {
+        if (history.state?.passo !== attivo) { try { history.replaceState({ ...history.state, passo: attivo }, ''); } catch { /* resta com'è */ } }
+        controllaPasso(attivo);
+      }));
+      return;
+    }
     vai(p, { storia: false });
   }
 

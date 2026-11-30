@@ -39,7 +39,8 @@
 
 import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
-import { controllaOrdine, ordinePulito, ordineDiOggi, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO } from '../src/configuratore/ordine.mjs';
+import sito from '../contenuti/it/sito.json';
+import { controllaOrdine, ordinePulito, ordineDiOggi, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO, pezziDi, camicieDi } from '../src/configuratore/ordine.mjs';
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
@@ -213,8 +214,10 @@ const pulisci = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;
 const senzaSegnaposto = (s) => String(s || '').replace(/\[\[|\]\]/g, '');
 
 /** La pagina semplice per chi ordina senza script: un titolo, le frasi, il ritorno al configuratore. */
-function paginaSemplice(titolo, frasi, status) {
-  const corpo = frasi.map((f) => `<p>${pulisci(f)}</p>`).join('');
+function paginaSemplice(titolo, frasi, status, tasti = []) {
+  // (`tasti`: collegamenti sotto le frasi, [indirizzo, testo]; per l'offerta dedicata WhatsApp ed email)
+  const corpo = frasi.map((f) => `<p>${pulisci(f)}</p>`).join('')
+    + (tasti.length ? `<p>${tasti.map(([a, x]) => `<a href="${pulisci(a)}"${a.startsWith('http') ? ' target="_blank" rel="noopener"' : ''}>${pulisci(x)}</a>`).join(' · ')}</p>` : '');
   const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${pulisci(titolo)} · Endero</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:16px;padding:24px;max-width:560px;margin-inline:auto;text-align:center;font:300 15px/1.6 system-ui,sans-serif;color:#0f285e;background:#faf9f7}a{color:inherit}h1{font-size:22px;font-weight:600;text-transform:uppercase}h1,p{margin:0}</style></head>
 <body><h1>${pulisci(titolo)}</h1>${corpo}<p>Torna indietro con il tasto del browser: quello che hai scritto resta lì.</p><p><a href="${PAGINA}">Torna al configuratore</a> · <a href="${WHATSAPP}">Scrivici su WhatsApp</a></p></body></html>`;
@@ -355,7 +358,14 @@ export async function ordine(request, env, ctx) {
     if (vuoleJson) return json({ ok: false, errori }, 422);
     // (oltre 100 camicie la frase del proprietario, così com'è: «Contattaci per ordini superiori ai 100 pz…»)
     const riga = ([c, f]) => (typeof f !== 'string' ? S.errori.camicie : c === 'pezzi' ? f : `${ETICHETTE[c] || c}: ${f.charAt(0).toLowerCase()}${f.slice(1)}`);
-    return paginaSemplice('Ordine non inviato', Object.entries(errori).map(riga), 422);
+    // oltre 100 camicie o con il bottone su richiesta, anche senza script i due tasti del riquadro: WhatsApp (con
+    // quante camicie) ed email (revisione del 2026-11-29)
+    const R = S.richiesta;
+    const offerta = R && (errori.pezzi || errori.bottone) ? [
+      [`${WHATSAPP}?text=${encodeURIComponent(errori.pezzi ? R.wa_pezzi.replace('{n}', pezziDi(camicieDi(d))) : R.wa_bottone)}`, R.whatsapp],
+      [`mailto:${sito.contatti.email}?subject=${encodeURIComponent(R.oggetto)}`, R.email],
+    ] : [];
+    return paginaSemplice('Ordine non inviato', Object.entries(errori).map(riga), 422, offerta);
   }
 
   // pagamento spento (manca la chiave di Stripe, o il database come nell'anteprima): l'ordine è giusto, ma non parte.

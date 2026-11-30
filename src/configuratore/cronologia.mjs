@@ -37,5 +37,15 @@ export function finestraChiusa() {
   scadenza = setTimeout(finito, 1000);
   history.back();
 }
+/** Torna di una voce senza che gli altri ascolti di `popstate` lo sentano, poi `poi()` (revisione del 2026-11-29:
+ *  l'Avanti del browser fermato su un passo che non va lasciava la cronologia sulla voce del passo dopo, e il primo
+ *  Indietro non faceva nulla). */
+export function indietroZitto(poi) {
+  if (tornando) { inAttesa.push(() => indietroZitto(poi)); return; }
+  tornando = true;
+  inAttesa.push(poi);
+  scadenza = setTimeout(finito, 1000);
+  history.back();
+}
 /** In un ascolto di `popstate`: il tasto Indietro ha consumato la voce della finestra (che quindi va chiusa)? */
 export const voceFinestraTolta = () => !history.state?.finestra;

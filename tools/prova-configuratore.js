@@ -325,15 +325,19 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
         a = await righeNome();
         controlla(`${formato}: nell'elenco la quantità sta sulla riga del nome, intera, con il «·» davanti (${a.map((x) => x.q).join(', ')}), e non in fondo a tessuto e collo`, a.map((x) => x.q).join() === '× 1,× 22,× 3' && a.every((x) => x.intera && x.righe === 1 && x.punto && !x.aCapo && !/×/.test(x.dettagli)), JSON.stringify(a));
       }
-      // dieci camicie, quantità a tre cifre, prezzi a cinque: a 320 punti «Camicia 10» e «× 999» non ci stanno
-      const DIECI = [1, 22, 99, 999, 5, 22, 99, 999, 9, 999];
-      await ordinePronto(page, DIECI, { passo: 'camicia' });
-      for (const larga of [320, 390]) {
-        await page.setViewportSize({ width: larga, height: 844 });
-        await page.waitForTimeout(200);
-        a = await righeNome();
-        const aCapo = a.filter((x) => x.aCapo).map((x) => x.nome);
-        controlla(`${larga} punti, dieci camicie fino a «× 999»: la quantità intera, a capo solo dove non ci sta (${aCapo.join(', ') || 'mai'}) e mai con il «·» a inizio riga; ${larga === 320 ? '«Camicia 10 × 999» va a capo' : 'tutte su una riga'}`, a.length === 10 && a.every((x) => x.intera && x.righe === (x.aCapo ? 2 : 1) && x.punto === !x.aCapo) && (larga === 320 ? aCapo.includes('Camicia 10 × 999') : !aCapo.length), JSON.stringify(a.map((x) => [x.nome, x.righe, x.aCapo, x.punto, x.intera])));
+      // dieci camicie, quantità fino a tre cifre: oltre 100 camicie i prezzi dell'elenco non si mostrano (offerta
+      // dedicata, revisione del 2026-11-29); fino a 100 sì, con importi a quattro cifre. In tutti e due i casi la
+      // quantità resta intera, va a capo solo dove non ci sta e mai con il «·» a inizio riga
+      for (const [DIECI, nome] of [[[1, 22, 99, 999, 5, 22, 99, 999, 9, 999], 'fino a «× 999», senza prezzi'], [[1, 22, 9, 9, 5, 22, 9, 9, 9, 5], '100 in tutto, con i prezzi']]) {
+        await ordinePronto(page, DIECI, { passo: 'camicia' });
+        for (const larga of [320, 390]) {
+          await page.setViewportSize({ width: larga, height: 844 });
+          await page.waitForTimeout(200);
+          a = await righeNome();
+          const aCapo = a.filter((x) => x.aCapo).map((x) => x.nome);
+          const prezzi = await page.evaluate(() => [...document.querySelectorAll('.carrello__prezzo')].filter((x) => x.textContent.trim()).length);
+          controlla(`${larga} punti, dieci camicie ${nome}: la quantità intera, a capo solo dove non ci sta (${aCapo.join(', ') || 'mai'}) e mai con il «·» a inizio riga`, a.length === 10 && a.every((x) => x.intera && x.righe === (x.aCapo ? 2 : 1) && x.punto === !x.aCapo) && (larga === 320 || !aCapo.length) && prezzi === (DIECI.includes(999) ? 0 : 10), JSON.stringify({ prezzi, a: a.map((x) => [x.nome, x.righe, x.aCapo, x.punto, x.intera]) }));
+        }
       }
       // (9) al Pagamento: con più camicie diverse la barra non dice «a camicia» (nemmeno sul computer); con una sì
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -881,9 +885,18 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     controlla(`${formato}: tornando a 100 il totale torna`, a.totale && !a.offerta && !(await richiesta('pezzi')).visto, JSON.stringify(a));
     await sceglieRadio(page, 'bottone', 'personalizzato');
     // 999 e oltre
-    await page.fill('#campo-quantita', '999');
-    a = await page.evaluate(() => ({ piu: document.querySelector('[data-quanti="1"]').disabled, totale: document.querySelector('[data-conto-totale]').textContent, largo: document.documentElement.scrollWidth <= innerWidth }));
-    controlla(`${formato}: 999 camicie: «+» spento, totale ${a.totale} senza uscire dallo schermo`, a.piu && a.totale.replace(/\s/g, ' ') === euro(999 * scontato(120, 999)) && a.largo, JSON.stringify(a));
+    // 1000 non diventa 100 (revisione del 2026-11-29: il campo teneva tre cifre e l'ordine andava avanti)
+    await page.fill('#campo-quantita', '1000');
+    r = await richiesta('pezzi');
+    a = await valore(page, 'quantita');
+    controlla(`${formato}: 1000 camicie restano 1000, con il riquadro e «1000 camicie» nel messaggio`, a === '1000' && r.visto && /1000%20camicie/.test(r.wa), JSON.stringify({ a, r }));
+    await page.fill('#campo-quantita', '9999');
+    a = await page.evaluate(() => ({ piu: document.querySelector('[data-quanti="1"]').disabled, largo: document.documentElement.scrollWidth <= innerWidth }));
+    controlla(`${formato}: 9999 camicie: «+» spento, niente che esce dallo schermo`, a.piu && a.largo, JSON.stringify(a));
+    // il totale più largo che si vede davvero: 100 camicie a 120 €
+    await page.fill('#campo-quantita', '100');
+    a = await page.evaluate(() => { const b = document.querySelector('.conto__totale').getBoundingClientRect(), f = document.querySelector('[data-fondo]').getBoundingClientRect(); return { totale: document.querySelector('[data-conto-totale]').textContent, largo: document.documentElement.scrollWidth <= innerWidth && b.right <= f.right + 1, visto: b.height > 0 }; });
+    controlla(`${formato}: 100 camicie: totale ${a.totale} in vista senza uscire dallo schermo`, a.visto && a.totale.replace(/\s/g, ' ') === euro(100 * scontato(120, 100)) && a.largo, JSON.stringify(a));
     await page.fill('#campo-quantita', '3 camicie');
     a = await valore(page, 'quantita');
     controlla(`${formato}: nella quantità restano solo le cifre`, a === '3', a);
@@ -1169,6 +1182,54 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.waitForTimeout(400);
     s = await stato(page);
     controlla(`${formato}: Avanti riporta al passo Misure`, s.passi.join() === 'misure', s.passi.join());
+    await contesto.close();
+  }
+
+  // ------------------------------------------------ dalla revisione del 2026-11-29: Avanti del browser fermato oltre 100
+  console.log('\nAvanti del browser fermato oltre 100 camicie: riquadro in vista e cronologia sul passo in vista');
+  for (const [formato, opzioni] of [FORMATI[0], FORMATI[3]]) {
+    for (const moto of ['reduce', 'no-preference']) {
+      const { contesto, page } = await nuovo({ ...opzioni, reducedMotion: moto });
+      await page.goto(PAGINA + '?senza-passi', { waitUntil: 'networkidle' });
+      await tessuto(page, 'tessuto');
+      await page.fill('#campo-quantita', '50');
+      await avanti(page);
+      await page.waitForTimeout(500);
+      await page.goBack();
+      await page.waitForTimeout(600);
+      await page.fill('#campo-quantita', '500');
+      await page.goForward();
+      await page.waitForTimeout(1200);
+      const a = await page.evaluate(() => {
+        const b = document.querySelector('[data-richiesta="pezzi"]'), r = b.getBoundingClientRect();
+        const su = document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0, giu = document.querySelector('[data-fondo]').getBoundingClientRect().top;
+        const wa = b.querySelector('[data-richiesta-wa]').getBoundingClientRect();
+        return { passi: [...document.querySelectorAll('[data-passo]')].filter((x) => !x.hidden).map((x) => x.dataset.passo).join(), storia: history.state?.passo, fuoco: document.activeElement?.matches?.('[data-richiesta="pezzi"] [data-richiesta-wa]'), tasto: wa.top >= su - 1 && wa.bottom <= giu + 1, box: [Math.round(r.top), Math.round(r.bottom)], su: Math.round(su), giu: Math.round(giu) };
+      });
+      controlla(`${formato} (${moto}): Avanti con 500 camicie resta su Camicia, la cronologia è sul passo Camicia e WhatsApp è in vista con il fuoco`, a.passi === 'camicia' && a.storia === 'camicia' && a.fuoco && a.tasto, JSON.stringify(a));
+      // sistemata la quantità, Avanti porta a Misure (la voce dopo c'è ancora)
+      await page.fill('#campo-quantita', '50');
+      await page.goForward();
+      await page.waitForTimeout(800);
+      const s = await stato(page);
+      controlla(`${formato} (${moto}): con 50 camicie Avanti porta a Misure`, s.passi.join() === 'misure', s.passi.join());
+      await contesto.close();
+    }
+  }
+
+  // il pagamento di prova (solo nel sito costruito con PAGAMENTO_PROVA=1, come endero.men): la nota al plurale con più camicie
+  {
+    const { contesto, page } = await nuovo(FORMATI[2][1]);
+    await page.goto(PAGINA + '?senza-passi', { waitUntil: 'networkidle' });
+    if (await page.locator('.configura__nota-paga--prova [data-nota-piu]').count()) {
+      console.log('\nPagamento di prova: la nota al singolare o al plurale');
+      const nota = () => page.evaluate(() => [...document.querySelectorAll('.configura__nota-paga span')].filter((x) => !x.hidden).map((x) => x.textContent).join(' | '));
+      let a = await nota();
+      controlla(`con 1 camicia: «${a}»`, /la camicia non viene cucita/.test(a) && !/\|/.test(a), a);
+      await page.fill('#campo-quantita', '3');
+      a = await nota();
+      controlla(`con 3 camicie: «${a}»`, /le camicie non vengono cucite/.test(a) && !/\|/.test(a), a);
+    }
     await contesto.close();
   }
 

@@ -190,7 +190,8 @@ export function controllaCamicia(d, { tessuti = null } = {}) {
   const tra = (nome, opzioni) => { if (!opzioni.some((x) => x.id === d[nome])) e[nome] = E[nome] || E.scelta; };
   const c = campo('quantita');
   const q = pulito(d.quantita);
-  if (!/^\d{1,3}$/.test(q) || Number(q) < c.min || Number(q) > c.max) e.quantita = E.quantita;
+  // (tante cifre quante ne ha il massimo: oltre 100 non è un errore del campo, è l'offerta dedicata)
+  if (!/^\d+$/.test(q) || q.length > String(c.max).length || Number(q) < c.min || Number(q) > c.max) e.quantita = E.quantita;
   tessuto('tessuto');
   tra('collo', campo('collo').opzioni);
   if (d.taschino === 'si') tessuto('taschino_tessuto'); else if (d.taschino !== 'no') e.taschino = E.scelta;

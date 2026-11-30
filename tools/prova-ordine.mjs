@@ -74,7 +74,7 @@ controlla('un filato fatto di soli spazi non fa salire il prezzo (era un errore:
 controlla('un tessuto del taschino con il taschino «no» non conta e sparisce dall\'ordine', conti(ordineCon({ taschino_tessuto: T2 })).righe[0].prezzo === 80 && ordinePulito(ordineCon({ taschino_tessuto: T2 })).camicie[0].taschino === null);
 
 console.log('Quantità');
-for (const [q, giusto] of [['1', true], ['2', true], ['999', true], ['007', true], ['0', false], ['1000', false], ['-1', false], ['1.5', false], ['1e2', false], ['', false], ['due', false], [' 3 ', true], ['0x10', false]]) {
+for (const [q, giusto] of [['1', true], ['2', true], ['999', true], ['1000', true], ['9999', true], ['007', true], ['0', false], ['10000', false], ['-1', false], ['1.5', false], ['1e2', false], ['', false], ['due', false], [' 3 ', true], ['0x10', false]]) {
   const e = errori(ordineCon({ quantita: q }));
   controlla(`quantità «${q}» ${giusto ? 'va' : 'no'}`, giusto ? !e.quantita : !!e.quantita, JSON.stringify(e));
 }
