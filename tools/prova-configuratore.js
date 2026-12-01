@@ -1217,6 +1217,31 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     }
   }
 
+  // oltre 100 camicie «Continua» porta subito al riquadro, anche senza tessuto (proprietario, 2026-12-01)
+  console.log('\nOltre 100 camicie, senza tessuto: «Continua» porta al riquadro, non al tessuto');
+  for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
+    const { contesto, page } = await nuovo({ ...opzioni, reducedMotion: 'no-preference' });
+    await page.goto(PAGINA + '?senza-passi', { waitUntil: 'networkidle' });
+    await page.fill('#campo-quantita', '500');
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(300);
+    await avanti(page);
+    await page.waitForTimeout(1200);
+    const a = await page.evaluate(() => {
+      const wa = document.querySelector('[data-richiesta="pezzi"] [data-richiesta-wa]').getBoundingClientRect();
+      const su = document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0, giu = document.querySelector('[data-fondo]').getBoundingClientRect().top;
+      return { passi: [...document.querySelectorAll('[data-passo]')].filter((x) => !x.hidden).map((x) => x.dataset.passo).join(), fuoco: document.activeElement?.matches?.('[data-richiesta="pezzi"] [data-richiesta-wa]'), tasto: wa.top >= su - 1 && wa.bottom <= giu + 1, tessuto: document.getElementById('campo-tessuto-errore')?.textContent || '' };
+    });
+    controlla(`${formato}: 500 camicie senza tessuto, «Continua»: resta su Camicia, WhatsApp in vista con il fuoco, nessun avviso sul tessuto`, a.passi === 'camicia' && a.fuoco && a.tasto && !a.tessuto, JSON.stringify(a));
+    // tornando a 1 «Continua» chiede di nuovo il tessuto
+    await page.fill('#campo-quantita', '1');
+    await avanti(page);
+    await page.waitForTimeout(600);
+    const b = await page.evaluate(() => document.getElementById('campo-tessuto-errore')?.textContent || '');
+    controlla(`${formato}: con 1 camicia «Continua» chiede il tessuto («${b}»)`, /tessuto/i.test(b), b);
+    await contesto.close();
+  }
+
   // il pagamento di prova (solo nel sito costruito con PAGAMENTO_PROVA=1, come endero.men): la nota al plurale con più camicie
   {
     const { contesto, page } = await nuovo(FORMATI[2][1]);

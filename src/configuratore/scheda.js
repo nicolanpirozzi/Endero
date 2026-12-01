@@ -768,6 +768,14 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   /** Gli avvisi di un passo; vero se il passo va bene. Con `fuoco` porta al primo campo sbagliato. */
   function controllaPasso(passo, { fuoco = true } = {}) {
     const e = errori(passo);
+    // Oltre 100 camicie l'ordine online non parte comunque: «Continua» porta subito al riquadro dell'offerta, senza
+    // chiedere prima il tessuto o altro (proprietario, 2026-12-01: «Sì, sempre al riquadro»)
+    if (passo === 'camicia' && e._pezzi) {
+      for (const el of campiDi(passo)) segna(el.dataset.campo, '');
+      mostraRichiesta();
+      fermaSuRichiesta(boxPezzi, fuoco);
+      return false;
+    }
     let primo = '';
     for (const el of campiDi(passo)) {
       const nome = el.dataset.campo;
@@ -779,12 +787,6 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       const altro = Object.keys(e).find((k) => k.startsWith('_'));
       if (!altro) return true;
       const lista = camicieOra();
-      if (e._pezzi) {
-        // troppe camicie per l'ordine online: il riquadro con i contatti, sotto la Quantità, in vista
-        mostraRichiesta();
-        fermaSuRichiesta(boxPezzi, fuoco);
-        return false;
-      }
       if (e._altre) {
         // un'altra camicia dell'elenco non va: si apre lei, con i suoi avvisi
         const k = lista.findIndex((x, i) => i !== corrente && Object.keys(controllaCamicia(x)).length);
