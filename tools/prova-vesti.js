@@ -419,7 +419,7 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     await page.waitForTimeout(500);
     let s = await page.evaluate(() => ({ ferma: document.querySelectorAll('.configura__vesti canvas.vesti__tinta').length, chiave: window.__vesti.stato.stoffa?.chiave, bianca: getComputedStyle(document.querySelector('.configura__addosso').previousElementSibling).opacity, classe: document.querySelector('.configura__addosso').classList.contains('vesti--tinta') }));
     const petto = await colore(page, ...PETTO);
-    controlla(`${modo}: è del tessuto scelto (blu notte: ${petto})`, chiaro(petto) < 90 && petto[3] === 255 && s.ferma === 1 && /t0515\|t0515\|t0515$/.test(s.chiave), JSON.stringify({ petto, ...s }));
+    controlla(`${modo}: è del tessuto scelto (blu notte: ${petto})`, chiaro(petto) < 90 && petto[3] === 255 && s.ferma === 1 && /t0515\|t0515\|t0515\|\|$/.test(s.chiave), JSON.stringify({ petto, ...s }));
     const scaricati = perTinta();
     controlla(`${modo}: scarica una volta la trama, la maschera e il campione del tessuto`, ['trame.json', 'trama-base.png', 'maschera-base.png', 't0515.webp'].every((f) => scaricati.filter((x) => x === f).length === 1), scaricati.join(', '));
     if (modo === 'rigida') controlla('rigida: sotto la tinta la camicia bianca e i pezzi bianchi non si vedono', s.bianca === '0' && s.classe, JSON.stringify(s));
@@ -427,7 +427,7 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     await foto(page, `tinta-${modo.split(' ')[0]}-blu`);
     // taschino e polsini con un tessuto loro; il corpo bianco
     await manda(page, { tessuto: BIANCO, taschino: true, taschino_tessuto: SCURO, polsino_tessuto: SCURO, collo: 'francese' });
-    await page.waitForFunction(() => /t0501\|t0515\|t0515$/.test(window.__vesti.stato.stoffa?.chiave || ''), null, { timeout: 12000 }).catch(() => {});
+    await page.waitForFunction(() => /t0501\|t0515\|t0515\|\|$/.test(window.__vesti.stato.stoffa?.chiave || ''), null, { timeout: 12000 }).catch(() => {});
     await page.waitForTimeout(500);
     const [p1, p2, p3] = [await colore(page, ...PETTO), await colore(page, ...TASCA), await colore(page, ...POLSO)];
     controlla(`${modo}: corpo bianco (${chiaro(p1).toFixed(0)}), taschino (${chiaro(p2).toFixed(0)}) e polsino (${chiaro(p3).toFixed(0)}) del loro tessuto`, chiaro(p1) > 150 && chiaro(p2) < 90 && chiaro(p3) < 90, JSON.stringify([p1, p2, p3]));
@@ -641,7 +641,7 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     const giro = [690, 235, 770, 300].map((v, i) => Math.round((v - (i % 2 ? cy : cx)) * 2));
     const aspetta = (collo, id) => page.waitForFunction(([collo, id]) => {
       const k = window.__vesti?.stato?.stoffa?.chiave || '';
-      return k.endsWith(`${id}|${id}|${id}`) && (collo === 'italiano' ? !k.includes('collo:') : k.includes(`collo:${collo}|`));
+      return k.endsWith(`${id}|${id}|${id}||`) && (collo === 'italiano' ? !k.includes('collo:') : k.includes(`collo:${collo}|`));
     }, [collo, id], { timeout: 15000 }).then(() => true, () => false);
     const tela = (nome) => page.evaluate((nome) => { const c = [...document.querySelectorAll('.configura__addosso canvas.vesti__tinta')].pop(); window[nome] = c.getContext('2d').getImageData(0, 0, c.width, c.height); }, nome);
     const misura = async (collo, id) => {
@@ -801,6 +801,308 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       await page.waitForTimeout(800);
       const m = await leggi(page, d);
       controlla(`miniatura: se il file del${nome.slice(2)} non arriva → nessuna foto (sulla camicia c'è quello di prima)`, m === null, JSON.stringify(m));
+      await a.contesto.close();
+    }
+  }
+
+  // ---------------------------------------------------------------- 10. i dettagli da vicino (2026-12-03)
+  // Fintone e interno del collo tinti sulla camicia intera; e mentre si sceglie interno collo, interno polso, asola,
+  // filato o iniziali la parte si vede da vicino: sul computer lo zoom del palco con sopra la vista nitida, sul telefono
+  // un riquadro fisso in alto. Gli avvisi `endero:parte` (che nel sito manda scheda.js) li manda questo controllo.
+  console.log('I dettagli da vicino');
+  {
+    const CAMICIA = base + '/camicie-su-misura/configuratore/?senza-passi&manuale';
+    const ROSSO = 't0511', RIGHE = 't2704';
+    const SCELTE = { ...SENZA, fintone_tessuto: '', interno_collo_tessuto: '', interno_polso_tessuto: '', asola_colore: '', filato_colore: '', iniziali_posto: '' };
+    const sceglie = (page, d) => page.evaluate((x) => document.dispatchEvent(new CustomEvent('endero:camicia', { detail: x })), { ...SCELTE, ...d });
+    const parte = (page, p) => page.evaluate((x) => document.dispatchEvent(new CustomEvent('endero:parte', { detail: { parte: x, campo: null } })), p);
+    /** Aspetta la vista nuova (quelle di prima si segnano, e vanno via): sul palco o nel riquadro del telefono. */
+    const SEL = '.configura__dettaglio .dettaglio__quadro canvas, .dettaglio-lente:not([hidden]) canvas';
+    const segna = (page) => page.evaluate((s) => document.querySelectorAll(s).forEach((c) => { c.dataset.vecchia = ''; }), SEL);
+    const nuova = (page, attesa = 15000) => page.waitForFunction((s) => { const c = [...document.querySelectorAll(s)]; return c.length === 1 && !('vecchia' in c[0].dataset) && getComputedStyle(c[0].closest('.dettaglio__quadro') || c[0]).opacity === '1'; }, SEL, { timeout: attesa }).then(() => true, () => false);
+    /** Com'è la vista adesso: dove sta, quanto è grande la tela, il riquadro del fotogramma che copre (sul palco). */
+    const stato = (page) => page.evaluate((s) => {
+      const palco = document.querySelector('.configura__palco'), scheda = document.querySelector('[data-configuratore]').closest('.configura__scheda, .scheda, section > div') || document.querySelector('[data-configuratore]');
+      const c = document.querySelector(s), q = c?.closest('.dettaglio__quadro'), sc = document.querySelector('.dettaglio-lente');
+      const r = (e) => { const x = e.getBoundingClientRect(); return [x.left, x.top, x.right, x.bottom].map((v) => Math.round(v)); };
+      const R = q ? [parseFloat(q.style.left) * 18, parseFloat(q.style.top) * 10, (parseFloat(q.style.left) + parseFloat(q.style.width)) * 18, (parseFloat(q.style.top) + parseFloat(q.style.height)) * 10] : null;
+      return {
+        palco: 'dettaglio' in palco.dataset, zoom: palco.style.getPropertyValue('--zoom'), tela: c ? [c.width, c.height] : null, R,
+        quadro: q ? r(q) : null, scatola: sc && !sc.hidden ? r(sc) : null, modulo: r(document.querySelector('[data-configuratore]')), palcoR: r(palco),
+        testata: Math.round(document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0), larga: document.documentElement.scrollWidth,
+      };
+    }, SEL);
+    /** Il colore medio della vista intorno a un punto: del fotogramma (`R`: il riquadro che la vista copre) o, senza `R`,
+     *  in frazioni della tela. */
+    const colore = (page, x, y, R = null, lato = 5) => page.evaluate(([s, x, y, R, lato]) => {
+      const c = document.querySelector(s);
+      if (!c) return null;
+      const px = R ? ((x - R[0]) / (R[2] - R[0])) * c.width : x * c.width, py = R ? ((y - R[1]) / (R[3] - R[1])) * c.height : y * c.height;
+      const d = c.getContext('2d').getImageData(Math.round(px - lato / 2), Math.round(py - lato / 2), lato, lato).data;
+      const m = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += d[i + k];
+      return m.map((v) => Math.round(v / (d.length / 4)));
+    }, [SEL, x, y, R, lato]);
+    const rosso = (c) => !!c && c[0] > c[1] + 60 && c[0] > c[2] + 60;
+    const bluFilo = (c) => !!c && c[2] > c[0] + 25;
+    const chiaroPieno = (c) => !!c && Math.min(...c) > 120 && Math.max(...c) - Math.min(...c) < 60;
+    const B = D.primi.bottone, PO = D.primi.polsino, IC = D.interno_collo.centro;
+
+    // ---- computer
+    {
+      const a = await nuovo(COMPUTER[0][1]), { page } = a;
+      await page.goto(CAMICIA, { waitUntil: 'networkidle' });
+      await pronta(page);
+      const perViste = () => a.richieste.filter((u) => /\/finestra-|\/primo-[a-z]+-(trama|maschera|zone)/.test(u)).map((u) => u.split('/').pop().split('?')[0]);
+      controlla('dettagli: finché non si guarda una parte non si scarica nulla per tingerla', perViste().length === 0, perViste().join(', '));
+      // la camicia intera: fintone e interno del collo nel loro tessuto, il resto no
+      await sceglie(page, { tessuto: BIANCO, fintone_tessuto: ROSSO, interno_collo_tessuto: ROSSO });
+      controlla('camicia intera: con fintone e interno collo in un altro tessuto la camicia tinta compare', await tinta(page));
+      await posata(page); await page.waitForTimeout(400);
+      const intera = (x, y) => page.evaluate(([x, y, cx, cy]) => {
+        const c = [...document.querySelectorAll('.configura__addosso canvas.vesti__tinta')].pop();
+        if (!c) return null;
+        const d = c.getContext('2d').getImageData(Math.round((x - cx) * 2) - 1, Math.round((y - cy) * 2) - 1, 3, 3).data;
+        const m = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += d[i + k];
+        return m.map((v) => Math.round(v / 9));
+      }, [x, y, cx, cy]);
+      const traBottoni = [D.bottoni.centri[2][0], (D.bottoni.centri[2][1] + D.bottoni.centri[3][1]) / 2];
+      let c1 = await intera(...traBottoni), c2 = await intera(...IC), c3 = await intera(...PETTO);
+      controlla(`camicia intera: il fintone è rosso (${c1}), l'interno del collo pure (${c2}), il petto resta bianco (${c3})`, rosso(c1) && rosso(c2) && !rosso(c3) && chiaro(c3) > 120, JSON.stringify({ c1, c2, c3 }));
+      await sceglie(page, { tessuto: BIANCO, fintone_tessuto: ROSSO });
+      await page.waitForFunction(() => !window.__vesti.cucendo, null, { timeout: 12000 }).catch(() => {}); await page.waitForTimeout(600);
+      c1 = await intera(...traBottoni); c2 = await intera(...IC);
+      controlla(`camicia intera: solo il fintone → rosso lui (${c1}), l'interno del collo torna del tessuto della camicia (${c2})`, rosso(c1) && !rosso(c2), JSON.stringify({ c1, c2 }));
+      await foto(page, 'dettagli-intera');
+
+      // l'interno del collo da vicino
+      await sceglie(page, { tessuto: RIGHE, fintone_tessuto: ROSSO, interno_collo_tessuto: ROSSO });
+      await posata(page);
+      await segna(page);
+      await parte(page, 'interno_collo');
+      controlla('interno collo: la vista compare sul palco', await nuova(page));
+      let s = await stato(page);
+      const libero = (s) => [s.palcoR[0], Math.max(s.palcoR[1], s.testata), s.modulo[0], Math.min(s.palcoR[3], 900)];
+      const copre = (s) => { const L = libero(s); return s.quadro && s.quadro[0] <= L[0] + 2 && s.quadro[2] >= L[2] - 40 && s.quadro[1] <= L[1] + 2 && s.quadro[3] >= L[3] - 2; };
+      controlla('interno collo: il palco è in zoom, e la vista copre tutta la camicia che si vede (i bordi sfumati cadono fuori)', s.palco && !!s.zoom && !s.scatola && copre(s), JSON.stringify(s));
+      controlla(`interno collo: la tela è fitta (${s.tela})`, s.tela && s.tela[0] >= 1200, JSON.stringify(s.tela));
+      c1 = await colore(page, IC[0], IC[1], s.R, 9);
+      controlla(`interno collo: la fascetta dietro la nuca è del suo tessuto (rosso: ${c1})`, rosso(c1), JSON.stringify(c1));
+      controlla('interno collo: scaricati la trama, la maschera e le zone della finestra del collo, una volta', ['finestra-collo-italiano-trama.png', 'finestra-collo-italiano-maschera.png', 'finestra-collo-italiano-zone.png'].every((f) => perViste().filter((x) => x === f).length === 1), perViste().join(', '));
+      await foto(page, 'dettagli-interno-collo');
+      // un altro collo: la sua finestra
+      await segna(page);
+      await sceglie(page, { tessuto: RIGHE, collo: 'coreano', interno_collo_tessuto: ROSSO });
+      controlla('interno collo: cambiando collo la vista si rifà con la finestra di quel collo', (await nuova(page)) && perViste().includes('finestra-collo-coreano-trama.png'), perViste().join(', '));
+      s = await stato(page);
+      c1 = await colore(page, IC[0], IC[1], s.R, 9);
+      controlla(`interno collo: anche con il collo coreano la fascetta è rossa (${c1})`, rosso(c1), JSON.stringify(c1));
+
+      // l'interno del polso: il polsino risvoltato
+      await segna(page);
+      await sceglie(page, { tessuto: RIGHE, interno_polso_tessuto: ROSSO });
+      await parte(page, 'interno_polso');
+      controlla('interno polso: compare il polsino risvoltato', await nuova(page));
+      s = await stato(page);
+      controlla('interno polso: la vista è il suo primo piano, al suo posto sul fotogramma', s.R && s.R.map(Math.round).join() === PO.riquadro.join() && s.tela.join() === [(PO.riquadro[2] - PO.riquadro[0]) * PO.volte, (PO.riquadro[3] - PO.riquadro[1]) * PO.volte].join(), JSON.stringify(s));
+      c1 = await colore(page, 0.42, 0.5, null, 9);
+      controlla(`interno polso: il risvolto è del tessuto dell'interno (rosso: ${c1})`, rosso(c1), JSON.stringify(c1));
+      await foto(page, 'dettagli-interno-polso');
+      await segna(page);
+      await sceglie(page, { tessuto: RIGHE });
+      await nuova(page);
+      c1 = await colore(page, 0.42, 0.5, null, 9);
+      controlla(`interno polso: senza un tessuto suo il risvolto è del tessuto della camicia (${c1})`, !rosso(c1) && !!c1, JSON.stringify(c1));
+
+      // asola e filato: il bottone con la sua asola e il filo
+      await segna(page);
+      await sceglie(page, { tessuto: BIANCO, asola_colore: '#b3202a', filato_colore: '#0f285e' });
+      await parte(page, 'asola');
+      controlla('asola: compare il bottone da vicino', await nuova(page));
+      s = await stato(page);
+      const cb = [(B.centro[0] - B.riquadro[0]) / (B.riquadro[2] - B.riquadro[0]), (B.centro[1] - B.riquadro[1]) / (B.riquadro[3] - B.riquadro[1])];
+      const metro = (B.riquadro[3] - B.riquadro[1]);
+      const sottoIlBottone = [cb[0], cb[1] + (D.asola.da + D.asola.a) / 2 / metro];
+      c1 = await colore(page, ...sottoIlBottone, null, 5); c2 = await colore(page, cb[0], cb[1], null, 7);
+      controlla(`asola: l'asola sotto il bottone è del suo colore (rosso: ${c1}); il filo al centro del bottone del suo (blu: ${c2})`, rosso(c1) && bluFilo(c2), JSON.stringify({ c1, c2, s: s.R }));
+      await foto(page, 'dettagli-asola');
+      await segna(page);
+      await parte(page, 'filato');
+      await page.waitForTimeout(700);
+      s = await stato(page);
+      controlla('filato: passando dall\'asola al filato la vista è la stessa (lo stesso bottone)', s.palco && s.R && s.R.map(Math.round).join() === B.riquadro.join(), JSON.stringify(s));
+      await segna(page);
+      await sceglie(page, { tessuto: BIANCO });
+      await nuova(page);
+      c1 = await colore(page, ...sottoIlBottone, null, 5); c2 = await colore(page, cb[0], cb[1], null, 7);
+      controlla(`asola e filato senza colore: asola tono su tono (${c1}), filo bianco (${c2})`, chiaroPieno(c1) && chiaroPieno(c2), JSON.stringify({ c1, c2 }));
+
+      // le iniziali: dove si è scelto di metterle
+      await segna(page);
+      await sceglie(page, { tessuto: RIGHE });
+      await parte(page, 'iniziali');
+      await page.waitForTimeout(900);
+      s = await stato(page);
+      controlla('iniziali: senza una posizione scelta non c\'è niente da guardare da vicino', !s.palco && !s.zoom && !s.tela, JSON.stringify(s));
+      for (const pos of ['cuore', 'polso', 'collo']) {
+        await segna(page);
+        await sceglie(page, { tessuto: RIGHE, iniziali: { posizione: pos, lettere: 'EDR', colore: '#b3202a' }, iniziali_posto: pos });
+        const ok = await nuova(page);
+        s = await stato(page);
+        const centro = pos === 'collo' ? D.colli.italiano.iniziali.centro : D.iniziali[pos].centro;
+        // le lettere, rosse, stanno intorno al loro centro: lì dentro c'è del rosso, lontano no
+        const conta = await page.evaluate(([sel, R, c]) => {
+          const t = document.querySelector(sel);
+          if (!t || !R) return null;
+          const k = t.width / (R[2] - R[0]);
+          const d = t.getContext('2d').getImageData(Math.round((c[0] - 12 - R[0]) * k), Math.round((c[1] - 5 - R[1]) * k), Math.round(24 * k), Math.round(10 * k)).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 4) if (d[i] > d[i + 1] + 50 && d[i] > d[i + 2] + 40) n++;
+          return n / (d.length / 4);
+        }, [SEL, s.R, centro]);
+        controlla(`iniziali (${pos}): la vista compare, centrata sul posto scelto, con le lettere nel loro colore (${conta === null ? 'niente' : (conta * 100).toFixed(1) + '% di rosso'})`, ok && s.palco && s.R && centro[0] > s.R[0] + 20 && centro[0] < s.R[2] - 20 && centro[1] > s.R[1] + 10 && centro[1] < s.R[3] - 10 && conta > 0.02, JSON.stringify({ s, centro, conta }));
+        if (pos === 'cuore') await foto(page, 'dettagli-iniziali');
+      }
+      // la posizione scelta prima delle lettere: lo zoom va già lì
+      await segna(page);
+      await sceglie(page, { tessuto: RIGHE, iniziali_posto: 'cuore' });
+      controlla('iniziali: scelto il posto, prima di scrivere le lettere, la vista è già lì', await nuova(page));
+
+      // si chiude: tutto come prima
+      await parte(page, null);
+      await page.waitForFunction(() => !('dettaglio' in document.querySelector('.configura__palco').dataset) && !document.querySelector('.dettaglio__quadro') && !document.querySelector('.configura__palco').style.getPropertyValue('--zoom'), null, { timeout: 6000 }).catch(() => {});
+      s = await stato(page);
+      controlla('cambiando voce la vista va via e lo zoom torna indietro', !s.palco && !s.zoom && !s.tela && !s.scatola, JSON.stringify(s));
+      // gesti in fretta: l'ultima parte chiesta è quella che resta; e chiudendo subito non resta niente
+      await sceglie(page, { tessuto: RIGHE, interno_collo_tessuto: ROSSO, interno_polso_tessuto: ROSSO, asola_colore: '#b3202a' });
+      for (const p of ['interno_collo', 'interno_polso', 'asola', 'interno_collo', 'interno_polso']) { await parte(page, p); await page.waitForTimeout(40); }
+      await page.waitForTimeout(2500);
+      s = await stato(page);
+      const quanti = await page.evaluate(() => document.querySelectorAll('.dettaglio__quadro').length);
+      controlla('gesti in fretta: resta una vista sola, quella dell\'ultima parte (il polsino)', quanti === 1 && s.R && s.R.map(Math.round).join() === PO.riquadro.join(), JSON.stringify({ quanti, R: s.R }));
+      await parte(page, 'asola'); await page.waitForTimeout(30); await parte(page, null);
+      await page.waitForTimeout(1500);
+      s = await stato(page);
+      controlla('aperta e chiusa subito: nessuna vista resta, nessuno zoom', !s.palco && !s.zoom && !s.tela, JSON.stringify(s));
+      // la finestra si stringe: la vista passa nel riquadro fisso in alto; si riallarga: torna sul palco
+      await parte(page, 'interno_collo');
+      await nuova(page);
+      await segna(page);
+      await page.setViewportSize({ width: 800, height: 900 });
+      let ok = await nuova(page);
+      s = await stato(page);
+      controlla('finestra stretta (800): la vista passa nel riquadro fisso in alto, il palco non è più in zoom', ok && !!s.scatola && !s.palco && !s.zoom && s.larga <= 800, JSON.stringify(s));
+      await segna(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      ok = await nuova(page);
+      s = await stato(page);
+      controlla('finestra di nuovo larga: la vista torna sul palco, il riquadro si chiude', ok && s.palco && !s.scatola && !!s.quadro, JSON.stringify(s));
+      await parte(page, null);
+      controlla('dettagli sul computer: nessun errore', a.errori.length === 0, a.errori.join(' | '));
+      await a.contesto.close();
+    }
+
+    // ---- telefono: il riquadro fisso in alto
+    for (const [nome, formato] of [TELEFONO[0], TELEFONO[1]]) {
+      const a = await nuovo(formato), { page } = a;
+      await page.goto(CAMICIA, { waitUntil: 'networkidle' });
+      await pronta(page);
+      await sceglie(page, { tessuto: RIGHE, interno_collo_tessuto: ROSSO, interno_polso_tessuto: ROSSO, asola_colore: '#b3202a', filato_colore: '#0f285e' });
+      await posata(page);
+      await parte(page, 'interno_collo');
+      let ok = await nuova(page);
+      let s = await stato(page);
+      const W = formato.viewport.width, H = formato.viewport.height;
+      controlla(`${nome}: l'interno del collo si vede in un riquadro fisso in alto, sotto la testata, dentro lo schermo; il palco non fa zoom`, ok && s.scatola && !s.palco && !s.zoom && s.scatola[1] >= s.testata && s.scatola[0] >= 0 && s.scatola[2] <= W && s.scatola[3] <= H * 0.62 && s.larga <= W, JSON.stringify(s));
+      let c1 = await colore(page, 0.5, 0.5, null, 9);
+      controlla(`${nome}: al centro del riquadro c'è la fascetta, del suo tessuto (rosso: ${c1})`, rosso(c1), JSON.stringify(c1));
+      await foto(page, `dettagli-${nome.split(' ').slice(0, 2).join('-')}-interno-collo`);
+      for (const [p, file] of [['interno_polso', 'polsino'], ['asola', 'bottone']]) {
+        await segna(page);
+        await parte(page, p);
+        ok = await nuova(page);
+        s = await stato(page);
+        const P = D.primi[file];
+        controlla(`${nome}: ${p.replace('_', ' ')} → nel riquadro il suo primo piano`, ok && s.scatola && s.tela.join() === [(P.riquadro[2] - P.riquadro[0]) * P.volte, (P.riquadro[3] - P.riquadro[1]) * P.volte].join(), JSON.stringify(s));
+      }
+      await foto(page, `dettagli-${nome.split(' ').slice(0, 2).join('-')}-asola`);
+      // un tocco lo chiude; torna alla scelta dopo
+      await page.touchscreen.tap((s.scatola[0] + s.scatola[2]) / 2, (s.scatola[1] + s.scatola[3]) / 2);
+      await page.waitForTimeout(300);
+      s = await stato(page);
+      controlla(`${nome}: un tocco sul riquadro lo chiude`, !s.scatola, JSON.stringify(s));
+      await sceglie(page, { tessuto: RIGHE, asola_colore: '#0f285e' });
+      await page.waitForFunction(() => { const x = document.querySelector('.dettaglio-lente'); return x && !x.hidden; }, null, { timeout: 8000 }).catch(() => {});
+      s = await stato(page);
+      controlla(`${nome}: alla scelta dopo il riquadro torna`, !!s.scatola, JSON.stringify(s));
+      // la pagina scorre: il riquadro resta fermo sullo schermo
+      const prima = s.scatola.slice();
+      await page.evaluate(() => window.scrollBy(0, 600));
+      await page.waitForTimeout(700);
+      s = await stato(page);
+      controlla(`${nome}: scorrendo la pagina il riquadro resta in alto, dentro lo schermo`, s.scatola && s.scatola[1] >= 0 && s.scatola[1] <= prima[1] + 4 && s.scatola[3] <= H * 0.62, JSON.stringify({ prima, dopo: s.scatola }));
+      await parte(page, null);
+      await page.waitForTimeout(300);
+      s = await stato(page);
+      const resti = await page.evaluate(() => document.querySelectorAll('.dettaglio-lente canvas').length);
+      controlla(`${nome}: cambiando voce il riquadro si chiude e non tiene tele in memoria`, !s.scatola && resti === 0, JSON.stringify({ s, resti }));
+      controlla(`${nome}: nessun errore`, a.errori.length === 0, a.errori.join(' | '));
+      await a.contesto.close();
+    }
+
+    // ---- movimento ridotto: le viste compaiono senza dissolvenze, e funzionano
+    {
+      const a = await nuovo({ ...COMPUTER[0][1], reducedMotion: 'reduce' }), { page } = a;
+      await page.goto(CAMICIA, { waitUntil: 'networkidle' });
+      await sceglie(page, { tessuto: RIGHE, interno_polso_tessuto: ROSSO });
+      await posata(page);
+      await parte(page, 'interno_polso');
+      const ok = await nuova(page);
+      const c1 = await colore(page, 0.42, 0.5, null, 9);
+      controlla('movimento ridotto: la vista compare lo stesso, con il suo tessuto', ok && rosso(c1), JSON.stringify(c1));
+      await parte(page, null);
+      await page.waitForTimeout(400);
+      const s = await stato(page);
+      controlla('movimento ridotto: si chiude subito, senza resti', !s.palco && !s.tela && !s.zoom && a.errori.length === 0, JSON.stringify(s) + a.errori.join(' | '));
+      await a.contesto.close();
+    }
+
+    // ---- senza scheda grafica: nessuna vista tinta a metà (meglio lo zoom sulla camicia com'è), nessun errore
+    {
+      const contesto = await browser.newContext(COMPUTER[0][1]);
+      const page = await contesto.newPage();
+      const errori = [];
+      page.on('console', (m) => { if (m.type() === 'error') errori.push(m.text()); });
+      page.on('pageerror', (e) => errori.push(String(e)));
+      await page.addInitScript(() => { const prima = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (tipo, ...a) { return /webgl/.test(tipo) ? null : prima.call(this, tipo, ...a); }; });
+      await page.goto(CAMICIA, { waitUntil: 'networkidle' });
+      await sceglie(page, { tessuto: RIGHE, interno_polso_tessuto: ROSSO, asola_colore: '#b3202a' });
+      await page.waitForTimeout(1200);
+      await parte(page, 'asola');
+      await page.waitForTimeout(2500);
+      let s = await stato(page);
+      controlla('senza scheda grafica: con un colore scelto non si mostra un bottone bianco (resta lo zoom sulla camicia)', s.palco && !s.tela, JSON.stringify(s));
+      await parte(page, null);
+      await page.waitForTimeout(1200);
+      s = await stato(page);
+      controlla('senza scheda grafica: si chiude, nessun errore', !s.palco && !s.zoom && errori.length === 0, JSON.stringify(s) + errori.join(' | '));
+      await contesto.close();
+    }
+
+    // ---- un file della vista che non arriva: niente vista a metà, nessun errore che ferma la pagina
+    {
+      const a = await nuovo(COMPUTER[0][1]), { page } = a;
+      await page.route(/finestra-collo-italiano-trama\.png/, (r) => r.fulfill({ status: 404, body: '' }));
+      await page.goto(CAMICIA, { waitUntil: 'networkidle' });
+      await sceglie(page, { tessuto: RIGHE, interno_collo_tessuto: ROSSO });
+      await posata(page);
+      await parte(page, 'interno_collo');
+      await page.waitForTimeout(3000);
+      let s = await stato(page);
+      controlla('se la trama della finestra non arriva: nessuna vista sbagliata sopra la camicia (resta lo zoom)', s.palco && !s.tela, JSON.stringify(s));
+      await parte(page, 'interno_polso');
+      controlla('…e le altre viste funzionano', await nuova(page));
       await a.contesto.close();
     }
   }

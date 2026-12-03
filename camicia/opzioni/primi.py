@@ -14,6 +14,10 @@ Dalla cartella dei colli servono trama-<collo>.png e punti-italiano.json (`parti
   primo-bottone.webp, -trama.png, -maschera.png, -zone.png
       un bottone del petto con asola e filo: nella maschera la zona rossa è il fintone; nelle zone in più il rosso è
       il filo dell'asola e il verde quello del bottone (tinte unite).
+  finestra-<chi>-trama.png, -maschera.png, -zone.png
+      le finestre della camicia intera che si guardano da vicino (il collo, per ogni collo; il petto dal lato del
+      cuore con e senza taschino; il polso): la trama a grandezza quadrupla e la maschera a grandezza ottupla, perché
+      ingrandite le righe del tessuto restino dritte. La foto è quella della camicia nitida.
 e aggiorna trame.json (dove va ogni file) e opzioni.json (dove stanno i bottoni del davanti e quanto è grande l'asola,
 per i segni piccoli che la camicia intera porta quando asola e filo hanno un colore; dove sta l'interno del collo; la
 foto e il riquadro di ogni primo piano).
@@ -47,14 +51,17 @@ def dove(rgb, *nomi):
     return m
 
 
-def zone_camicia(mappa2):
-    """1 sul fintone, 2 sull'interno del collo, 0 altrove."""
+def zone_camicia(mappa2, collo=None):
+    """1 sul fintone, 2 sull'interno del collo, 0 altrove. `collo`: la mappa è una finestra, e dice se lì c'è il collo."""
     rgb = colori(mappa2)
     z = np.zeros(rgb.shape[:2], np.uint8)
     z[dove(rgb, 'cannoncino')] = 1
     # (solo intorno al collo: anche un tratto dell'orlo in fondo esce con quel colore, e non c'entra)
     interno = dove(rgb, 'interno_collo')
-    interno[int(SOTTO_IL_COLLO * rgb.shape[0] / 1000):] = False
+    if collo is None:
+        interno[int(SOTTO_IL_COLLO * rgb.shape[0] / 1000):] = False
+    elif not collo:
+        interno[:] = False
     z[interno] = 2
     return z
 
@@ -110,7 +117,7 @@ def primo_piano(nome, dettagli_lavoro, uscita):
     r0 = info['riquadro']
     w, h = (r0[2] - r0[0]) * info['volte'], (r0[3] - r0[1]) * info['volte']
     assert luce.shape[0] >= h and luce.shape[1] >= w and h % 2 == 0 and w % 2 == 0, (luce.shape, w, h)
-    luce, tr, mp = luce[:h, :w], tr[:h, :w], mp[:h, :w]
+    luce, tr, mp = luce[:h, :w], liscia(tr[:h, :w], sigma=5.0 * info['volte'] / 8), mp[:h, :w]
     cv2.imwrite(os.path.join(U, f'primo-{nome}.webp'), luce[..., :3], [cv2.IMWRITE_WEBP_QUALITY, 90])
     # (trame.py lavora su un fotogramma: qui il «fotogramma» è il riquadro del primo piano, a metà grandezza)
     larga, alta = T.LARGA, T.ALTA
@@ -141,6 +148,74 @@ def primo_piano(nome, dettagli_lavoro, uscita):
     return voce
 
 
+def liscia(tr, sigma=5.0, salto=0.004):
+    """La trama di una finestra (16 bit, grandezza ottupla) con le posizioni lisciate dentro ogni pezzo. Dove la stoffa
+    si vede quasi di taglio (la schiena guardata da dentro il collo) le facce del modello fanno ballare la posizione
+    da una riga alla successiva, e le righe del tessuto, ingrandite, vengono seghettate. Si fa la media con i vicini
+    dello stesso pezzo (mai a cavallo di una cucitura, dove la posizione salta), e solo lontano dal suo bordo."""
+    f = tr.astype(np.float32) / 65535
+    stoffa = f[..., 0] > 0.9
+    confine = np.zeros(stoffa.shape, bool)
+    for asse in (0, 1):
+        d = np.abs(np.diff(f[..., 1], axis=asse)) + np.abs(np.diff(f[..., 2], axis=asse))
+        s = d > salto
+        if asse == 0:
+            confine[1:] |= s; confine[:-1] |= s
+        else:
+            confine[:, 1:] |= s; confine[:, :-1] |= s
+    dentro = stoffa & ~confine
+    n, etichette, misure, _ = cv2.connectedComponentsWithStats(dentro.astype(np.uint8), connectivity=4)
+    dal_bordo = cv2.distanceTransform(dentro.astype(np.uint8), cv2.DIST_L2, 5)
+    quanto = np.clip((dal_bordo - sigma) / sigma, 0, 1)
+    esce = f.copy()
+    m = int(3 * sigma) + 1
+    for k in range(1, n):
+        x, y, w, h, area = misure[k]
+        if area < 400:
+            continue
+        ys, xs = slice(max(0, y - m), y + h + m), slice(max(0, x - m), x + w + m)
+        suo = (etichette[ys, xs] == k).astype(np.float32)
+        peso = np.maximum(cv2.GaussianBlur(suo, (0, 0), sigma), 1e-6)
+        for c in (1, 2):
+            liscio = cv2.GaussianBlur(f[ys, xs, c] * suo, (0, 0), sigma) / peso
+            q = quanto[ys, xs] * suo
+            esce[ys, xs, c] = esce[ys, xs, c] * (1 - q) + liscio * q
+    return np.clip(esce * 65535 + 0.5, 0, 65535).astype(np.uint16)
+
+
+def finestra(chi, dettagli_lavoro, uscita):
+    """I file di una finestra della camicia intera (`dettagli.py finestre`): trama, maschera e zone in più."""
+    U = os.path.join(uscita, 'opzioni')
+    info = json.load(open(os.path.join(dettagli_lavoro, f'finestra-{chi}.json')))
+    apri = lambda passata: cv2.imread(os.path.join(dettagli_lavoro, f'finestra-{chi}-{passata}.png'), cv2.IMREAD_UNCHANGED)
+    tr, mp = apri('trama'), apri('mappa')
+    r0, volte = info['riquadro'], info['volte']
+    w, h = (r0[2] - r0[0]) * volte, (r0[3] - r0[1]) * volte
+    # (Blender arrotonda il bordo del riquadro: può uscire una riga in più, o una in meno, che si ripete)
+    def giusta(im):
+        assert im.shape[0] >= h - 2 and im.shape[1] >= w - 2 and h % 2 == 0 and w % 2 == 0, (im.shape, w, h)
+        im = cv2.copyMakeBorder(im, 0, max(0, h - im.shape[0]), 0, max(0, w - im.shape[1]), cv2.BORDER_REPLICATE)
+        return im[:h, :w]
+    tr, mp = liscia(giusta(tr)), giusta(mp)
+    nome = 'finestra-' + chi.replace('_', '-')
+    voce = {'trama': f'{nome}-trama.png', 'maschera': f'{nome}-maschera.png', 'riquadro': r0, 'volte': volte}
+    larga, alta = T.LARGA, T.ALTA
+    T.LARGA, T.ALTA = w // 2, h // 2
+    try:
+        r = [0, 0, w // 2, h // 2]
+        a = T.impacchetta(tr, r, os.path.join(U, voce['trama']))
+        b = T.maschera(tr, T.zone(mp), r, os.path.join(U, voce['maschera']))
+        z2 = zone_camicia(mp, info['dove'] == 'collo')
+        c = 0
+        if z2.any():
+            voce['zone'] = f'{nome}-zone.png'
+            c = pannello_zone(tr, z2, r, os.path.join(U, voce['zone']))
+    finally:
+        T.LARGA, T.ALTA = larga, alta
+    print(f"{nome}: trama {a // 1024} KB, maschera {b // 1024} KB, zone {c // 1024} KB")
+    return voce
+
+
 def segni(colli_lavoro, uscita, asola_mm):
     """In opzioni.json: i bottoni del davanti (centri, in punti del fotogramma) e l'asola come si vede sotto ogni
     bottone (in punti del fotogramma dal centro del bottone), per i segni piccoli sulla camicia intera."""
@@ -163,7 +238,7 @@ def segni(colli_lavoro, uscita, asola_mm):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('colli_lavoro'); ap.add_argument('dettagli_lavoro'); ap.add_argument('uscita')
-    ap.add_argument('--solo', default='zone,polsino,bottone')
+    ap.add_argument('--solo', default='zone,polsino,bottone,finestre')
     a = ap.parse_args()
     quali = [x for x in a.solo.split(',') if x]
     file = os.path.join(a.uscita, 'opzioni', 'trame.json')
@@ -174,12 +249,20 @@ def main():
     for nome in ('polsino', 'bottone'):
         if nome in quali:
             t['primi'][nome] = primo_piano(nome, a.dettagli_lavoro, a.uscita)
+    if 'finestre' in quali:
+        t['finestre'] = {}
+        for f in sorted(os.listdir(a.dettagli_lavoro)):
+            if f.startswith('finestra-') and f.endswith('.json'):
+                chi = f[len('finestra-'):-len('.json')]
+                t['finestre'][chi] = finestra(chi, a.dettagli_lavoro, a.uscita)
     if 'bottone' in quali:
         segni(a.colli_lavoro, a.uscita, json.load(open(os.path.join(a.dettagli_lavoro, 'bottone.json')))['asola'])
     # i primi piani anche in opzioni.json (la foto e il suo riquadro: servono anche dove la scheda grafica non c'è)
     fo = os.path.join(a.uscita, 'opzioni', 'opzioni.json')
     o = json.load(open(fo))
     o['primi'] = {n: {k: v[k] for k in ('foto', 'riquadro', 'volte', 'centro') if k in v} for n, v in t['primi'].items()}
+    # (e il riquadro di ogni finestra: lo zoom ci deve stare dentro)
+    o['finestre'] = {n: v['riquadro'] for n, v in t.get('finestre', {}).items()}
     with open(fo, 'w') as f:
         json.dump(o, f, ensure_ascii=False, separators=(',', ':'))
         f.write('\n')

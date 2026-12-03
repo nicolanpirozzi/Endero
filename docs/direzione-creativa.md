@@ -556,13 +556,13 @@ Parole del proprietario (25 novembre, sera): «Dividi così la configurazione a 
 | Tessuto | una finestra con i campioni (filtri per tipo, colore, disegno, ricerca per nome) | la camicia prende il tessuto scelto |
 | Collo | menu a tendina: Italiano, Francese, Mezzo francese, Small, Button down, Small button down, Coreano, Diplomatico, Club (Small e Club tolti il 26 novembre, tornati il 28 con lo Small button down: «Aggiungere 3 colli a quelli attuali») | il collo cambia |
 | Taschino | sì / no; se sì, il suo tessuto dalla stessa finestra | compare il taschino, nel suo tessuto |
-| Asola colorata | sì / no; se sì, un colore da una griglia | |
+| Asola colorata | sì / no; se sì, un colore da una griglia | dal 3 dicembre: sotto ogni bottone del davanti l'asola prende il colore, e mentre la si sceglie si vede da vicino un bottone con la sua asola (punto 17) |
 | Bottone | Tinta su tinta, Contrasto, Personalizzato (prima «Ordine minimo: 100 pezzi», poi 600; dal 29 novembre solo su richiesta: sotto il Bottone compare il riquadro per l'offerta dedicata e l'ordine online si ferma) | |
-| Filato bottone | un colore dalla griglia (facoltativo) | «Non cambia 3d» |
+| Filato bottone | un colore dalla griglia (facoltativo) | «Non cambia 3d» fino al 3 dicembre; da allora il filo dei bottoni prende il colore, e si vede da vicino, cucito «a zampa di gallina» (punto 17) |
 | Iniziali | sì / no; se sì posizione (polso, collo, lato cuore), al più 3 lettere e il colore del filo (i 21 colori del filo; dal 27 novembre, «Lo sceglie il cliente») | le lettere compaiono nel punto scelto, ricamate con il filo scelto (blu Endero finché non si sceglie) |
-| Interno collo, Interno polso | standard / personalizzato; se personalizzato, il suo tessuto | non cambiano («così semplifichiamo») |
+| Interno collo, Interno polso | standard / personalizzato; se personalizzato, il suo tessuto | non cambiavano («così semplifichiamo», 26 novembre); dal 3 dicembre sì: la fascetta interna dietro la nuca prende il suo tessuto anche sulla camicia intera, l'interno del polso si vede da vicino con il polsino risvoltato (punto 17) |
 | Polsino | standard / personalizzato; se personalizzato, il suo tessuto | i polsini prendono il loro tessuto («Polsino invece sì cambia tessuto nel 3d») |
-| Fintone bottoni | standard / personalizzato; se personalizzato, il suo tessuto (voce nuova del 3 dicembre: la striscia davanti con i bottoni; conta come personalizzazione, «Sì, come le altre») | il proprietario lo vuole vedere sulla camicia, senza zoom (3 dicembre) |
+| Fintone bottoni | standard / personalizzato; se personalizzato, il suo tessuto (voce nuova del 3 dicembre: la striscia davanti con i bottoni; conta come personalizzazione, «Sì, come le altre») | la striscia davanti prende il suo tessuto sulla camicia intera, senza zoom (3 dicembre, punto 17) |
 
 Nel passo Camicia non ci sono zoom né contorni delle parti (26 novembre: «quando sono nella sezione CAMICIA, non ci sono zoom e evidenziamenti»; il 25 li aveva chiesti, per un giorno ci sono stati). Dal 3 dicembre lo zoom torna solo per interno collo, interno polso, asola colorata, filato bottone e iniziali, e resta finché si cambia voce (proprietario); per il fintone no. Quando una scelta fa aspettare (la prima volta che si sceglie un tessuto si scarica la mappa della camicia) compare una rotella, parole sue: «ruota caricamento come filo che cuce con scritto sotto "Dacci un minuto, stiamo cucendo le ultime parti"»; se il cambio è svelto (meno di un terzo di secondo) non compare. «Colori ricamo carré» è tolto («Elimina per ora»). Note, fintone bottoni e carré, che stavano nel foglio di carta, restano fuori («Sì, tolti tutti e tre», 26 novembre); il fintone è tornato il 3 dicembre (vedi la tabella). «Asola» in pagina si chiama «Asola colorata» **(da confermare)**. La griglia dei colori del filo (21 colori) è nostra **(da confermare)**. Bottone personalizzato sotto i 100 pezzi: «Continua» si ferma con l'avviso (scelta sua, 26 novembre).
 
@@ -649,3 +649,36 @@ Restano, segnalate e non fatte (nessuna blocca un ordine): gli avvisi per i lett
 
 La quinta dimensione, **la camicia che cambia con le scelte**, è stata rivista la sera del 26 e la notte dopo, sulla versione nuova (il tessuto che colora la camicia): prima il codice, poi il browser. Cosa hanno trovato e cosa è stato corretto è scritto sopra, in «Il tessuto che colora la camicia».
 
+## 17. I dettagli che si vedono sulla camicia (dal 3 dicembre 2026)
+
+**Cosa ha chiesto il proprietario.** «Ci sono due elementi nel configuratore che mi vorrei far vedere quando cambio tessuto… interno collo, interno polsino e fintone bottoni (questo non c'è ancora ma dobbiam inserirlo, il fintone è la striscia di tessuto dove ci sono i bottoni). Per interno collo puoi fare uno zoom quando lo seleziono e quando cambio il tessuto, stessa cosa per interno polsino (qui oltre zoom devi aprire anche il polsino, altrimenti non si vede). Per il fintone invece non serve lo zoom. Inoltre vorrei far vedere anche come cambia il colore l'asola e il filato dei bottoni, anche qui farei zoom.» Supera, solo per queste voci, due scelte del 26 novembre: «interno collo e interno polso non cambiano» e «nel passo Camicia niente zoom».
+
+**Le sue scelte** (domande a risposta multipla, 3 dicembre):
+
+- *Fintone* = «la striscia davanti» con i bottoni (su internet la parola non si trova: è il cannoncino; confermato sull'immagine). Voce nuova «Fintone bottoni», standard o con il suo tessuto, nona personalizzazione nel prezzo («Sì, come le altre»: 150 € con tutte e nove). Senza zoom.
+- *Interno collo* = «la fascetta interna» dietro la nuca. Con zoom.
+- *Interno polso*: con zoom, e il polsino «risvoltato all'insù».
+- *Asola colorata*: «tutte quelle davanti». Con zoom.
+- *Filato bottone*: con zoom, bottoni cuciti «a zampa di gallina». Il bottone «resta madreperla».
+- *Sul telefono* lo zoom è un «riquadro fisso in alto», come nelle Misure. Lo zoom resta «finché cambio voce». Zoom «anche [per] le iniziali».
+
+**Come si vede.**
+
+- *Sulla camicia intera*: il fintone e l'interno del collo prendono il loro tessuto; con un colore scelto, sotto ogni bottone del davanti c'è il segno dell'asola e sul bottone quello del filo (piccoli: a quella grandezza sono pochi punti).
+- *Da vicino*, mentre si sta nella voce: interno collo e iniziali sono uno zoom sulla camicia intera (la camicia nitida, tinta lì dentro alla grandezza che serve); interno polso è un primo piano del polsino risvoltato; asola e filato sono un primo piano di un bottone del petto, con l'asola verticale sotto e il filo a zampa di gallina. Senza una posizione scelta le iniziali non hanno zoom; scelta la posizione, lo zoom va lì anche prima di scrivere le lettere.
+- *Sul computer* (dove la camicia resta accanto al riquadro) è lo zoom del palco, lo stesso della guida alle misure, con sopra la vista nitida; la vista è più larga di ciò che lo zoom inquadra, così i suoi bordi sfumati cadono fuori dallo schermo o sotto il riquadro. *Su telefono, tablet e finestre strette* è un riquadro fisso sotto la testata: un tocco lo chiude, e torna alla scelta dopo; la voce che si sta scegliendo non resta sotto il riquadro.
+
+**Com'è fatto.**
+
+- `src/configuratore/scheda.js` dice quale parte è in vista con l'avviso `endero:parte` (le voci con lo zoom portano `data-parte`); `dettagli.js` decide dove mostrarla (palco o riquadro) e quando; `vesti.js` fa le viste (`vista`, `riquadroDi`) e tinge fintone e interno collo sulla camicia intera; `guida.js` presta lo zoom del palco (`inquadra`, `lascia`); `tinta.js` ha due cose in più: una seconda passata per le «zone in più» (fintone e interno collo, o le tinte unite dei fili) e la «finestra» (tingere solo un pezzo, con una foto più grande della trama).
+- File in `public/camicia/opzioni/`: `zone-base.png` e `zone-collo-*.png` (dove stanno fintone e interno collo sulla camicia intera); `primo-polsino.*` e `primo-bottone.*` (i due primi piani: foto bianca, trama, maschera, e per il bottone le zone dei fili); `finestra-*.png` (dodici finestre della camicia intera calcolate più fitte, otto volte il fotogramma: il collo per ciascuno dei nove colli, il petto dal lato del cuore con e senza taschino, il polso). Le finestre servono perché la trama della camicia intera, ingrandita dieci volte, dava righe mosse. Si scaricano solo quando si guarda quella parte (circa 400 KB per un collo, 260 per il polsino).
+- Strumenti in `camicia/opzioni/`: `dettagli.py` (Blender: `zone`, `polsino`, `bottone`, `finestre`; il polsino si risvolta sul modello, il bottone ha asola e filo modellati) e `primi.py` (impacchetta per il sito e aggiorna `trame.json` e `opzioni.json`). Dove la stoffa si vede quasi di taglio (la schiena guardata da dentro il collo) le facce del modello fanno ballare la posizione nel cartamodello: `liscia` in `primi.py` la media dentro ogni pezzo, mai a cavallo di una cucitura.
+
+        <venv>/bin/python -I camicia/opzioni/dettagli.py zone|polsino|bottone|finestre <file .blend> <cartella di lavoro> [--campioni 96]
+        <venv>/bin/python -I camicia/opzioni/primi.py <cartella di lavoro dei colli> <cartella di lavoro dei dettagli> public/camicia
+
+- Controlli: `tools/prova-vesti.js`, parte 10 (camicia intera, ogni vista su computer e telefono, finestra che si stringe, gesti in fretta, movimento ridotto, senza scheda grafica, un file che non arriva) e `tools/prova-configuratore.js` (gli avvisi `endero:parte`, le iniziali da vicino).
+
+**Limiti e scelte nostre, da fargli vedere.** I campioni dei tessuti sono fotografie di cartelle colori: nel primo piano del bottone, che è il più ingrandito, un rigato risulta morbido (è il limite delle foto, non del calcolo). Senza scheda grafica, con un tessuto o un colore scelto, non si mostra un primo piano bianco che direbbe il falso: resta lo zoom sulla camicia com'è. Di spalle e durante la guida alle misure la camicia resta bianca, come prima. Scelte nostre: il nome «Fintone bottoni», il filo dei bottoni bianco e l'asola tono su tono finché non si sceglie un colore, il tocco che chiude il riquadro sul telefono, quanto è stretto ogni zoom.
+
+**A che punto è.** Prima una versione di prova a qualità ridotta sull'anteprima (i due primi piani calcolati con 24 campioni), come vuole la regola sul movimento; con il suo ok il calcolo definitivo (96 campioni), una revisione indipendente e poi endero.men.

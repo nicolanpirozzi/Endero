@@ -662,7 +662,7 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     // asola, filato bottone, iniziali, interno collo e interno polso, non per il fintone; dal 2026-11-28 i colli sono
     // nove: tornano Small e Club, e c'è lo Small button down)
     controlla(`${formato}: nel passo Camicia hanno una parte da mettere in vista asola, filato, iniziali, interno collo e interno polso (il fintone no), e i colli sono nove, nell'ordine del proprietario`, a.parti.join() === 'asola,filato,iniziali,interno_collo,interno_polso' && a.iniziali === 'iniziali' && a.colli.join() === 'italiano,francese,mezzo_francese,small,button_down,small_button_down,coreano,diplomatico,club', `${a.parti.join()} | ${a.colli.join()}`);
-    controlla(`${formato}: all'avvio la camicia riceve le scelte (collo italiano, niente taschino, niente iniziali, nessun tessuto né colore delle parti)`, a.camicia.length === 1 && JSON.stringify(a.camicia[0]) === JSON.stringify({ collo: 'italiano', taschino: false, iniziali: null, tessuto: '', taschino_tessuto: '', polsino_tessuto: '', fintone_tessuto: '', interno_collo_tessuto: '', interno_polso_tessuto: '', asola_colore: '', filato_colore: '' }), JSON.stringify(a.camicia));
+    controlla(`${formato}: all'avvio la camicia riceve le scelte (collo italiano, niente taschino, niente iniziali, nessun tessuto né colore delle parti)`, a.camicia.length === 1 && JSON.stringify(a.camicia[0]) === JSON.stringify({ collo: 'italiano', taschino: false, iniziali: null, tessuto: '', taschino_tessuto: '', polsino_tessuto: '', fintone_tessuto: '', interno_collo_tessuto: '', interno_polso_tessuto: '', asola_colore: '', filato_colore: '', iniziali_posto: '' }), JSON.stringify(a.camicia));
     const avvio = await page.evaluate(() => ({ avvisi: window.__parte.length, attiva: document.querySelector('form[data-configuratore]').dataset.parte ?? null }));
     controlla(`${formato}: all'avvio nessun avviso della parte (nemmeno null) e nessuna parte attiva`, avvio.avvisi === 0 && avvio.attiva === null, JSON.stringify(avvio));
     controlla(`${formato}: i passi non ancora fatti non si aprono dai nomi in cima`, a.futuri);
@@ -815,10 +815,20 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await sceglieRadio(page, 'iniziali', 'si');
     a = await page.evaluate(() => ({ sotto: !document.querySelector('[data-se="iniziali"]').hidden, camicia: window.__camicia.at(-1).iniziali }));
     controlla(`${formato}: «Iniziali: Sì» mostra posizione e lettere; senza posizione niente iniziali sulla camicia`, a.sotto && a.camicia === null, JSON.stringify(a));
+    await page.waitForTimeout(700);
+    a = await page.evaluate(() => ({ palco: 'dettaglio' in document.querySelector('.configura__palco').dataset, scatola: !!document.querySelector('.dettaglio-lente:not([hidden])') }));
+    controlla(`${formato}: senza una posizione scelta, niente da guardare da vicino`, !a.palco && !a.scatola, JSON.stringify(a));
     await sceglieRadio(page, 'iniziali_posizione', 'polso');
     await page.fill('#campo-iniziali_lettere', 'np');
-    a = await page.evaluate(() => ({ camicia: window.__camicia.at(-1).iniziali, lente: !!document.querySelector('.misura-lente:not([hidden])'), zoom: document.querySelector('.configura__palco').style.getPropertyValue('--zoom') }));
-    controlla(`${formato}: posizione «polso» e «np»: la camicia riceve { polso, NP }, senza zoom né riquadri`, JSON.stringify(a.camicia) === JSON.stringify({ posizione: 'polso', lettere: 'NP', colore: '' }) && !a.lente && !a.zoom, JSON.stringify(a));
+    // (dal 2026-12-03 le iniziali si guardano da vicino mentre si scelgono, «anche le iniziali»: lo zoom sul palco dove
+    // la camicia resta accanto al riquadro, il riquadro fisso in alto sul telefono; mai la lente delle misure)
+    const daVicino = () => page.evaluate(() => {
+      const palco = document.querySelector('.configura__palco');
+      return { palco: 'dettaglio' in palco.dataset && !!palco.style.getPropertyValue('--zoom'), scatola: !!document.querySelector('.dettaglio-lente:not([hidden]) canvas'), lente: !!document.querySelector('.misura-lente:not([hidden])') };
+    });
+    await page.waitForFunction(() => 'dettaglio' in document.querySelector('.configura__palco').dataset || document.querySelector('.dettaglio-lente:not([hidden]) canvas'), null, { timeout: 10000 }).catch(() => {});
+    a = { camicia: await page.evaluate(() => window.__camicia.at(-1).iniziali), ...(await daVicino()) };
+    controlla(`${formato}: posizione «polso» e «np»: la camicia riceve { polso, NP } e le iniziali si vedono da vicino (${a.palco ? 'zoom sul palco' : 'riquadro fisso in alto'}), senza la lente delle misure`, JSON.stringify(a.camicia) === JSON.stringify({ posizione: 'polso', lettere: 'NP', colore: '' }) && !a.lente && a.palco !== a.scatola, JSON.stringify(a));
     await sceglieRadio(page, 'iniziali_posizione', 'cuore');
     a = await page.evaluate(() => window.__camicia.at(-1).iniziali);
     controlla(`${formato}: cambiando posizione la camicia riceve «cuore»`, a?.posizione === 'cuore', JSON.stringify(a));

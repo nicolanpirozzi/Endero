@@ -171,8 +171,12 @@ export function dettagli(palco, G, V) {
     if (modo === 'scatola') chiudiScatola();
     modo = '';
   }
+  // (finché non si guarda una parte non si scarica nulla; alla prima, anche le foto degli altri primi piani: il
+  // prossimo zoom è pronto subito. Non con il risparmio dati)
+  let anticipate = false;
   document.addEventListener('endero:parte', (e) => {
     const p = e.detail?.parte || null;
+    if (p && !anticipate && !navigator.connection?.saveData) { anticipate = true; setTimeout(() => V.anticipa?.(), 1200); }
     parte = p;
     campo = p ? e.detail.campo || null : null;
     nascosta = false;
@@ -207,7 +211,4 @@ export function dettagli(palco, G, V) {
   const testata = document.querySelector('[data-testata]');
   if (testata) new MutationObserver(riposa).observe(testata, { attributes: true, attributeFilter: ['data-stato'] });
   addEventListener('scroll', () => { if (scrollY < 200) riposa(); }, { passive: true });
-
-  // i primi piani si scaricano quando la pagina è ferma: lo zoom poi è pronto subito (non con il risparmio dati)
-  if (!navigator.connection?.saveData) (window.requestIdleCallback || ((f) => setTimeout(f, 3000)))(() => V.anticipa?.(), { timeout: 6000 });
 }

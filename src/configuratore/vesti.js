@@ -206,7 +206,7 @@ function coloreMedio(id, img) {
 const FILO_BOTTONE = '#f6f3ec';
 // Le parti che si guardano da vicino prese dalla camicia intera: quanto è larga la finestra (punti del fotogramma;
 // `vicino`: sul telefono, dove il riquadro è piccolo, si va più sotto)
-const FINESTRE = { interno_collo: { largo: 150, vicino: 118 }, iniziali: { largo: 60, vicino: 42 } };
+const FINESTRE = { interno_collo: { largo: 150, vicino: 118 }, iniziali: { largo: 136, vicino: 68 } };
 // Dove guardare in un primo piano quando il riquadro che lo mostra lo ritaglia (telefono): frazioni della foto
 const FUOCO = { polsino: [0.42, 0.46], bottone: [0.5, 0.52] };
 const MARGINE = 24;
@@ -240,6 +240,26 @@ async function perTingere(sc, st, bianchi, T) {
       base: zonaBase, tessere: inPiu.map((id, k) => tessera(id, campioniInPiu[k], T)),
       pezzi: trZone.map((p, k) => ({ img: zonePezzi[k], x: (p.riquadro[0] - T.base.riquadro[0]) * 2, y: (p.riquadro[1] - T.base.riquadro[1]) * 2 })),
     } : null,
+  };
+}
+/** Lo stesso per una finestra calcolata a parte (trame.json, `finestre`): la sua trama, la sua maschera, le sue zone.
+ *  Lì il collo e il taschino ci sono già: nessun pezzo da metterle sopra. */
+async function perFinestra(PF, chi, st, T) {
+  const tessere = [st.corpo, st.polsino, st.taschino];
+  const inPiu = [st.fintone, st.internoCollo, ''];
+  const conZone = !!PF.zone && inPiu.some(Boolean);
+  const [base, maschera, zona, campioni, campioniInPiu] = await Promise.all([
+    immagine(T.file(PF.trama)), immagine(T.file(PF.maschera)), conZone ? immagine(T.file(PF.zone)) : null,
+    Promise.all(tessere.map((id) => (id ? immagine(T.stoffa(id)) : null))),
+    Promise.all(inPiu.map((id) => (conZone && id ? immagine(T.stoffa(id)) : null))),
+  ]);
+  if (!base || !maschera || tessere.some((id, k) => id && !campioni[k])) return null;
+  if (conZone && (!zona || inPiu.some((id, k) => id && !campioniInPiu[k]))) return null;
+  return {
+    base, maschera, chiave: 'finestra:' + chi, pezzi: [],
+    tessere: tessere.map((id, k) => tessera(id, campioni[k], T)),
+    alMetroUv: T.al_metro_uv, alMetro: (T.al_metro * PF.volte) / 2,
+    zone: conZone ? { base: zona, pezzi: [], tessere: inPiu.map((id, k) => tessera(id, campioniInPiu[k], T)) } : null,
   };
 }
 /**
@@ -811,16 +831,34 @@ export function vesti(palco, camicia) {
   /** Il centro di una parte presa dalla camicia intera, in punti del fotogramma (null: non c'è niente da inquadrare). */
   function centroDi(parte, sc) {
     if (parte === 'interno_collo') return D.interno_collo?.centro || [718.8, 268];
-    const pos = sc.iniziali?.posizione || sc.posto || 'polso';
+    // (le iniziali: dove si è scelto di metterle, anche prima di scriverle; senza un posto non c'è niente da inquadrare)
+    const pos = sc.iniziali?.posizione || sc.posto;
+    if (!pos) return null;
     return ((pos === 'collo' && D.colli?.[sc.collo]?.iniziali) || D.iniziali?.[pos])?.centro || null;
   }
   /** La finestra del fotogramma [x0, y0, x1, y1] intorno a una parte: della forma `aspetto`, dentro la camicia nitida
    *  (e dentro la trama, che è un po' più stretta). */
-  function finestraDi(parte, sc, o) {
-    const c = centroDi(parte, sc), F = FINESTRE[parte];
+  /** Quale finestra calcolata a parte copre la parte (trame.json, `finestre`): il collo con il collo scelto, il petto
+   *  con o senza taschino, il polso. */
+  function qualeFinestra(parte, sc) {
+    const pos = parte === 'interno_collo' ? 'collo' : sc.iniziali?.posizione || sc.posto;
+    if (pos === 'collo') return 'collo-' + (sc.collo && D.colli?.[sc.collo] !== undefined ? sc.collo : D.base?.collo || 'italiano');
+    if (pos === 'cuore') return sc.taschino ? 'cuore-taschino' : 'cuore';
+    return 'polso';
+  }
+  /** Fin dove può arrivare la vista di una parte: dentro la camicia nitida (e la trama, un po' più stretta) e dentro la
+   *  finestra calcolata a parte, che è poco più grande di ciò che serve. */
+  function limiti(parte, sc) {
     const N = (palco.dataset.nitidaRiquadro || '').split(' ').map(Number);
-    if (!c || !F || N.length !== 4 || !palco.dataset.nitida) return null;
+    if (N.length !== 4 || !palco.dataset.nitida) return null;
     const lim = [Math.max(N[0], 452), Math.max(N[1], 0), Math.min(N[2], 961), Math.min(N[3], 944)];
+    const P = D.finestre?.[qualeFinestra(parte, sc)];
+    if (P) { lim[0] = Math.max(lim[0], P[0]); lim[1] = Math.max(lim[1], P[1]); lim[2] = Math.min(lim[2], P[2]); lim[3] = Math.min(lim[3], P[3]); }
+    return lim;
+  }
+  function finestraDi(parte, sc, o) {
+    const c = centroDi(parte, sc), F = FINESTRE[parte], lim = limiti(parte, sc);
+    if (!c || !F || !lim) return null;
     const aspetto = Math.min(3, Math.max(0.6, +o.aspetto || 1.3));
     const w = Math.min(o.vicino ? F.vicino : F.largo, lim[2] - lim[0]), h = Math.min(w / aspetto, lim[3] - lim[1]);
     const x0 = Math.round(Math.min(Math.max(c[0] - w / 2, lim[0]), lim[2] - w)), y0 = Math.round(Math.min(Math.max(c[1] - h / 2, lim[1]), lim[3] - h));
@@ -873,9 +911,13 @@ export function vesti(palco, camicia) {
   /** Una finestra della camicia intera, da vicino: la camicia nitida (quattro volte l'immagine ferma) con il suo collo
    *  e il suo taschino, tinta lì dentro alla grandezza che serve, e sopra i segni di asola e filo e le iniziali. */
   async function vistaFinestra(parte, sc, o) {
-    const R = finestraDi(parte, sc, o);
-    if (!R) return null;
+    const Z = finestraDi(parte, sc, o);
+    if (!Z) return null;
     const N = palco.dataset.nitidaRiquadro.split(' ').map(Number);
+    // Sul palco la vista è più larga di ciò che lo zoom inquadra: i suoi bordi sfumati cadono fuori dallo schermo, o
+    // sotto il riquadro del modulo, e la camicia ingrandita che sta sotto (meno fitta) non si vede
+    const lim = limiti(parte, sc), mx = o.vicino ? 0 : Math.round((Z[2] - Z[0]) * 0.3), my = o.vicino ? 0 : Math.round((Z[3] - Z[1]) * 0.3);
+    const R = [Math.max(lim[0], Z[0] - mx), Math.max(lim[1], Z[1] - my), Math.min(lim[2], Z[2] + mx), Math.min(lim[3], Z[3] + my)];
     const [x0, y0, x1, y1] = R, w = x1 - x0, h = y1 - y0;
     const conTessuto = !!(sc.tessuto || sc.polsino_tessuto || (sc.taschino && sc.taschino_tessuto) || sc.fintone_tessuto || sc.interno_collo_tessuto);
     const T = conTessuto ? await leggiTrame(palco) : null;
@@ -883,14 +925,16 @@ export function vesti(palco, camicia) {
     const voluto = risolvi(sc, D);
     const pezzi = ['collo', 'taschino'].map((n) => voluto[n]).filter(Boolean);
     const grande = D.taglie[D.taglie.length - 1];
+    // (la trama: quella della finestra calcolata a parte, più fitta; se manca, quella della camicia intera)
+    const PF = T?.finestre?.[qualeFinestra(parte, sc)];
     const [nitida, fotoPezzi, come] = await Promise.all([
       immagine(palco.dataset.nitida), Promise.all(pezzi.map((p) => immagine(D.indirizzo(p.file, grande)))),
-      st && !st.soloPolso ? perTingere(sc, st, voluto, T) : null,
+      st && !st.soloPolso ? (PF ? perFinestra(PF, qualeFinestra(parte, sc), st, T) : perTingere(sc, st, voluto, T)) : null,
     ]);
     if (!nitida || fotoPezzi.some((p) => !p)) return null;
     if (conTessuto && st && !st.soloPolso && !come) return null;
     // quanti punti della tela per punto del fotogramma: quanti ne chiede lo schermo, fra 4 (la camicia nitida) e 20
-    const s = Math.min(20, Math.max(4, (+o.punti || 900) / w), 2400 / Math.max(w, h));
+    const s = Math.min(20, Math.max(4, (+o.punti || 900) / (Z[2] - Z[0])), 2600 / Math.max(w, h));
     const k = nitida.naturalWidth / (N[2] - N[0]);
     const bianca = document.createElement('canvas');
     bianca.width = Math.round(w * s); bianca.height = Math.round(h * s);
@@ -901,8 +945,9 @@ export function vesti(palco, camicia) {
     let tela = bianca;
     if (come) {
       const tingi = T.macchina();
-      const B = T.base.riquadro;
-      tela = tingi ? tingi({ foto: bianca, ...come, finestra: [x0 - B[0], y0 - B[1], x1 - B[0], y1 - B[1]] }) : null;
+      // (in punti della trama: quella della finestra è `volte / 2` volte il fotogramma)
+      const B = PF ? PF.riquadro : T.base.riquadro, m = PF ? PF.volte / 2 : 1;
+      tela = tingi ? tingi({ foto: bianca, ...come, finestra: [(x0 - B[0]) * m, (y0 - B[1]) * m, (x1 - B[0]) * m, (y1 - B[1]) * m] }) : null;
       bianca.width = 0;
       if (!tela) return null;
     }

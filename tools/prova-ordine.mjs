@@ -175,7 +175,14 @@ const dipende = [
 ];
 for (const [nome, pezzo, atteso] of dipende) controlla(`${nome}: scelto senza il suo campo → errore su ${atteso}`, chiavi(errori(ordineCon(pezzo))) === atteso, chiavi(errori(ordineCon(pezzo))));
 for (const nome of ['taschino', 'asola', 'iniziali']) controlla(`${nome}: né sì né no → errore`, !!errori(ordineCon({ [nome]: 'forse' }))[nome]);
-for (const nome of ['interno_collo', 'interno_polso', 'polsino', 'fintone']) controlla(`${nome}: né standard né personalizzato → errore`, !!errori(ordineCon({ [nome]: '' }))[nome]);
+for (const nome of ['interno_collo', 'interno_polso', 'polsino']) controlla(`${nome}: né standard né personalizzato → errore`, !!errori(ordineCon({ [nome]: '' }))[nome]);
+// il fintone è arrivato il 3 dicembre: una pagina rimasta aperta da prima non lo manda, e l'ordine passa lo stesso
+controlla('fintone: un valore sbagliato → errore', !!errori(ordineCon({ fintone: 'altro' })).fintone);
+{
+  const senza = ordineCon({});
+  delete senza.fintone; delete senza.fintone_tessuto;
+  controlla('fintone che manca (pagina di prima del 3 dicembre) → nessun errore, standard, 80 €', !errori(senza).fintone && !errori(ordineCon({ fintone: '' })).fintone && conti(senza).righe[0].prezzo === 80 && ordinePulito(senza).camicie[0].fintone === null, JSON.stringify(errori(senza)));
+}
 controlla('colore dell\'asola inventato: no', !!errori(ordineCon({ asola: 'si', asola_colore: 'oro' })).asola_colore);
 controlla('filato bottone inventato: no; vuoto: sì (è facoltativo)', !!errori(ordineCon({ filato_bottone: 'oro' })).filato_bottone && !errori(ordineCon({ filato_bottone: '' })).filato_bottone);
 controlla('collo inventato: no', !!errori(ordineCon({ collo: 'alla coreana' })).collo);

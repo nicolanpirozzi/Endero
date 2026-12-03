@@ -206,6 +206,9 @@ export function controllaCamicia(d, { tessuti = null } = {}) {
     tra('iniziali_colore', COLORI);
   } else if (d.iniziali !== 'no') e.iniziali = E.scelta;
   for (const nome of ['interno_collo', 'interno_polso', 'polsino', 'fintone']) {
+    // (una pagina rimasta aperta da prima del 3 dicembre non manda il fintone: era standard, e l'ordine non si ferma
+    // su una voce che quella pagina non ha)
+    if (nome === 'fintone' && (d[nome] === undefined || d[nome] === null || d[nome] === '')) continue;
     if (d[nome] === 'personalizzato') tessuto(`${nome}_tessuto`); else if (d[nome] !== 'standard') e[nome] = E.scelta;
   }
   return e;
