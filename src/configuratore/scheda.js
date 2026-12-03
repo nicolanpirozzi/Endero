@@ -770,7 +770,11 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (conParte) mettiParte(conParte.dataset.parte, conParte);
     else if (el.closest('.voce')) mettiParte(null);
   }
-  for (const tipo of ['focusin', 'pointerdown', 'click', 'input', 'change']) form.addEventListener(tipo, (e) => parteDa(e.target), true);
+  // (il dito appoggiato non basta: può essere l'inizio di una strisciata, e scorrere la pagina non è cambiare voce
+  // (revisione del 2026-12-03: la vista da vicino se ne andava scorrendo). Con il mouse sì: lo zoom parte al clic)
+  for (const tipo of ['focusin', 'pointerdown', 'click', 'input', 'change']) {
+    form.addEventListener(tipo, (e) => { if (tipo !== 'pointerdown' || e.pointerType === 'mouse') parteDa(e.target); }, true);
+  }
 
   // Invio in una casella non fa «Continua» (sul telefono lo si preme per chiudere la tastiera, e ci si ritrovava al
   // passo dopo o con tutti gli avvisi accesi): porta alla prossima casella vuota del passo, dall'ultima chiude la tastiera
@@ -788,6 +792,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   // ------------------------------------------------------------------ i passi
   const indice = (id) => PASSI.indexOf(id);
   const testata = () => document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0;
+  /** Dove comincia lo schermo libero: sotto la testata e, sul telefono, sotto il riquadro dei dettagli da vicino
+   *  (dettagli.js), se in quel momento c'è. */
+  const cimaLibera = () => {
+    const lente = document.querySelector('.dettaglio-lente:not([hidden])');
+    return Math.max(testata(), lente ? lente.getBoundingClientRect().bottom : 0, 0) + 16;
+  };
   /** Porta in vista e dà il fuoco a un campo (o al suo primo radio), sopra il fondo con i tasti. */
   function vaiAlCampo(nome) {
     const el = campoDi(nome);
@@ -796,7 +806,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const blocco = el.closest('.voce, .misura, .consenso__riga') || el;
     bersaglio?.focus({ preventScroll: true });
     const r = blocco.getBoundingClientRect();
-    const su = Math.max(testata(), 0) + 16;
+    const su = cimaLibera();
     const giu = (fondo?.getBoundingClientRect().top || innerHeight) - 12;
     if (r.top < su) scorri(r.top - su);
     else if (r.bottom > giu) scorri(Math.min(r.bottom - giu, r.top - su));
@@ -804,7 +814,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   /** Porta in vista un riquadro, sotto la testata e sopra il fondo con i tasti. */
   function portaInVista(blocco) {
     const r = blocco.getBoundingClientRect();
-    const su = Math.max(testata(), 0) + 16;
+    const su = cimaLibera();
     const giu = (fondo?.getBoundingClientRect().top || innerHeight) - 12;
     if (r.top < su) scorri(r.top - su);
     else if (r.bottom > giu) scorri(Math.min(r.bottom - giu, r.top - su));

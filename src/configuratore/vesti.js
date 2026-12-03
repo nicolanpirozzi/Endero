@@ -871,9 +871,24 @@ export function vesti(palco, camicia) {
     D ||= await leggiOpzioni(palco);
     if (!D) return null;
     const sc = ultima || pulisci(null);
+    if (await restaBianca(parte, sc)) return null;
     if (parte === 'interno_polso') return D.primi?.polsino?.riquadro || null;
     if (parte === 'asola' || parte === 'filato') return strettoSu(D.primi?.bottone?.riquadro, o);
     return finestraDi(parte, sc, o);
+  }
+  /** C'è un tessuto o un colore da mostrare sui primi piani calcolati a parte (polsino, bottone)? */
+  const conColore = (sc) => !!(sc.tessuto || sc.polsino_tessuto || sc.fintone_tessuto || sc.interno_polso_tessuto || sc.asola_colore || sc.filato_colore);
+  /** La vista di `parte` resterebbe bianca: c'è un tessuto o un colore da mostrare ma non si può tingere (la scheda
+   *  grafica non c'è, o le trame non arrivano). Allora niente vista e niente zoom: ingrandita trenta volte, la camicia
+   *  bianca è una macchia sfocata (revisione del 2026-12-03). Le iniziali no: sono ricamate sopra, e si vedono. */
+  async function restaBianca(parte, sc) {
+    if (parte === 'iniziali') return false;
+    const serve = parte === 'interno_collo'
+      ? !!(sc.tessuto || sc.polsino_tessuto || (sc.taschino && sc.taschino_tessuto) || sc.fintone_tessuto || sc.interno_collo_tessuto)
+      : conColore(sc);
+    if (!serve) return false;
+    const T = await leggiTrame(palco);
+    return !T?.macchina();
   }
   /** Ciò che lo zoom inquadra del primo piano del bottone: meno del suo riquadro, con la forma dello spazio in cui si
    *  guarda. Così la vista copre tutto il palco e i suoi bordi sfumati cadono fuori dallo schermo: sotto c'è la
@@ -890,8 +905,8 @@ export function vesti(palco, camicia) {
     const P = D.primi?.[nome];
     const foto = P && await immagine(D.file(P.foto));
     if (!foto) return null;
-    const conColore = !!(sc.tessuto || sc.polsino_tessuto || sc.fintone_tessuto || sc.interno_polso_tessuto || sc.asola_colore || sc.filato_colore);
-    const T = conColore ? await leggiTrame(palco) : null;
+    const colore = conColore(sc);
+    const T = colore ? await leggiTrame(palco) : null;
     const PT = T?.primi?.[nome];
     let tela = null;
     if (PT) {
@@ -918,7 +933,7 @@ export function vesti(palco, camicia) {
     }
     // (con un tessuto o un colore scelti, una foto bianca direbbe il falso: meglio niente, e resta lo zoom sulla
     // camicia com'è. Vale anche dove la scheda grafica non c'è e le trame non si leggono)
-    if (conColore && !tela) return null;
+    if (colore && !tela) return null;
     return { tela: tela || copia(foto), riquadro: P.riquadro.slice(), fuoco: FUOCO[nome] || [0.5, 0.5] };
   }
   /** Una finestra della camicia intera, da vicino: la camicia nitida (quattro volte l'immagine ferma) con il suo collo
@@ -981,6 +996,7 @@ export function vesti(palco, camicia) {
       D ||= await leggiOpzioni(palco);
       if (!D) return null;
       const sc = ultima || pulisci(null);
+      if (await restaBianca(parte, sc)) return null;
       if (parte === 'interno_polso') return await vistaPrimo('polsino', sc);
       if (parte === 'asola' || parte === 'filato') return await vistaPrimo('bottone', sc);
       if (parte === 'interno_collo' || parte === 'iniziali') return await vistaFinestra(parte, sc, o);
@@ -1007,10 +1023,10 @@ export function vesti(palco, camicia) {
       if (!F) return null;
       const sc = ultima || pulisci(null);
       // (la stessa regola del primo piano fermo: con una scelta qualunque di colore si tinge, anche di bianco)
-      const conColore = !!(sc.tessuto || sc.polsino_tessuto || sc.fintone_tessuto || sc.interno_polso_tessuto || sc.asola_colore || sc.filato_colore);
-      const T = conColore ? await leggiTrame(palco) : null;
+      const colore = conColore(sc);
+      const T = colore ? await leggiTrame(palco) : null;
       const PT = T?.primi?.polsino?.film;
-      if (conColore && !PT) return null;
+      if (colore && !PT) return null;
       const st = (T && stoffe(sc, T)) || nessuna;
       const ids = [st.corpo, st.polsino, st.internoPolso];
       const [fogli, base, maschera, campioni] = await Promise.all([
@@ -1067,16 +1083,18 @@ export function vesti(palco, camicia) {
     } catch (e) { console.error(e); }
     return null;
   }
-  /** Scarica in anticipo ciò che serve a un primo piano (quando la pagina è ferma): lo zoom poi è pronto subito. */
+  /** Scarica in anticipo ciò che serve al polsino che si risvolta: il primo piano fermo, i fotogrammi del film e, se
+   *  la camicia ha già un tessuto, trama e maschera del film (le trame a quel punto sono già lette). Il film deve
+   *  essere pronto entrando nella voce; dettagli.js lo chiede quando la voce «Interno polso» si avvicina allo schermo. */
   async function prepara0() {
     D ||= await leggiOpzioni(palco);
-    for (const P of Object.values(D?.primi || {})) {
-      immagine(D.file(P.foto));
-      if (P.film && !ridotto.matches) for (const f of P.film.foto) immagine(D.file(f));
-    }
-    // (e, se la camicia ha già un tessuto, trama e maschera del film: le trame a quel punto sono già lette)
+    const P = D?.primi?.polsino;
+    if (!P) return;
+    immagine(D.file(P.foto));
+    if (!P.film || ridotto.matches) return;
+    for (const f of P.film.foto) immagine(D.file(f));
     const sc = ultima || pulisci(null);
-    if (ridotto.matches || !(sc.tessuto || sc.polsino_tessuto || sc.interno_polso_tessuto)) return;
+    if (!(sc.tessuto || sc.polsino_tessuto || sc.interno_polso_tessuto)) return;
     const T = await leggiTrame(palco);
     const PT = T?.primi?.polsino?.film;
     if (PT) { immagine(T.file(PT.trama)); immagine(T.file(PT.maschera)); }

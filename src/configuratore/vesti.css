@@ -265,9 +265,14 @@
   }
 }
 
-/* la rotella «filo che cuce» sta nel livello che si ingrandisce: durante uno zoom così forte coprirebbe tutto */
-.configura__palco[data-dettaglio] .configura__cucitura {
+/* la rotella «filo che cuce» sta nel livello che si ingrandisce: durante uno zoom così forte coprirebbe tutto. Al suo
+   posto, se la vista tarda, ce n'è una fuori dallo zoom (dettagli.js), al centro dello spazio libero */
+.configura__palco[data-dettaglio] .configura__cucitura:not(.dettaglio__attesa) {
   display: none;
+}
+
+.dettaglio__attesa {
+  z-index: 4;
 }
 
 /* --- il riquadro fisso in alto (telefono, tablet, finestre strette): sotto la testata, sopra il modulo */
@@ -299,6 +304,36 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* la rotella «filo che cuce», finché la vista non arriva */
+.dettaglio-lente__attesa {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 8px 44px;
+  background: rgba(9, 23, 62, 0.6);
+  color: #fbf9f4;
+  text-align: center;
+}
+
+.dettaglio-lente__attesa[hidden] {
+  display: none;
+}
+
+.dettaglio-lente__attesa .cucitura__filo {
+  width: 36px;
+  height: 36px;
+}
+
+.dettaglio-lente__attesa p {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-wrap: balance;
 }
 
 /* il segno che un tocco lo chiude */

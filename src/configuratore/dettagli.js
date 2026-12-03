@@ -21,6 +21,11 @@ const COMPARE = 280;           // millisecondi: la vista che compare (la stessa 
 // (oltre, si mostra il polsino già risvoltato: il film si vedrà la prossima volta) e quanto i suoi fotogrammi, una
 // volta comparso il primo (su un telefono lento a tingerli il polsino non resta chiuso ad aspettare)
 const FILM = { durata: 1600, ferma: 240, attesa: 1500, pronti: 2500 };
+const ATTESA = 700;            // millisecondi: se la vista non è ancora pronta compare la rotella «filo che cuce»
+// le parti che hanno un primo piano calcolato a parte: se non arriva non c'è niente da guardare (lo zoom sulla camicia
+// intera, a quell'ingrandimento, è una macchia)
+const PRIMI = new Set(['interno_polso', 'asola', 'filato']);
+const ROTELLA = '<svg class="cucitura__filo" viewBox="0 0 56 56" aria-hidden="true" focusable="false"><circle class="cucitura__giro" cx="28" cy="28" r="21"/><g class="cucitura__ago"><path d="M39.5 6.5 29 31"/><circle cx="37.6" cy="11" r="1.1"/></g></svg><p></p>';
 const pausa = (ms) => new Promise((fatto) => setTimeout(fatto, ms));
 const morbido = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
@@ -129,6 +134,27 @@ export function dettagli(palco, G, V) {
     quadro = el;
     if (vecchio) setTimeout(() => via(vecchio), piano ? 0 : COMPARE + 60);
   }
+  // La rotella «filo che cuce» (quella di vesti.js sta nel livello che si ingrandisce, e durante questi zoom è
+  // spenta): con una rete lenta la vista nitida arriva secondi dopo lo zoom, e intanto si vedeva solo la camicia
+  // sgranata, senza un segno di attesa (revisione del 2026-12-03). Sta al centro dello spazio libero, fuori dallo zoom.
+  let rotella = null, attesaRotella = 0;
+  function aspetta(mio) {
+    clearTimeout(attesaRotella);
+    attesaRotella = setTimeout(() => {
+      if (mio !== turno || modo !== 'palco') return;
+      if (!rotella) {
+        rotella = Object.assign(document.createElement('div'), { className: 'configura__cucitura dettaglio__attesa' });
+        rotella.setAttribute('role', 'status');
+        rotella.innerHTML = ROTELLA;
+        rotella.querySelector('p').textContent = palco.dataset.cucitura || '';
+        palco.append(rotella);
+      }
+      const A = G.area();
+      Object.assign(rotella.style, { left: `${Math.round(A.x + A.w / 2)}px`, top: `${Math.round(A.y + A.h / 2)}px` });
+      rotella.hidden = false;
+    }, ATTESA);
+  }
+  const arrivata = () => { clearTimeout(attesaRotella); if (rotella) rotella.hidden = true; };
   async function apriPalco(p) {
     const mio = ++turno;
     modo = 'palco';
@@ -141,9 +167,13 @@ export function dettagli(palco, G, V) {
     // lo zoom parte subito; la vista nitida compare quando è pronta, di solito mentre lo zoom arriva
     // (fin dove serve: il bottone si guarda più da vicino del limite degli altri zoom)
     const arrivo = G.inquadra(r, 48);
+    aspetta(mio);
     const film = chiediFilm(p, mio);
     const v = await V.vista(p, o);
     if (mio !== turno) { butta(v?.tela); film?.lascia(); return; }
+    arrivata();
+    // (il primo piano non arriva: niente zoom, si torna alla camicia intera; la prossima scelta riprova)
+    if (!v && PRIMI.has(p)) { film?.lascia(); dovuto = false; chiudi(); return; }
     // il film, se c'è: il polsino chiuso compare al posto della vista, lo zoom arriva, e si apre; poi la vista ferma
     const F = v && film ? await film.arriva() : null;
     if (mio !== turno) { butta(v?.tela); film?.lascia(); return; }
@@ -161,12 +191,14 @@ export function dettagli(palco, G, V) {
     await arrivo;
   }
   function chiudiPalco() {
+    arrivata();
     if (quadro) { sfuma(quadro); quadro = null; }
     G?.lascia();
   }
 
   // ------------------------------------------------------------ il riquadro fisso in alto (telefono, tablet)
-  let scatola = null, dentro = null, nascosta = false;
+  let scatola = null, dentro = null, cuce = null, nascosta = false;
+  let entrata = false;           // si è appena entrati in una voce: la prima vista ne porta in vista anche il titolo
   // Il riquadro non ruba il tocco che lo ha fatto comparire. Se compare sotto il dito mentre il gesto non è finito (il
   // dito è ancora giù, o il suo clic deve ancora arrivare: con la pagina indaffarata arriva anche un secondo dopo), quel
   // clic finirebbe sul riquadro: lo chiuderebbe, e la scelta toccata resterebbe senza. Finché il gesto non è finito il
@@ -187,9 +219,18 @@ export function dettagli(palco, G, V) {
     scatola.append(dentro, chiudi);
     // un tocco lo chiude e scopre ciò che copre; torna alla scelta dopo, o cambiando voce. Il fuoco resta dov'è
     for (const tipo of ['pointerdown', 'mousedown']) scatola.addEventListener(tipo, (e) => e.preventDefault());
-    scatola.addEventListener('click', () => { nascosta = true; scatola.hidden = true; });
+    scatola.addEventListener('click', nascondi);
+    // (e mentre la vista non arriva, la rotella «filo che cuce»)
+    cuce = Object.assign(document.createElement('div'), { className: 'dettaglio-lente__attesa' });
+    cuce.innerHTML = ROTELLA;
+    cuce.querySelector('p').textContent = palco.dataset.cucitura || '';
+    cuce.hidden = true;
+    chiudi.before(cuce);
     document.body.append(scatola);
   };
+  const nascondi = () => { if (!scatola || scatola.hidden) return; nascosta = true; scatola.hidden = true; };
+  // chi usa la tastiera lo chiude con Esc (il fuoco resta dov'è); una finestra aperta sopra ha il suo Esc
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) nascondi(); });
   /** Dove comincia lo schermo libero: sotto la barra della promozione e la testata, se in quel momento si vedono. */
   function cima() {
     const vv = window.visualViewport;
@@ -210,15 +251,35 @@ export function dettagli(palco, G, V) {
     Object.assign(scatola.style, { top: `${Math.round(su)}px`, left: `${Math.round((innerWidth - largo) / 2)}px`, width: `${largo}px`, height: `${alto}px` });
     return { largo, alto, fondo: su + alto };
   }
-  /** La voce che si sta scegliendo non resta sotto il riquadro: la pagina scende di quanto serve (a gesto finito). */
+  // Ciò che si sta usando nel passo Camicia (l'ultimo tasto toccato, o la casella in cui si scrive): il riquadro non
+  // deve coprirlo.
+  let usato = null;
+  for (const tipo of ['click', 'focusin', 'input']) {
+    document.addEventListener(tipo, (e) => {
+      const t = e.target;
+      if (t instanceof Element && t.closest('[data-passo="camicia"]')) usato = t.closest('label') || t;
+    }, true);
+  }
+  /** Il riquadro non copre ciò che si sta usando: la pagina scende di quanto serve (a gesto finito). Si chiama quando
+   *  il riquadro compare e quando si entra in una voce, non a ogni vista nuova: mentre si scrivono le iniziali la
+   *  pagina tornava ogni volta alla cima della voce, e la casella finiva sotto la tastiera (revisione del 2026-12-03).
+   *  `conTitolo`: entrando nella voce, anche il suo titolo, se è il riquadro a coprirlo (se era già uscito dallo
+   *  schermo scorrendo, no) e fin dove ciò che si sta usando resta in vista. */
   let attesaVista = 0;
-  function voceInVista() {
+  function voceInVista(conTitolo) {
     clearTimeout(attesaVista);
     attesaVista = setTimeout(() => {
       if (!scatola || scatola.hidden || !campo?.isConnected) return;
+      const vv = window.visualViewport;
       const fondo = scatola.getBoundingClientRect().bottom + 10;
+      const barra = document.querySelector('[data-fondo]');
+      const sopraBarra = barra && barra.getClientRects().length ? barra.getBoundingClientRect().top : Infinity;
+      const giu = Math.min(vv ? vv.offsetTop + vv.height : innerHeight, sopraBarra) - 10;
+      const u = usato?.isConnected && campo.contains(usato) && usato.getClientRects().length ? usato.getBoundingClientRect() : null;
+      let s = u && u.bottom > 0 ? Math.max(0, fondo - u.top) : 0;
       const su = campo.getBoundingClientRect().top;
-      if (su < fondo) scorri(su - fondo);
+      if (conTitolo && su < fondo && su > -8) s = Math.max(s, Math.min(fondo - su, u ? Math.max(0, giu - u.bottom) : Infinity));
+      if (s >= 1) scorri(-s);
     }, 420);
   }
   const guarda = (tela, fuoco) => { tela.style.objectPosition = `${(fuoco[0] * 100).toFixed(1)}% ${(fuoco[1] * 100).toFixed(1)}%`; };
@@ -232,18 +293,30 @@ export function dettagli(palco, G, V) {
     dentro.append(tela);
     if (!piano) { getComputedStyle(tela).opacity; tela.style.opacity = ''; }
     setTimeout(() => { for (const c of vecchie) { c.remove(); butta(c); } }, piano ? 0 : COMPARE + 60);
-    if (nascosta) return;
-    if (scatola.hidden) { scatola.hidden = false; if (gesto) scatola.style.pointerEvents = 'none'; posaScatola(); }
-    voceInVista();
+    cuce.hidden = true;
+    mostraScatola();
   }
+  /** Il riquadro si apre, se non è stato chiuso con un tocco, e la pagina fa posto a ciò che si sta usando. */
+  function mostraScatola() {
+    if (nascosta) return;
+    const compare = scatola.hidden;
+    if (compare) { scatola.hidden = false; if (gesto) scatola.style.pointerEvents = 'none'; posaScatola(); }
+    if (compare || entrata) voceInVista(entrata);
+    entrata = false;
+  }
+  let attesaCuce = 0;
   async function apriScatola(p) {
     const mio = ++turno;
     modo = 'scatola';
     preparaScatola();
     const { largo, alto } = posaScatola();
     const film = chiediFilm(p, mio);
+    // (la vista tarda: il riquadro compare lo stesso, con la rotella, così si capisce che sta arrivando qualcosa)
+    clearTimeout(attesaCuce);
+    attesaCuce = setTimeout(() => { if (mio !== turno || modo !== 'scatola' || nascosta) return; cuce.hidden = false; mostraScatola(); }, ATTESA);
     const v = await V.vista(p, { aspetto: largo / alto, punti: Math.round(largo * fitto()), vicino: true });
     if (mio !== turno) { butta(v?.tela); film?.lascia(); return; }
+    clearTimeout(attesaCuce);
     if (!v) { film?.lascia(); dovuto = false; chiudiScatola(); return; }
     // il film, se c'è: il polsino chiuso, che si apre e si risvolta mentre il riquadro lo segue; poi la vista ferma
     const F = film ? await film.arriva() : null;
@@ -261,8 +334,10 @@ export function dettagli(palco, G, V) {
   }
   function chiudiScatola() {
     clearTimeout(attesaVista);
+    clearTimeout(attesaCuce);
     if (!scatola) return;
     scatola.hidden = true;
+    cuce.hidden = true;
     for (const c of [...dentro.children]) { c.remove(); butta(c); }
   }
 
@@ -278,26 +353,50 @@ export function dettagli(palco, G, V) {
     if (modo === 'scatola') chiudiScatola();
     modo = '';
   }
-  // (finché non si guarda una parte non si scarica nulla; alla prima, anche le foto degli altri primi piani: il
-  // prossimo zoom è pronto subito. Non con il risparmio dati)
-  let anticipate = false;
+  // Il film del polsino deve essere pronto quando si entra in «Interno polso» (oltre `FILM.attesa` si rinuncia), ma
+  // pesa più di un megabyte: si scarica quando quella voce sta per entrare nello schermo e ci resta un momento (non a
+  // chi le passa sopra di corsa, né a chiunque apra uno zoom: revisione del 2026-12-03), e mai mentre la pagina si sta
+  // ancora caricando (su uno schermo alto la voce si vede subito). Non con il risparmio dati né con una rete
+  // lentissima: lì si scarica entrando nella voce, e il film si vede dalla seconda volta.
+  const rete = navigator.connection;
+  const vocePolso = document.querySelector('.voce[data-parte="interno_polso"]');
+  let anticipato = false;
+  if (vocePolso && V.anticipa && 'IntersectionObserver' in window && !rete?.saveData && !/2g/.test(rete?.effectiveType || '')) {
+    let ferma = 0;
+    const vicina = new IntersectionObserver((voci) => {
+      clearTimeout(ferma);
+      if (!voci.at(-1).isIntersecting) return;
+      ferma = setTimeout(() => { vicina.disconnect(); anticipato = true; V.anticipa(); }, 600);
+    }, { rootMargin: '20% 0px' });
+    const osserva = () => setTimeout(() => vicina.observe(vocePolso), 2500);
+    if (document.readyState === 'complete') osserva(); else addEventListener('load', osserva, { once: true });
+  }
   document.addEventListener('endero:parte', (e) => {
     const p = e.detail?.parte || null;
-    if (p && !anticipate && !navigator.connection?.saveData) { anticipate = true; setTimeout(() => V.anticipa?.(), 1200); }
     parte = p;
     campo = p ? e.detail.campo || null : null;
     nascosta = false;
+    entrata = !!p;
     dovuto = !!p;                // si entra in una voce: è il momento del suo film, se ne ha uno
     if (p) apri(p); else chiudi();
   });
   // una scelta nuova mentre la parte è in vista: la vista si rifà (e lo zoom si sposta, se le iniziali cambiano posto)
   let attesa = 0;
+  const rifai = () => { clearTimeout(attesa); attesa = setTimeout(() => { if (parte) apri(parte); }, 60); };
   document.addEventListener('endero:camicia', () => {
+    // (il film si tinge: appena la camicia ha un tessuto servono anche la sua trama e la sua maschera)
+    if (anticipato) V.anticipa();
     if (!parte) return;
     nascosta = false;
-    clearTimeout(attesa);
-    attesa = setTimeout(() => { if (parte) apri(parte); }, 60);
+    rifai();
   });
+  // il riquadro chiuso con un tocco «torna alla scelta dopo», anche quando quella scelta non cambia la camicia
+  // (da «Standard» a «Personalizzato» senza un tessuto: revisione del 2026-12-03)
+  document.addEventListener('change', (e) => {
+    if (!parte || !nascosta || !campo?.contains(e.target)) return;
+    nascosta = false;
+    rifai();
+  }, true);
   // la finestra cambia forma: sul computer lo zoom si rifà; il riquadro del telefono si rimette al suo posto (e passa
   // da un modo all'altro se la camicia ora resta, o non resta più, accanto al riquadro)
   let cambio = 0, larga = innerWidth;

@@ -1203,7 +1203,8 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       await parte(page, 'asola');
       await page.waitForTimeout(2500);
       let s = await stato(page);
-      controlla('senza scheda grafica: con un colore scelto non si mostra un bottone bianco (resta lo zoom sulla camicia)', s.palco && !s.tela, JSON.stringify(s));
+      // (dal 2026-12-03, dopo la revisione: nemmeno lo zoom. Ingrandita trenta volte la camicia bianca è una macchia)
+      controlla('senza scheda grafica: con un colore scelto non si mostra un bottone bianco, e niente zoom sulla camicia bianca', !s.palco && !s.zoom && !s.tela, JSON.stringify(s));
       await parte(page, null);
       await page.waitForTimeout(1200);
       s = await stato(page);

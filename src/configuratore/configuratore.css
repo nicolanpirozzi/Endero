@@ -566,8 +566,9 @@
   visibility: hidden;
 }
 
-/* con una guida aperta l'invito a passarci sopra non c'è */
-.configura__palco[data-guida-aperta] .configura__invito {
+/* con una guida aperta, o un dettaglio da vicino, l'invito a passarci sopra non c'è (la camicia è ferma) */
+.configura__palco[data-guida-aperta] .configura__invito,
+.configura__palco[data-dettaglio] .configura__invito {
   opacity: 0;
   transition-delay: 0ms;
 }
@@ -2744,12 +2745,14 @@ html:not(.js) .configura__fondo {
 }
 
 /* con lo zoom sulla camicia (computer) la camicia bianca passa dietro il riquadro: il vetro si fa più coprente, così
-   le scritte chiare restano leggibili */
+   le scritte chiare restano leggibili. Lo stesso con un dettaglio da vicino: un tessuto chiaro riempie il palco, anche
+   dietro il riquadro (revisione del 2026-12-03: le scritte bianche scendevano a 2,2:1) */
 .configura__scheda {
   transition: background-color 400ms ease-out;
 }
 
-.configura:has(.configura__palco[data-guida-aperta]) .configura__scheda {
+.configura:has(.configura__palco[data-guida-aperta]) .configura__scheda,
+.configura:has(.configura__palco[data-dettaglio]) .configura__scheda {
   background-color: rgba(9, 23, 62, 0.86);
 }
 

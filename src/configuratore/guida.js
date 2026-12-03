@@ -693,5 +693,5 @@ export function guida(palco, camicia) {
     }, 200);
   });
   // per dettagli.js: lo zoom su una parte nel passo Camicia
-  return { sulPalco, area: () => { const A = area(); return { w: A.w, h: A.h }; }, inquadra, lascia, azzera: () => { if (dettaglio) azzeraPalco(); }, libero };
+  return { sulPalco, area, inquadra, lascia, azzera: () => { if (dettaglio) azzeraPalco(); }, libero };
 }
