@@ -145,6 +145,27 @@ def _nel_fotogramma(bpy, punto):
     return [round(q.x * LARGA, 2), round((1 - q.y) * ALTA, 2)]
 
 
+def tipo_del_pezzo(p, co, uv_medio, tasca=()):
+    """Chi è un pezzo del cartamodello (`p`: i suoi punti; `co`: dove stanno nel file, X a destra e Z in alto; `uv_medio`:
+    il posto di ogni pezzo nel cartamodello, per il suo primo punto): colletto il più alto (se c'è ancora), poi il
+    listino; polsini in fondo alle maniche. Lo usa anche dettagli.py."""
+    q = co[p]
+    if tasca and p[0] in tasca:
+        return 'taschino'
+    # colletto e listino si riconoscono dal posto che hanno nel cartamodello (le UV): un colletto ritagliato può
+    # essere in più pezzi (le alette del diplomatico), ma nel cartamodello resta dov'era
+    u, v = uv_medio[p[0]]
+    if 0.24 < u < 0.60 and 0.915 < v < 0.972:
+        return 'colletto'
+    if 0.24 < u < 0.60 and 0.850 < v < 0.892:
+        return 'listino'
+    if 400 < len(p) < 700 and q[:, 2].max() < -0.75 and q[:, 2].min() > -0.87 and abs(q[:, 0]).min() > 0.19:
+        return 'polsino_a' if q[:, 0].mean() < 0 else 'polsino_b'
+    if 700 < len(p) < 900 and abs(q[:, 0]).max() < 0.03:
+        return 'cannoncino'
+    return 'camicia'
+
+
 def mappa(a):
     """Per ogni collo: il fotogramma con un colore per parte, e i punti per le iniziali."""
     import importlib
@@ -175,23 +196,7 @@ def mappa(a):
             somma[l.vertex_index] += uvl[l.index].uv[:]; quante[l.vertex_index] += 1
         uv_punto = somma / np.maximum(quante, 1)[:, None]
         uv_medio = {p[0]: uv_punto[p].mean(0) for p in isole}
-        # chi è chi, dalla posizione nel file: colletto il più alto (se c'è ancora), poi il listino; polsini in fondo alle maniche
-        def tipo(p):
-            q = co[p]
-            if tasca and p[0] in tasca:
-                return 'taschino'
-            # colletto e listino si riconoscono dal posto che hanno nel cartamodello (le UV): un colletto ritagliato può
-            # essere in più pezzi (le alette del diplomatico), ma nel cartamodello resta dov'era
-            u, v = uv_medio[p[0]]
-            if 0.24 < u < 0.60 and 0.915 < v < 0.972:
-                return 'colletto'
-            if 0.24 < u < 0.60 and 0.850 < v < 0.892:
-                return 'listino'
-            if 400 < len(p) < 700 and q[:, 2].max() < -0.75 and q[:, 2].min() > -0.87 and abs(q[:, 0]).min() > 0.19:
-                return 'polsino_a' if q[:, 0].mean() < 0 else 'polsino_b'
-            if 700 < len(p) < 900 and abs(q[:, 0]).max() < 0.03:
-                return 'cannoncino'
-            return 'camicia'
+        tipo = lambda p: tipo_del_pezzo(p, co, uv_medio, tasca)
 
         nomi = list(COLORI)
         me.materials.clear()
