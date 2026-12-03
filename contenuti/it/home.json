@@ -169,14 +169,14 @@
       "iniziali": { "esempio": "EDR", "nome": "iniziali", "dettaglio": "Ricamate sul polso, sul collo o sul cuore" },
       "misure": { "nome": "misure", "dettaglio": "Dalla camicia che ti sta meglio" },
       "dettagli": "E ogni dettaglio",
-      "_dettagli_nomi": "Le personalizzazioni del configuratore dette come le capisce il cliente (le etichette dei campi, «Filato bottone», «Interno collo», sono parole da sarto: revisione del 2026-11-27). Una per campo; due campi con lo stesso nome diventano una voce sola. Un campo che non è qui si vede con la sua etichetta. «fintone» (voce nuova del configuratore, 2026-12-03): «Abbottonatura in un altro tessuto» è un nome nostro, da far vedere al proprietario.",
+      "_dettagli_nomi": "Le personalizzazioni del configuratore dette come le capisce il cliente (le etichette dei campi, «Filato bottone», «Interno collo», sono parole da sarto: revisione del 2026-11-27). Una per campo; due campi con lo stesso nome diventano una voce sola. Un campo che non è qui si vede con la sua etichetta. «fintone» (voce nuova del configuratore, 2026-12-03): «Abbottonatura a contrasto» è un nome nostro, da far vedere al proprietario; deve stare su una riga sola (con «Abbottonatura in un altro tessuto», su due righe, sui portatili bassi la scheda usciva da sotto il selettore: tools/prova-pagine.js).",
       "dettagli_nomi": {
         "taschino": "Taschino",
         "asola": "Asole colorate",
         "bottone": "Bottoni a contrasto",
         "filato_bottone": "Filo dei bottoni",
         "polsino": "Polsini in un altro tessuto",
-        "fintone": "Abbottonatura in un altro tessuto",
+        "fintone": "Abbottonatura a contrasto",
         "interno_collo": "Interno di collo e polsi",
         "interno_polso": "Interno di collo e polsi"
       },
