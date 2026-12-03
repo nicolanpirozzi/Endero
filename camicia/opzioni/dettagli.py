@@ -3,8 +3,8 @@ tessuto… interno collo, interno polsino e fintone bottoni», e come cambiano c
 
     <venv>/bin/python -I camicia/opzioni/dettagli.py zone    <file .blend comprato> <cartella di lavoro> [--solo italiano,coreano]
     <venv>/bin/python -I camicia/opzioni/dettagli.py polsino <file .blend comprato> <cartella di lavoro> [--volte 8] [--campioni 96]
-    <venv>/bin/python -I camicia/opzioni/dettagli.py polsino-film <file .blend comprato> <cartella di lavoro> [--fotogrammi 32] [--volte 4] [--campioni 96]
-    <venv>/bin/python -I camicia/opzioni/dettagli.py bottone <file .blend comprato> <cartella di lavoro> [--volte 16] [--campioni 96]
+    <venv>/bin/python -I camicia/opzioni/dettagli.py polsino-film <file .blend comprato> <cartella di lavoro> [--fotogrammi 30] [--volte 4] [--campioni 48]
+    <venv>/bin/python -I camicia/opzioni/dettagli.py bottone <file .blend comprato> <cartella di lavoro> [--volte 36] [--campioni 96]
 
 `zone` non calcola la luce: per ogni collo scrive mappa2-<collo>.png, il fotogramma a grandezza doppia con un colore
 per parte come `parti.py mappa`, ma con l'interno del collo (la fascetta dietro la nuca, quella che si vede a camicia
@@ -754,7 +754,7 @@ def main():
     ap.add_argument('--passate', default='luce,trama,mappa')
     ap.add_argument('--campioni', type=int, default=96)
     ap.add_argument('--volte', type=int, default=0)
-    ap.add_argument('--fotogrammi', type=int, default=32)
+    ap.add_argument('--fotogrammi', type=int, default=30)
     ap.add_argument('--rifai', action='store_true')
     a = ap.parse_args()
     a.blend = os.path.abspath(a.blend); a.uscita = os.path.abspath(a.uscita)
@@ -770,7 +770,7 @@ def main():
         a.volte = a.volte or 4
         film_polsino(a)
     else:
-        a.volte = a.volte or (8 if a.comando == 'polsino' else 24)
+        a.volte = a.volte or (8 if a.comando == 'polsino' else 36)
         primo_piano(a)
 
 
