@@ -123,7 +123,8 @@ def primo_piano(nome, dettagli_lavoro, uscita):
     assert luce.shape[0] >= h and luce.shape[1] >= w and h % 2 == 0 and w % 2 == 0, (luce.shape, w, h)
     # (le posizioni nel cartamodello: intorno al bottone la stoffa si stende in piano; il polsino, che è tondo, ha i
     # suoi pezzi resi continui quando lo si impacchetta)
-    luce, tr, mp = luce[:h, :w], (piana(tr[:h, :w]) if nome == 'bottone' else tr[:h, :w]), mp[:h, :w]
+    # (`vicino` di `piana` è in punti del primo piano a 24 volte il fotogramma: più fitto, cresce con lui)
+    luce, tr, mp = luce[:h, :w], (piana(tr[:h, :w], vicino=30 * info['volte'] / 24) if nome == 'bottone' else tr[:h, :w]), mp[:h, :w]
     cv2.imwrite(os.path.join(U, f'primo-{nome}.webp'), luce[..., :3], [cv2.IMWRITE_WEBP_QUALITY, 90])
     # (trame.py lavora su un fotogramma: qui il «fotogramma» è il riquadro del primo piano, a metà grandezza)
     larga, alta = T.LARGA, T.ALTA
