@@ -73,7 +73,8 @@ export function dettagli(palco, G, V) {
     if (mio !== turno) return;
     if (!r) { chiudi(); return; }
     // lo zoom parte subito; la vista nitida compare quando è pronta, di solito mentre lo zoom arriva
-    const arrivo = G.inquadra(r);
+    // (fin dove serve: il bottone si guarda più da vicino del limite degli altri zoom)
+    const arrivo = G.inquadra(r, 48);
     const v = await V.vista(p, o);
     if (mio !== turno) { butta(v?.tela); return; }
     if (v) metti(v);

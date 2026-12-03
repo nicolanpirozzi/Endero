@@ -870,8 +870,18 @@ export function vesti(palco, camicia) {
     if (!D) return null;
     const sc = ultima || pulisci(null);
     if (parte === 'interno_polso') return D.primi?.polsino?.riquadro || null;
-    if (parte === 'asola' || parte === 'filato') return D.primi?.bottone?.riquadro || null;
+    if (parte === 'asola' || parte === 'filato') return strettoSu(D.primi?.bottone?.riquadro, o);
     return finestraDi(parte, sc, o);
+  }
+  /** Ciò che lo zoom inquadra del primo piano del bottone: meno del suo riquadro, con la forma dello spazio in cui si
+   *  guarda. Così la vista copre tutto il palco e i suoi bordi sfumati cadono fuori dallo schermo: sotto c'è la
+   *  camicia ingrandita venti volte, sgranata, e con un rigato ai lati della vista si vedeva. */
+  function strettoSu(r, o) {
+    if (!r) return null;
+    const aspetto = +o.aspetto || 1, lato = Math.max(r[2] - r[0], r[3] - r[1]) * 0.72;
+    const w = aspetto >= 1 ? lato : lato * aspetto, h = aspetto >= 1 ? lato / aspetto : lato;
+    const cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
+    return [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
   }
   /** Un primo piano calcolato a parte (il polsino risvoltato, il bottone con asola e filo), tinto con le scelte. */
   async function vistaPrimo(nome, sc) {
@@ -903,9 +913,10 @@ export function vesti(palco, camicia) {
           alMetroUv: T.al_metro_uv, alMetro: (T.al_metro * P.volte) / 2, zone,
         });
       }
-      // (con un tessuto o un colore scelti, una foto bianca direbbe il falso: meglio niente)
-      if (!tela) return null;
     }
+    // (con un tessuto o un colore scelti, una foto bianca direbbe il falso: meglio niente, e resta lo zoom sulla
+    // camicia com'è. Vale anche dove la scheda grafica non c'è e le trame non si leggono)
+    if (conColore && !tela) return null;
     return { tela: tela || copia(foto), riquadro: P.riquadro.slice(), fuoco: FUOCO[nome] || [0.5, 0.5] };
   }
   /** Una finestra della camicia intera, da vicino: la camicia nitida (quattro volte l'immagine ferma) con il suo collo

@@ -623,7 +623,14 @@ def main():
     # un metro di stoffa nel cartamodello (unità delle coordinate) e nel fotogramma (punti, all'altezza del petto)
     t.update({'al_metro_uv': 1.53, 'al_metro': 828.6})
     if not a.solo_tessuti:
+        # (le zone in più di fintone e interno collo le aggiunge primi.py: rifacendo le trame non si perdono)
+        prima = {'base': t.get('base', {}).get('zone'), **{n: v.get('zone') for n, v in t.get('colli', {}).items()}}
         t.update(trame(a.colli_lavoro, a.uscita))
+        if prima['base']:
+            t['base']['zone'] = prima['base']
+        for n, v in t['colli'].items():
+            if prima.get(n):
+                v['zone'] = prima[n]
     if not a.solo_trame:
         t['tessuti'], t['guadagno'] = tessuti(a.tessuti_lavoro, a.uscita, a.foglio)
         t['guadagno'] = round(float(t['guadagno']), 3)

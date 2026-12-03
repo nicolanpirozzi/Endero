@@ -117,7 +117,8 @@ def primo_piano(nome, dettagli_lavoro, uscita):
     r0 = info['riquadro']
     w, h = (r0[2] - r0[0]) * info['volte'], (r0[3] - r0[1]) * info['volte']
     assert luce.shape[0] >= h and luce.shape[1] >= w and h % 2 == 0 and w % 2 == 0, (luce.shape, w, h)
-    luce, tr, mp = luce[:h, :w], liscia(tr[:h, :w], sigma=5.0 * info['volte'] / 8), mp[:h, :w]
+    # (le posizioni nel cartamodello: lisciate nel polsino, che è tondo; stese in piano intorno al bottone)
+    luce, tr, mp = luce[:h, :w], (piana(tr[:h, :w]) if nome == 'bottone' else liscia(tr[:h, :w], sigma=5.0 * info['volte'] / 8)), mp[:h, :w]
     cv2.imwrite(os.path.join(U, f'primo-{nome}.webp'), luce[..., :3], [cv2.IMWRITE_WEBP_QUALITY, 90])
     # (trame.py lavora su un fotogramma: qui il «fotogramma» è il riquadro del primo piano, a metà grandezza)
     larga, alta = T.LARGA, T.ALTA
@@ -180,6 +181,48 @@ def liscia(tr, sigma=5.0, salto=0.004):
             liscio = cv2.GaussianBlur(f[ys, xs, c] * suo, (0, 0), sigma) / peso
             q = quanto[ys, xs] * suo
             esce[ys, xs, c] = esce[ys, xs, c] * (1 - q) + liscio * q
+    return np.clip(esce * 65535 + 0.5, 0, 65535).astype(np.uint16)
+
+
+def piana(tr, salto=0.004, vicino=30):
+    """La trama del primo piano del bottone con ogni pezzo di stoffa steso in piano. Lì si guardano sei centimetri di
+    camicia: ogni pezzo è un foglio quasi piatto, e la sua posizione nel cartamodello è una retta. Le pieghine del
+    modello, la fossetta sotto il bottone e i punti in cui lo strato di sotto spunta da quello di sopra facevano
+    ondeggiare le righe del tessuto e lasciavano un alone intorno al bottone (le pieghe le dà la luce, che resta
+    quella calcolata): i pezzetti e i punti incerti prendono la posizione che dà il pezzo grande accanto."""
+    f = tr.astype(np.float32) / 65535
+    h, w = f.shape[:2]
+    stoffa = f[..., 0] > 0.9
+    confine = np.zeros(stoffa.shape, bool)
+    for asse in (0, 1):
+        s = (np.abs(np.diff(f[..., 1], axis=asse)) + np.abs(np.diff(f[..., 2], axis=asse))) > salto
+        if asse == 0:
+            confine[1:] |= s; confine[:-1] |= s
+        else:
+            confine[:, 1:] |= s; confine[:, :-1] |= s
+    n, etichette, misure, _ = cv2.connectedComponentsWithStats((stoffa & ~confine).astype(np.uint8), connectivity=4)
+    grandi = [k for k in range(1, n) if misure[k][cv2.CC_STAT_AREA] >= 0.004 * h * w]
+    if not grandi:
+        return tr
+    di_chi = np.zeros((h, w), np.int32)
+    for k in grandi:
+        di_chi[etichette == k] = k
+    # i punti di stoffa che non stanno in un pezzo grande: del pezzo grande più vicino, se è a pochi punti
+    lontano, quale = cv2.distanceTransformWithLabels((di_chi == 0).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    ys, xs = np.nonzero(di_chi)
+    del_punto = np.zeros(quale.max() + 1, np.int32); del_punto[quale[ys, xs]] = di_chi[ys, xs]
+    accanto = np.where(stoffa & (di_chi == 0) & (lontano <= vicino), del_punto[quale], 0)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    esce = f.copy()
+    for k in grandi:
+        suo = di_chi == k
+        py, px = np.nonzero(suo)
+        passo = max(1, len(py) // 40000)
+        A = np.stack([px[::passo], py[::passo], np.ones(len(py[::passo]))], 1).astype(np.float64)
+        tutti = suo | (accanto == k)
+        for c in (1, 2):
+            coef, *_ = np.linalg.lstsq(A, f[py[::passo], px[::passo], c].astype(np.float64), rcond=None)
+            esce[..., c][tutti] = (coef[0] * xx + coef[1] * yy + coef[2]).astype(np.float32)[tutti]
     return np.clip(esce * 65535 + 0.5, 0, 65535).astype(np.uint16)
 
 

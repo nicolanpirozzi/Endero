@@ -886,7 +886,8 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       const libero = (s) => [s.palcoR[0], Math.max(s.palcoR[1], s.testata), s.modulo[0], Math.min(s.palcoR[3], 900)];
       const copre = (s) => { const L = libero(s); return s.quadro && s.quadro[0] <= L[0] + 2 && s.quadro[2] >= L[2] - 40 && s.quadro[1] <= L[1] + 2 && s.quadro[3] >= L[3] - 2; };
       controlla('interno collo: il palco è in zoom, e la vista copre tutta la camicia che si vede (i bordi sfumati cadono fuori)', s.palco && !!s.zoom && !s.scatola && copre(s), JSON.stringify(s));
-      controlla(`interno collo: la tela è fitta (${s.tela})`, s.tela && s.tela[0] >= 1200, JSON.stringify(s.tela));
+      // (fitta: almeno un punto della tela per ogni punto dello schermo che occupa)
+      controlla(`interno collo: la tela è fitta (${s.tela})`, s.tela && s.quadro && s.tela[0] >= (s.quadro[2] - s.quadro[0]) * 0.98 && s.tela[0] >= 1000, JSON.stringify(s));
       c1 = await colore(page, IC[0], IC[1], s.R, 9);
       controlla(`interno collo: la fascetta dietro la nuca è del suo tessuto (rosso: ${c1})`, rosso(c1), JSON.stringify(c1));
       controlla('interno collo: scaricati la trama, la maschera e le zone della finestra del collo, una volta', ['finestra-collo-italiano-trama.png', 'finestra-collo-italiano-maschera.png', 'finestra-collo-italiano-zone.png'].every((f) => perViste().filter((x) => x === f).length === 1), perViste().join(', '));
@@ -923,7 +924,8 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       s = await stato(page);
       const cb = [(B.centro[0] - B.riquadro[0]) / (B.riquadro[2] - B.riquadro[0]), (B.centro[1] - B.riquadro[1]) / (B.riquadro[3] - B.riquadro[1])];
       const metro = (B.riquadro[3] - B.riquadro[1]);
-      const sottoIlBottone = [cb[0], cb[1] + (D.asola.da + D.asola.a) / 2 / metro];
+      // (di lato al taglio dell'asola, che sta nel mezzo e resta del colore di ciò che c'è sotto)
+      const sottoIlBottone = [cb[0] - (D.asola.mezza * 0.55) / metro, cb[1] + (D.asola.da + D.asola.a) / 2 / metro];
       c1 = await colore(page, ...sottoIlBottone, null, 5); c2 = await colore(page, cb[0], cb[1], null, 7);
       controlla(`asola: l'asola sotto il bottone è del suo colore (rosso: ${c1}); il filo al centro del bottone del suo (blu: ${c2})`, rosso(c1) && bluFilo(c2), JSON.stringify({ c1, c2, s: s.R }));
       await foto(page, 'dettagli-asola');

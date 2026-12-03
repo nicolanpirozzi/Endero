@@ -255,6 +255,13 @@ def main():
         if f.endswith('.webp'):
             impronta.update(f.encode()); impronta.update(open(os.path.join(uscita, f), 'rb').read())
     o['versione'] = impronta.hexdigest()[:10]
+    # (bottoni, asola, interno del collo, primi piani e finestre li aggiunge primi.py: rimontando i pezzi non si perdono)
+    gia = os.path.join(uscita, 'opzioni.json')
+    if os.path.exists(gia):
+        prima = json.load(open(gia))
+        for k in ('bottoni', 'asola', 'interno_collo', 'primi', 'finestre'):
+            if k in prima and k not in o:
+                o[k] = prima[k]
     with open(os.path.join(uscita, 'opzioni.json'), 'w') as f:
         json.dump(o, f, ensure_ascii=False, separators=(',', ':'), default=lambda v: v.item())      # i numeri di numpy
         f.write('\n')
