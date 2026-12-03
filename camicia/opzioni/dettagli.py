@@ -389,13 +389,23 @@ def _tinta_unita(o, materiale):
         f.material_index = 0
 
 
-def passa_mappa(bpy, scena, np, pezzi, extra, speciali=None):
+def chi_era(np, isole, tipi, uv_punto):
+    """Per ritrovare i pezzi dopo che la camicia è stata mossa (un pezzo si riconosce da dove sta nello spazio: il
+    polsino risvoltato non sarebbe più un polsino): il tipo di ognuno, con il suo posto nel cartamodello, che non cambia."""
+    return [(uv_punto[p].mean(0), tipi[p[0]]) for p in isole]
+
+
+def passa_mappa(bpy, scena, np, pezzi, extra, speciali=None, prima=None):
     """Un colore per parte. `extra`: {nome del colore: oggetto} per i pezzi nuovi (filo, asola…); `speciali`: una
-    funzione (co, isole, tipi) -> {primo punto del pezzo: nome del colore} per i pezzi di stoffa che cambiano nome, o
-    (per facce) una funzione chiamata con (faccia, co) che dà il nome o None."""
+    funzione chiamata con (faccia, co, tipo) che dà il nome del colore di quella faccia, o None; `prima`: i tipi dei
+    pezzi presi prima di muovere la camicia (`chi_era`)."""
     camicia = pezzi['camicia']
     me = camicia.data
-    co, isole, tipi, _ = classifica(scena, np, camicia, pezzi['a_riposo']['camicia'])
+    co, isole, tipi, uv_punto = classifica(scena, np, camicia, pezzi['a_riposo']['camicia'])
+    if prima:
+        dove = np.array([u for u, _ in prima])
+        for p in isole:
+            tipi[p[0]] = prima[int(np.abs(dove - uv_punto[p].mean(0)).sum(1).argmin())][1]
     nomi = list(COLORI)
     me.materials.clear()
     for k in nomi:
@@ -489,6 +499,7 @@ def primo_piano(a):
         co, isole, tipi, uv_punto = classifica(scena, np, camicia, pezzi['a_riposo']['camicia'])
         nuovi, fili_uv = {}, {}
         speciali = None
+        prima = chi_era(np, isole, tipi, uv_punto)
         if nome == 'polsino':
             risvolta(pezzi, scena, bpy, bmesh, np)
             speciali = lambda f, co_, k: 'risvolto' if k == 'polsino_b' else None
@@ -502,7 +513,7 @@ def primo_piano(a):
             fili_uv = {cordoni: (min(uc + 0.06, 0.99), vc), filo: (min(uc + 0.06, 0.99), max(vc - 0.08, 0.01)), tagli: (uc, vc)}
         colli.inquadra(bpy, riquadro)
         if passata == 'mappa':
-            passa_mappa(bpy, scena, np, pezzi, nuovi, speciali)
+            passa_mappa(bpy, scena, np, pezzi, nuovi, speciali, prima)
         elif passata == 'trama':
             passa_trama(bpy, scena, np, pezzi, fili_uv)
         print(f'{nome}-{passata}.png in {retro.calcola(bpy, file):.0f} s', flush=True)

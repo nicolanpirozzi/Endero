@@ -10,7 +10,7 @@ Dalla cartella dei colli servono trama-<collo>.png e punti-italiano.json (`parti
       sopra la camicia già tinta (tinta.js, seconda passata).
   primo-polsino.webp, -trama.png, -maschera.png
       il polsino risvoltato, da vicino: la foto bianca, dove sta ogni punto nel cartamodello, e la maschera in cui la
-      zona rossa è l'interno del polsino.
+      zona rossa è il fuori del polsino e la verde il suo interno, risvoltato.
   primo-bottone.webp, -trama.png, -maschera.png, -zone.png
       un bottone del petto con asola e filo: nella maschera la zona rossa è il fintone; nelle zone in più il rosso è
       il filo dell'asola e il verde quello del bottone (tinte unite).
@@ -30,7 +30,8 @@ QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
 import trame as T  # noqa: E402
 
-COLORI = {'cannoncino': (1, 0.5, 0), 'interno_collo': (0.5, 0, 1), 'risvolto': (0, 0.5, 1), 'asola': (1, 0, 0.5), 'filo': (0.5, 1, 0)}
+COLORI = {'cannoncino': (1, 0.5, 0), 'interno_collo': (0.5, 0, 1), 'risvolto': (0, 0.5, 1), 'asola': (1, 0, 0.5), 'filo': (0.5, 1, 0),
+          'polsino_a': (0, 0, 1), 'polsino_b': (1, 1, 0)}
 
 
 def colori(mappa):
@@ -89,9 +90,12 @@ def primo_piano(nome, dettagli_lavoro, uscita):
     info = json.load(open(os.path.join(dettagli_lavoro, f'{nome}.json')))
     apri = lambda passata: cv2.imread(os.path.join(dettagli_lavoro, f'{nome}-{passata}.png'), cv2.IMREAD_UNCHANGED)
     luce, tr, mp = apri('luce'), apri('trama'), apri('mappa')
-    h, w = tr.shape[:2]
-    assert luce.shape[:2] == (h, w) == mp.shape[:2], 'le tre passate devono avere la stessa grandezza'
-    assert h % 2 == 0 and w % 2 == 0
+    assert luce.shape[:2] == tr.shape[:2] == mp.shape[:2], 'le tre passate devono avere la stessa grandezza'
+    # (Blender arrotonda il bordo del riquadro: può uscire una riga in più. Si tiene la grandezza attesa, pari)
+    r0 = info['riquadro']
+    w, h = (r0[2] - r0[0]) * info['volte'], (r0[3] - r0[1]) * info['volte']
+    assert luce.shape[0] >= h and luce.shape[1] >= w and h % 2 == 0 and w % 2 == 0, (luce.shape, w, h)
+    luce, tr, mp = luce[:h, :w], tr[:h, :w], mp[:h, :w]
     cv2.imwrite(os.path.join(U, f'primo-{nome}.webp'), luce[..., :3], [cv2.IMWRITE_WEBP_QUALITY, 90])
     # (trame.py lavora su un fotogramma: qui il «fotogramma» è il riquadro del primo piano, a metà grandezza)
     larga, alta = T.LARGA, T.ALTA
@@ -103,7 +107,9 @@ def primo_piano(nome, dettagli_lavoro, uscita):
         voce = {'foto': f'primo-{nome}.webp', 'trama': f'primo-{nome}-trama.png', 'maschera': f'primo-{nome}-maschera.png',
                 'riquadro': info['riquadro'], 'volte': info['volte']}
         if nome == 'polsino':
-            z[dove(rgb, 'risvolto')] = 1
+            # il fuori del polsino ha il tessuto dei polsini (rosso), il suo interno risvoltato il tessuto dell'interno (verde)
+            z[dove(rgb, 'polsino_a', 'polsino_b')] = 1
+            z[dove(rgb, 'risvolto')] = 2
         else:
             z[dove(rgb, 'cannoncino', 'asola', 'filo')] = 1          # asola e filo stanno sul fintone
             z2 = np.zeros((h, w), np.uint8)
