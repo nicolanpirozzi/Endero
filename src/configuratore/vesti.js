@@ -49,6 +49,8 @@ function pulisci(d) {
     // i colori dei fili di asola e bottoni (segni piccoli sulla camicia, e il primo piano del bottone)
     fintone_tessuto: nome(d?.fintone_tessuto), interno_collo_tessuto: nome(d?.interno_collo_tessuto), interno_polso_tessuto: nome(d?.interno_polso_tessuto),
     asola_colore: tinta(d?.asola_colore), filato_colore: tinta(d?.filato_colore),
+    // dove andranno le iniziali, anche prima di scriverle: lo zoom ci va appena si sceglie il posto
+    posto: POSTI.includes(d?.iniziali_posto) ? d.iniziali_posto : '',
   };
 }
 // L'ultima scelta si ricorda da subito, anche se arriva prima che la camicia sia pronta
@@ -88,6 +90,7 @@ export function leggiOpzioni(palco) {
       const cartella = u.pathname.slice(0, u.pathname.lastIndexOf('/') + 1);
       D.taglie = (Array.isArray(D.taglie) && D.taglie.length ? D.taglie : [1, 2, 4]).slice().sort((a, b) => a - b);
       D.indirizzo = (file, t) => `${cartella}${file}-${String(t).replace('.', '')}.webp${v ? '?v=' + encodeURIComponent(v) : ''}`;
+      D.file = (nome) => `${cartella}${nome}${v ? '?v=' + encodeURIComponent(v) : ''}`;      // un file con il suo nome intero (i primi piani)
       return D;
     }));
   }
@@ -180,9 +183,65 @@ function tintaUnita(colore) {
   if (typeof colore === 'string') { g.fillStyle = colore; g.fillRect(0, 0, 1, 1); } else g.drawImage(colore, 0, 0, 1, 1);
   return { img: c, cm: [1, 1], specchio: true };
 }
+const medie = new Map();
+/** Il colore medio di un campione di tessuto ('#rrggbb'): il filo dell'asola quando non ha un colore suo. */
+function coloreMedio(id, img) {
+  if (medie.has(id)) return medie.get(id);
+  const c = document.createElement('canvas');
+  c.width = c.height = 24;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, 24, 24);
+  let r = 0, v = 0, b = 0;
+  try {
+    const d = g.getImageData(0, 0, 24, 24).data;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; v += d[i + 1]; b += d[i + 2]; }
+  } catch { return null; }
+  const n = 24 * 24, h = (x) => Math.round(x / n).toString(16).padStart(2, '0');
+  const colore = `#${h(r)}${h(v)}${h(b)}`;
+  medie.set(id, colore);
+  return colore;
+}
+// il filo dei bottoni quando non ha un colore suo: bianco, come il bottone
+const FILO_BOTTONE = '#f6f3ec';
+// Le parti che si guardano da vicino prese dalla camicia intera: quanto è larga la finestra (punti del fotogramma;
+// `vicino`: sul telefono, dove il riquadro è piccolo, si va più sotto)
+const FINESTRE = { interno_collo: { largo: 150, vicino: 118 }, iniziali: { largo: 60, vicino: 42 } };
+// Dove guardare in un primo piano quando il riquadro che lo mostra lo ritaglia (telefono): frazioni della foto
+const FUOCO = { polsino: [0.42, 0.46], bottone: [0.5, 0.52] };
 const MARGINE = 24;
 /** Il riquadro della camicia tinta sull'immagine ferma: quello della camicia ritagliata più un margine di parete. */
 const riquadroFermo = (T) => { const [x, y, w, h] = T.pezzi.camicia; return [x - MARGINE, Math.max(0, y - MARGINE), x + w + MARGINE, Math.min(1000, y + h + MARGINE)]; };
+/** Ciò che serve a tingere la camicia com'è scelta (trama, maschera, pezzi, campioni, zone in più): tutto tranne la
+ *  foto. null se qualcosa manca. */
+async function perTingere(sc, st, bianchi, T) {
+  const tramaDi = { collo: T.colli?.[sc.collo], taschino: sc.taschino ? T.taschino : null };
+  const tr = ['collo', 'taschino'].map((n) => (bianchi[n] ? tramaDi[n] : null)).filter(Boolean);
+  const tessere = [st.corpo, st.polsino, st.taschino];
+  // le zone in più (fintone, interno del collo): la loro immagine e quelle dei pezzi che la cambiano (il collo)
+  const inPiu = [st.fintone, st.internoCollo, ''];
+  const conZone = !!T.base.zone && inPiu.some(Boolean);
+  const trZone = conZone ? tr.filter((p) => p.zone) : [];
+  const [base, maschera, tramePezzi, maschere, campioni, zonaBase, zonePezzi, campioniInPiu] = await Promise.all([
+    immagine(T.file(T.base.file)), immagine(T.file(T.base.maschera)),
+    Promise.all(tr.map((p) => immagine(T.file(p.file)))), Promise.all(tr.map((p) => immagine(T.file(p.maschera)))),
+    Promise.all(tessere.map((id) => (id ? immagine(T.stoffa(id)) : null))),
+    conZone ? immagine(T.file(T.base.zone)) : null, Promise.all(trZone.map((p) => immagine(T.file(p.zone)))),
+    Promise.all(inPiu.map((id) => (conZone && id ? immagine(T.stoffa(id)) : null))),
+  ]);
+  if (!base || !maschera || [...tramePezzi, ...maschere].some((p) => !p) || tessere.some((id, k) => id && !campioni[k])) return null;
+  if (conZone && (!zonaBase || zonePezzi.some((p) => !p) || inPiu.some((id, k) => id && !campioniInPiu[k]))) return null;
+  return {
+    base, maschera, chiave: tr.map((p) => p.file).join('|'),
+    pezzi: tr.map((p, k) => ({ img: tramePezzi[k], maschera: maschere[k], x: p.riquadro[0] - T.base.riquadro[0], y: p.riquadro[1] - T.base.riquadro[1] })),
+    tessere: tessere.map((id, k) => tessera(id, campioni[k], T)),
+    alMetroUv: T.al_metro_uv, alMetro: T.al_metro,
+    zone: conZone ? {
+      base: zonaBase, tessere: inPiu.map((id, k) => tessera(id, campioniInPiu[k], T)),
+      pezzi: trZone.map((p, k) => ({ img: zonePezzi[k], x: (p.riquadro[0] - T.base.riquadro[0]) * 2, y: (p.riquadro[1] - T.base.riquadro[1]) * 2 })),
+    } : null,
+  };
+}
 /**
  * La camicia composta e tinta: `tela` è la camicia ritagliata (grandezza doppia), `ferma` la stessa sulla sua parete,
  * opaca, per l'immagine ferma (sopra la camicia bianca una camicia ritagliata lascerebbe un filo bianco sui bordi).
@@ -191,22 +250,11 @@ const riquadroFermo = (T) => { const [x, y, w, h] = T.pezzi.camicia; return [x -
 async function tingiCamicia(sc, st, bianchi, T, D) {
   const [x, y, w, h] = T.pezzi.camicia, K = 2;
   const pezzi = ['collo', 'taschino'].map((n) => bianchi[n]).filter(Boolean);
-  const tramaDi = { collo: T.colli?.[sc.collo], taschino: sc.taschino ? T.taschino : null };
-  const tr = ['collo', 'taschino'].map((n) => (bianchi[n] ? tramaDi[n] : null)).filter(Boolean);
-  const tessere = [st.corpo, st.polsino, st.taschino];
-  // le zone in più (fintone, interno del collo): la loro immagine e quelle dei pezzi che la cambiano (il collo)
-  const inPiu = [st.fintone, st.internoCollo, ''];
-  const conZone = !!T.base.zone && inPiu.some(Boolean);
-  const trZone = conZone ? tr.filter((p) => p.zone) : [];
-  const [foto, base, maschera, parete, ombra, fotoPezzi, tramePezzi, maschere, campioni, zonaBase, zonePezzi, campioniInPiu] = await Promise.all([
-    immagine(T.camicia('camicia')), immagine(T.file(T.base.file)), immagine(T.file(T.base.maschera)), immagine(T.camicia('parete')), immagine(T.camicia('ombra')),
-    Promise.all(pezzi.map((p) => immagine(D.indirizzo(p.file, K)))), Promise.all(tr.map((p) => immagine(T.file(p.file)))), Promise.all(tr.map((p) => immagine(T.file(p.maschera)))),
-    Promise.all(tessere.map((id) => (id ? immagine(T.stoffa(id)) : null))),
-    conZone ? immagine(T.file(T.base.zone)) : null, Promise.all(trZone.map((p) => immagine(T.file(p.zone)))),
-    Promise.all(inPiu.map((id) => (conZone && id ? immagine(T.stoffa(id)) : null))),
+  const [foto, parete, ombra, fotoPezzi, come] = await Promise.all([
+    immagine(T.camicia('camicia')), immagine(T.camicia('parete')), immagine(T.camicia('ombra')),
+    Promise.all(pezzi.map((p) => immagine(D.indirizzo(p.file, K)))), perTingere(sc, st, bianchi, T),
   ]);
-  if (!foto || !base || !maschera || !parete || !ombra || [...fotoPezzi, ...tramePezzi, ...maschere].some((p) => !p) || tessere.some((id, k) => id && !campioni[k])) return null;
-  if (conZone && (!zonaBase || zonePezzi.some((p) => !p) || inPiu.some((id, k) => id && !campioniInPiu[k]))) return null;
+  if (!foto || !parete || !ombra || fotoPezzi.some((p) => !p) || !come) return null;
   const tingi = T.macchina();
   if (!tingi) return null;
   // la camicia bianca com'è adesso: con il suo collo e il suo taschino
@@ -215,16 +263,7 @@ async function tingiCamicia(sc, st, bianchi, T, D) {
   const g = bianca.getContext('2d');
   g.drawImage(foto, 0, 0, bianca.width, bianca.height);
   pezzi.forEach((p, k) => { const [x0, y0, x1, y1] = p.riquadro; g.drawImage(fotoPezzi[k], (x0 - x) * K, (y0 - y) * K, (x1 - x0) * K, (y1 - y0) * K); });
-  const tela = tingi({
-    foto: bianca, base, maschera, chiave: tr.map((p) => p.file).join('|'),
-    pezzi: tr.map((p, k) => ({ img: tramePezzi[k], maschera: maschere[k], x: p.riquadro[0] - T.base.riquadro[0], y: p.riquadro[1] - T.base.riquadro[1] })),
-    tessere: tessere.map((id, k) => tessera(id, campioni[k], T)),
-    alMetroUv: T.al_metro_uv, alMetro: T.al_metro,
-    zone: conZone ? {
-      base: zonaBase, tessere: inPiu.map((id, k) => tessera(id, campioniInPiu[k], T)),
-      pezzi: trZone.map((p, k) => ({ img: zonePezzi[k], x: (p.riquadro[0] - T.base.riquadro[0]) * 2, y: (p.riquadro[1] - T.base.riquadro[1]) * 2 })),
-    } : null,
-  });
+  const tela = tingi({ foto: bianca, ...come });
   bianca.width = 0;
   if (!tela) return null;
   // sull'immagine ferma: parete e ombra (gli stessi pezzi della camicia che dondola) e sopra la camicia tinta. I bordi,
@@ -494,7 +533,7 @@ function livello(radice, { svg = false, box = [0, 0, 1800, 1000], scala, D, opac
  * @param {Promise} camicia      quella di leggera(): { ferma, riparti, veste } o niente (immagine ferma soltanto)
  */
 export function vesti(palco, camicia) {
-  if (!palco?.dataset.opzioni) return;
+  if (!palco?.dataset.opzioni) return null;
   const fitto = () => window.devicePixelRatio || 1;
   let D = null;
   let stato = NIENTE;                  // ciò che c'è adesso sulla camicia
@@ -761,6 +800,142 @@ export function vesti(palco, camicia) {
     l.livello = livello(gruppo, { svg: true, D, scala: () => l.scala });
     l.livello.mostra(stato, true);
   }
+  // --- i dettagli da vicino (dettagli.js; proprietario, 2026-12-03): la vista di una parte, tinta come la camicia
+  const nessuna = { corpo: '', polsino: '', taschino: '', fintone: '', internoCollo: '', internoPolso: '' };
+  const copia = (im) => {
+    const c = document.createElement('canvas');
+    c.width = im.naturalWidth || im.width; c.height = im.naturalHeight || im.height;
+    c.getContext('2d').drawImage(im, 0, 0);
+    return c;
+  };
+  /** Il centro di una parte presa dalla camicia intera, in punti del fotogramma (null: non c'è niente da inquadrare). */
+  function centroDi(parte, sc) {
+    if (parte === 'interno_collo') return D.interno_collo?.centro || [718.8, 268];
+    const pos = sc.iniziali?.posizione || sc.posto || 'polso';
+    return ((pos === 'collo' && D.colli?.[sc.collo]?.iniziali) || D.iniziali?.[pos])?.centro || null;
+  }
+  /** La finestra del fotogramma [x0, y0, x1, y1] intorno a una parte: della forma `aspetto`, dentro la camicia nitida
+   *  (e dentro la trama, che è un po' più stretta). */
+  function finestraDi(parte, sc, o) {
+    const c = centroDi(parte, sc), F = FINESTRE[parte];
+    const N = (palco.dataset.nitidaRiquadro || '').split(' ').map(Number);
+    if (!c || !F || N.length !== 4 || !palco.dataset.nitida) return null;
+    const lim = [Math.max(N[0], 452), Math.max(N[1], 0), Math.min(N[2], 961), Math.min(N[3], 944)];
+    const aspetto = Math.min(3, Math.max(0.6, +o.aspetto || 1.3));
+    const w = Math.min(o.vicino ? F.vicino : F.largo, lim[2] - lim[0]), h = Math.min(w / aspetto, lim[3] - lim[1]);
+    const x0 = Math.round(Math.min(Math.max(c[0] - w / 2, lim[0]), lim[2] - w)), y0 = Math.round(Math.min(Math.max(c[1] - h / 2, lim[1]), lim[3] - h));
+    return [x0, y0, Math.round(x0 + w), Math.round(y0 + h)];
+  }
+  /** Il riquadro che la vista di `parte` inquadra (serve prima della vista: lo zoom parte subito). */
+  async function riquadroDi(parte, o = {}) {
+    D ||= await leggiOpzioni(palco);
+    if (!D) return null;
+    const sc = ultima || pulisci(null);
+    if (parte === 'interno_polso') return D.primi?.polsino?.riquadro || null;
+    if (parte === 'asola' || parte === 'filato') return D.primi?.bottone?.riquadro || null;
+    return finestraDi(parte, sc, o);
+  }
+  /** Un primo piano calcolato a parte (il polsino risvoltato, il bottone con asola e filo), tinto con le scelte. */
+  async function vistaPrimo(nome, sc) {
+    const P = D.primi?.[nome];
+    const foto = P && await immagine(D.file(P.foto));
+    if (!foto) return null;
+    const conColore = !!(sc.tessuto || sc.polsino_tessuto || sc.fintone_tessuto || sc.interno_polso_tessuto || sc.asola_colore || sc.filato_colore);
+    const T = conColore ? await leggiTrame(palco) : null;
+    const PT = T?.primi?.[nome];
+    let tela = null;
+    if (PT) {
+      const st = stoffe(sc, T) || nessuna;
+      const delFintone = st.fintone || st.corpo;
+      const ids = nome === 'polsino' ? [st.corpo, st.polsino, st.internoPolso] : [st.corpo, delFintone, ''];
+      const [base, maschera, zona, campioni] = await Promise.all([
+        immagine(T.file(PT.trama)), immagine(T.file(PT.maschera)), PT.zone ? immagine(T.file(PT.zone)) : null,
+        Promise.all(ids.map((id) => (id ? immagine(T.stoffa(id)) : null))),
+      ]);
+      const tingi = T.macchina();
+      if (tingi && base && maschera && !ids.some((id, k) => id && !campioni[k])) {
+        let zone = null;
+        if (nome === 'bottone' && zona) {
+          // i fili: l'asola nel suo colore (o tono su tono con il tessuto), il filo del bottone nel suo (o bianco)
+          const asola = sc.asola_colore || (delFintone ? coloreMedio(delFintone, campioni[1]) : null);
+          zone = { base: zona, pezzi: [], tessere: [asola ? tintaUnita(asola) : null, tintaUnita(sc.filato_colore || FILO_BOTTONE), null] };
+        }
+        tela = tingi({
+          foto, chiave: 'primo:' + nome, base, maschera, pezzi: [], tessere: ids.map((id, k) => tessera(id, campioni[k], T)),
+          alMetroUv: T.al_metro_uv, alMetro: (T.al_metro * P.volte) / 2, zone,
+        });
+      }
+      // (con un tessuto o un colore scelti, una foto bianca direbbe il falso: meglio niente)
+      if (!tela) return null;
+    }
+    return { tela: tela || copia(foto), riquadro: P.riquadro.slice(), fuoco: FUOCO[nome] || [0.5, 0.5] };
+  }
+  /** Una finestra della camicia intera, da vicino: la camicia nitida (quattro volte l'immagine ferma) con il suo collo
+   *  e il suo taschino, tinta lì dentro alla grandezza che serve, e sopra i segni di asola e filo e le iniziali. */
+  async function vistaFinestra(parte, sc, o) {
+    const R = finestraDi(parte, sc, o);
+    if (!R) return null;
+    const N = palco.dataset.nitidaRiquadro.split(' ').map(Number);
+    const [x0, y0, x1, y1] = R, w = x1 - x0, h = y1 - y0;
+    const conTessuto = !!(sc.tessuto || sc.polsino_tessuto || (sc.taschino && sc.taschino_tessuto) || sc.fintone_tessuto || sc.interno_collo_tessuto);
+    const T = conTessuto ? await leggiTrame(palco) : null;
+    const st = T ? stoffe(sc, T) : null;
+    const voluto = risolvi(sc, D);
+    const pezzi = ['collo', 'taschino'].map((n) => voluto[n]).filter(Boolean);
+    const grande = D.taglie[D.taglie.length - 1];
+    const [nitida, fotoPezzi, come] = await Promise.all([
+      immagine(palco.dataset.nitida), Promise.all(pezzi.map((p) => immagine(D.indirizzo(p.file, grande)))),
+      st && !st.soloPolso ? perTingere(sc, st, voluto, T) : null,
+    ]);
+    if (!nitida || fotoPezzi.some((p) => !p)) return null;
+    if (conTessuto && st && !st.soloPolso && !come) return null;
+    // quanti punti della tela per punto del fotogramma: quanti ne chiede lo schermo, fra 4 (la camicia nitida) e 20
+    const s = Math.min(20, Math.max(4, (+o.punti || 900) / w), 2400 / Math.max(w, h));
+    const k = nitida.naturalWidth / (N[2] - N[0]);
+    const bianca = document.createElement('canvas');
+    bianca.width = Math.round(w * s); bianca.height = Math.round(h * s);
+    const g = bianca.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(nitida, (x0 - N[0]) * k, (y0 - N[1]) * k, w * k, h * k, 0, 0, bianca.width, bianca.height);
+    pezzi.forEach((p, i) => { const [a, b, c, d] = p.riquadro; g.drawImage(fotoPezzi[i], (a - x0) * s, (b - y0) * s, (c - a) * s, (d - b) * s); });
+    let tela = bianca;
+    if (come) {
+      const tingi = T.macchina();
+      const B = T.base.riquadro;
+      tela = tingi ? tingi({ foto: bianca, ...come, finestra: [x0 - B[0], y0 - B[1], x1 - B[0], y1 - B[1]] }) : null;
+      bianca.width = 0;
+      if (!tela) return null;
+    }
+    const sopra = tela.getContext('2d');
+    if (voluto.fili) segnaTela(sopra, voluto.fili, D, s, x0, y0);
+    if (voluto.iniziali) { await caratterePronto(); ricamaTela(sopra, voluto.iniziali, s, x0, y0); }
+    return { tela, riquadro: R, fuoco: [0.5, 0.5] };
+  }
+  /**
+   * La vista da vicino di una parte, com'è con le scelte di adesso.
+   * @param {string} parte   'interno_collo' | 'interno_polso' | 'asola' | 'filato' | 'iniziali'
+   * @param {object} o       { aspetto: larghezza / altezza del posto in cui si mostra, punti: quanti punti fisici è
+   *                         largo, vicino: il posto è piccolo (telefono) }
+   * @returns {Promise<{ tela: HTMLCanvasElement, riquadro: number[], fuoco: number[] }|null>}
+   */
+  async function vista(parte, o = {}) {
+    try {
+      D ||= await leggiOpzioni(palco);
+      if (!D) return null;
+      const sc = ultima || pulisci(null);
+      if (parte === 'interno_polso') return await vistaPrimo('polsino', sc);
+      if (parte === 'asola' || parte === 'filato') return await vistaPrimo('bottone', sc);
+      if (parte === 'interno_collo' || parte === 'iniziali') return await vistaFinestra(parte, sc, o);
+    } catch (e) { console.error(e); }
+    return null;
+  }
+  /** Scarica in anticipo ciò che serve a un primo piano (quando la pagina è ferma): lo zoom poi è pronto subito. */
+  async function prepara0() {
+    D ||= await leggiOpzioni(palco);
+    for (const P of Object.values(D?.primi || {})) immagine(D.file(P.foto));
+  }
+
   // per i controlli (tools/prova-vesti.js)
   if (new URLSearchParams(location.search).has('manuale')) window.__vesti = { get stato() { return stato; }, get zoom() { return zoom; }, get cucendo() { return lavori ? 1 : 0; } };
+  return { vista, riquadroDi, anticipa: prepara0 };
 }

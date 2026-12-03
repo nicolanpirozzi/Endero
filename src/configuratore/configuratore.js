@@ -4,10 +4,12 @@
 // movimento ridotto o con il risparmio dati resta l'immagine ferma, e il riquadro funziona lo stesso (un modulo solo).
 // Il riquadro in cinque passi (scheda.js); la guida alle misure (guida.js): la finestra dei passi entrando nel passo
 // Misure, e entrando in ogni campo di misura lo zoom sulla camicia dove si misura.
+// Dal 2026-12-03 nel passo Camicia alcune parti si guardano da vicino mentre si scelgono (dettagli.js).
 import { leggera } from './leggera.js';
 import { passi, guida } from './guida.js';
 import { vesti } from './vesti.js';
 import { scheda } from './scheda.js';
+import { dettagli } from './dettagli.js';
 
 const palco = document.querySelector('.configura__palco');
 const form = document.querySelector('form[data-configuratore]');
@@ -25,6 +27,8 @@ if (form) {
 const camicia = palco?.dataset.leggera
   ? leggera(palco, palco.dataset.leggera, palco.dataset.leggeraV, { onda: cerca.has('rigida') ? 0 : 1, comunque: cerca.has('comunque'), aspetta: chiusa }).catch((e) => { console.error(e); })
   : Promise.resolve();
-if (palco) guida(palco, camicia);
+const G = palco ? guida(palco, camicia) : null;
 // ciò che si sceglie nel riquadro si vede sulla camicia: collo, taschino, iniziali (vesti.js ascolta `endero:camicia`)
-if (palco) vesti(palco, camicia);
+const V = palco ? vesti(palco, camicia) : null;
+// e alcune parti si guardano da vicino mentre si scelgono: interno collo, interno polso, asola, filato, iniziali
+if (palco) { try { dettagli(palco, G, V); } catch (e) { console.error(e); } }

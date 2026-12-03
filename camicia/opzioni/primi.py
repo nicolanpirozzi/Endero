@@ -15,7 +15,8 @@ Dalla cartella dei colli servono trama-<collo>.png e punti-italiano.json (`parti
       un bottone del petto con asola e filo: nella maschera la zona rossa è il fintone; nelle zone in più il rosso è
       il filo dell'asola e il verde quello del bottone (tinte unite).
 e aggiorna trame.json (dove va ogni file) e opzioni.json (dove stanno i bottoni del davanti e quanto è grande l'asola,
-per i segni piccoli che la camicia intera porta quando asola e filo hanno un colore).
+per i segni piccoli che la camicia intera porta quando asola e filo hanno un colore; dove sta l'interno del collo; la
+foto e il riquadro di ogni primo piano).
 """
 import argparse
 import hashlib
@@ -30,6 +31,7 @@ QUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, QUI)
 import trame as T  # noqa: E402
 
+SOTTO_IL_COLLO = 400           # la riga del fotogramma (su 1000) sotto la quale l'interno del collo non può stare
 COLORI = {'cannoncino': (1, 0.5, 0), 'interno_collo': (0.5, 0, 1), 'risvolto': (0, 0.5, 1), 'asola': (1, 0, 0.5), 'filo': (0.5, 1, 0),
           'polsino_a': (0, 0, 1), 'polsino_b': (1, 1, 0)}
 
@@ -50,7 +52,10 @@ def zone_camicia(mappa2):
     rgb = colori(mappa2)
     z = np.zeros(rgb.shape[:2], np.uint8)
     z[dove(rgb, 'cannoncino')] = 1
-    z[dove(rgb, 'interno_collo')] = 2
+    # (solo intorno al collo: anche un tratto dell'orlo in fondo esce con quel colore, e non c'entra)
+    interno = dove(rgb, 'interno_collo')
+    interno[int(SOTTO_IL_COLLO * rgb.shape[0] / 1000):] = False
+    z[interno] = 2
     return z
 
 
@@ -70,9 +75,19 @@ def camicia_intera(colli_lavoro, dettagli_lavoro, uscita, t):
     trama = lambda nome: cv2.imread(os.path.join(colli_lavoro, f'trama-{nome}.png'), cv2.IMREAD_UNCHANGED)
     mappa = lambda nome: cv2.imread(os.path.join(dettagli_lavoro, f'mappa2-{nome}.png'), cv2.IMREAD_UNCHANGED)
     o = json.load(open(os.path.join(U, 'opzioni.json')))
-    peso = pannello_zone(trama('italiano'), zone_camicia(mappa('italiano')), [int(v) for v in t['base']['riquadro']], os.path.join(U, 'zone-base.png'))
+    zb = zone_camicia(mappa('italiano'))
+    peso = pannello_zone(trama('italiano'), zb, [int(v) for v in t['base']['riquadro']], os.path.join(U, 'zone-base.png'))
     t['base']['zone'] = 'zone-base.png'
     print(f'zone-base.png {peso // 1024} KB')
+    # dove sta l'interno del collo (punti del fotogramma; la mappa è grande il doppio): lo zoom va lì
+    # (il pezzo più grande: qualche punto isolato dello stesso colore non conta)
+    n, _, misure, _ = cv2.connectedComponentsWithStats((zb == 2).astype(np.uint8), connectivity=8)
+    x, y, w, h, _ = misure[1 + int(np.argmax(misure[1:, cv2.CC_STAT_AREA]))]
+    o['interno_collo'] = {'centro': [round(float(x + w / 2) / 2, 1), round(float(y + h / 2) / 2, 1)], 'largo': round(float(w) / 2, 1)}
+    with open(os.path.join(U, 'opzioni.json'), 'w') as f:
+        json.dump(o, f, ensure_ascii=False, separators=(',', ':'))
+        f.write('\n')
+    print('opzioni.json: interno_collo', o['interno_collo'])
     for nome, voce in o['colli'].items():
         if not (voce and voce.get('file')) or nome not in t.get('colli', {}):
             continue
@@ -161,6 +176,13 @@ def main():
             t['primi'][nome] = primo_piano(nome, a.dettagli_lavoro, a.uscita)
     if 'bottone' in quali:
         segni(a.colli_lavoro, a.uscita, json.load(open(os.path.join(a.dettagli_lavoro, 'bottone.json')))['asola'])
+    # i primi piani anche in opzioni.json (la foto e il suo riquadro: servono anche dove la scheda grafica non c'è)
+    fo = os.path.join(a.uscita, 'opzioni', 'opzioni.json')
+    o = json.load(open(fo))
+    o['primi'] = {n: {k: v[k] for k in ('foto', 'riquadro', 'volte', 'centro') if k in v} for n, v in t['primi'].items()}
+    with open(fo, 'w') as f:
+        json.dump(o, f, ensure_ascii=False, separators=(',', ':'))
+        f.write('\n')
     # la versione: cambia quando cambia uno qualunque dei file (come in trame.py, più le foto dei primi piani)
     impronta = hashlib.sha256()
     for cartella, fine in (('opzioni', '.png'), ('stoffe', '.webp')):

@@ -5,7 +5,8 @@
 /* --- sull'immagine ferma: lo stesso posto, la stessa misura e lo stesso zoom (guida.js) dell'immagine ferma, e quindi
    anche sopra la camicia nitida dello zoom. Sta sopra i livelli della camicia (z-index 1) e sotto le linee della guida. */
 .configura__vesti,
-.configura__velo {
+.configura__velo,
+.configura__dettaglio {
   position: absolute;
   top: var(--su);
   left: min(0px, max(100vw - var(--largo), var(--posto) - var(--largo) * var(--camicia)));
@@ -46,6 +47,10 @@
 
   .configura__velo {
     transition: transform 1100ms cubic-bezier(0.22, 1, 0.36, 1), opacity 500ms ease-out;
+  }
+
+  .configura__dettaglio {
+    transition: transform 1100ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .configura__palco[data-girata] .configura__vesti {
@@ -231,5 +236,104 @@
 @keyframes cucitura-punto {
   50% {
     transform: translate(-2px, 4.6px);
+  }
+}
+
+/* ================================================================== i dettagli da vicino (dal 2026-12-03) */
+/* Nel passo Camicia alcune parti si guardano da vicino mentre si scelgono (dettagli.js): sul computer lo zoom del
+   palco, con sopra la vista nitida della parte nel suo riquadro del fotogramma; sul telefono un riquadro fisso in alto. */
+
+/* --- sul palco: la vista nitida sopra la camicia ingrandita, sfumata ai bordi (intorno resta la camicia, sfocata
+   dallo zoom: come una messa a fuoco) */
+.dettaglio__quadro {
+  position: absolute;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, transparent, #000 9%, #000 91%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent), linear-gradient(to bottom, transparent, #000 9%, #000 91%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+.dettaglio__quadro canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dettaglio__quadro {
+    transition: opacity 280ms ease-out;
+  }
+}
+
+/* la rotella «filo che cuce» sta nel livello che si ingrandisce: durante uno zoom così forte coprirebbe tutto */
+.configura__palco[data-dettaglio] .configura__cucitura {
+  display: none;
+}
+
+/* --- il riquadro fisso in alto (telefono, tablet, finestre strette): sotto la testata, sopra il modulo */
+.dettaglio-lente {
+  position: fixed;
+  z-index: 20;
+  overflow: hidden;
+  border: 1px solid rgba(251, 249, 244, 0.24);
+  border-radius: 16px;
+  background: #0b1c4a;
+  box-shadow: 0 18px 40px rgba(5, 15, 43, 0.5);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dettaglio-lente[hidden] {
+  display: none;
+}
+
+.dettaglio-lente__foto {
+  position: absolute;
+  inset: 0;
+}
+
+.dettaglio-lente__tela {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* il segno che un tocco lo chiude */
+.dettaglio-lente__chiudi {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(9, 23, 62, 0.72);
+  color: #fbf9f4;
+}
+
+.dettaglio-lente__chiudi svg {
+  width: 11px;
+  height: 11px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dettaglio-lente {
+    transition: top 220ms cubic-bezier(0.22, 1, 0.36, 1), height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: dettaglio-compare 260ms ease-out both;
+  }
+
+  .dettaglio-lente__tela {
+    transition: opacity 280ms ease-out;
+  }
+}
+
+@keyframes dettaglio-compare {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
   }
 }

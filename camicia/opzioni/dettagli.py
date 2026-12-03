@@ -43,8 +43,8 @@ DIETRO_LA_NUCA = -0.012
 # ---------------------------------------------------------------------------------------------- la camicia a pezzi
 
 
-def classifica(scena, np, camicia, riposo):
-    """Dove stanno i punti nel file, i pezzi del cartamodello e chi sono."""
+def classifica(scena, np, camicia, riposo, tasca=()):
+    """Dove stanno i punti nel file, i pezzi del cartamodello e chi sono (`tasca`: i punti del taschino, se c'è)."""
     me = camicia.data
     co = np.array([v.co[:] for v in me.vertices]) @ np.array(riposo.to_3x3()).T
     isole = scena._pezzi(me)
@@ -54,7 +54,7 @@ def classifica(scena, np, camicia, riposo):
         somma[l.vertex_index] += uvl[l.index].uv[:]; quante[l.vertex_index] += 1
     uv_punto = somma / np.maximum(quante, 1)[:, None]
     uv_medio = {p[0]: uv_punto[p].mean(0) for p in isole}
-    tipi = {p[0]: parti.tipo_del_pezzo(p, co, uv_medio) for p in isole}
+    tipi = {p[0]: parti.tipo_del_pezzo(p, co, uv_medio, tasca) for p in isole}
     return co, isole, tipi, uv_punto
 
 
@@ -395,13 +395,13 @@ def chi_era(np, isole, tipi, uv_punto):
     return [(uv_punto[p].mean(0), tipi[p[0]]) for p in isole]
 
 
-def passa_mappa(bpy, scena, np, pezzi, extra, speciali=None, prima=None):
+def passa_mappa(bpy, scena, np, pezzi, extra, speciali=None, prima=None, tasca=()):
     """Un colore per parte. `extra`: {nome del colore: oggetto} per i pezzi nuovi (filo, asola…); `speciali`: una
     funzione chiamata con (faccia, co, tipo) che dà il nome del colore di quella faccia, o None; `prima`: i tipi dei
     pezzi presi prima di muovere la camicia (`chi_era`)."""
     camicia = pezzi['camicia']
     me = camicia.data
-    co, isole, tipi, uv_punto = classifica(scena, np, camicia, pezzi['a_riposo']['camicia'])
+    co, isole, tipi, uv_punto = classifica(scena, np, camicia, pezzi['a_riposo']['camicia'], tasca)
     if prima:
         dove = np.array([u for u, _ in prima])
         for p in isole:
@@ -529,9 +529,50 @@ def primo_piano(a):
         bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+# Le finestre della camicia intera che si guardano da vicino (l'interno del collo, le iniziali nei loro tre posti): lì
+# la trama della camicia intera, grande quanto il fotogramma, non basta (ingrandita otto volte le righe del tessuto
+# vengono mosse). Riquadri del fotogramma, larghi abbastanza da contenere lo zoom a ogni forma di schermo.
+FINESTRE = {'collo': (624, 180, 814, 350), 'cuore': (747, 394, 887, 534), 'polso': (851, 781, 991, 921)}
+
+
+def finestre(a):
+    """finestra-<chi>-trama.png e -mappa.png, a grandezza `a.volte`: il collo per ogni collo, il petto dal lato del
+    cuore con e senza taschino, il polso. La luce no: è quella della camicia nitida."""
+    import importlib
+    import retro
+    quali = [x for x in a.solo.split(',') if x]
+    lista = [(f'collo-{n}', n, False, 'collo') for n in colli.COLLI]
+    lista += [('cuore', 'italiano', False, 'cuore'), ('cuore-taschino', 'italiano', True, 'cuore'), ('polso', 'italiano', False, 'polso')]
+    passate = [x for x in a.passate.split(',') if x in ('trama', 'mappa', 'luce')]
+    for chi, collo, con_tasca, dove in lista:
+        if quali and chi not in quali:
+            continue
+        for passata in passate:
+            file = os.path.join(a.uscita, f'finestra-{chi}-{passata}.png')
+            if os.path.exists(file) and not a.rifai:
+                print(f'{file}: già fatto', flush=True)
+                continue
+            import scena
+            importlib.reload(scena)
+            _, bpy, pezzi = colli.prepara(collo, a)
+            import bmesh
+            import numpy as np
+            tasca = set(parti.metti_taschino(pezzi['camicia'], scena, bmesh, np, pezzi['a_riposo']['camicia'])) if con_tasca else set()
+            bpy.context.view_layer.update()
+            colli.inquadra(bpy, FINESTRE[dove])
+            if passata == 'mappa':
+                passa_mappa(bpy, scena, np, pezzi, None, _interno_collo, None, tasca)
+            elif passata == 'trama':
+                passa_trama(bpy, scena, np, pezzi, None)
+            print(f'finestra-{chi}-{passata}.png in {retro.calcola(bpy, file):.0f} s', flush=True)
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+        with open(os.path.join(a.uscita, f'finestra-{chi}.json'), 'w') as f:
+            json.dump({'riquadro': list(FINESTRE[dove]), 'volte': a.volte, 'collo': collo, 'taschino': con_tasca, 'dove': dove}, f, indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('comando', choices=('zone', 'polsino', 'bottone'))
+    ap.add_argument('comando', choices=('zone', 'polsino', 'bottone', 'finestre'))
     ap.add_argument('blend'); ap.add_argument('uscita')
     ap.add_argument('--solo', default='')
     ap.add_argument('--passate', default='luce,trama,mappa')
@@ -543,6 +584,11 @@ def main():
     os.makedirs(a.uscita, exist_ok=True)
     if a.comando == 'zone':
         zone(a)
+    elif a.comando == 'finestre':
+        a.volte = a.volte or 8
+        if a.passate == 'luce,trama,mappa':
+            a.passate = 'trama,mappa'
+        finestre(a)
     else:
         a.volte = a.volte or (8 if a.comando == 'polsino' else 24)
         primo_piano(a)

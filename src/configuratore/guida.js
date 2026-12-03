@@ -22,6 +22,8 @@
 // anche dentro lo zoom, bianchi: la guida dice a vesti.js quanto ingrandisce (`endero:zoom`), quando la camicia è
 // girata di spalle (`data-girata` sul palco: i pezzi davanti non si vedono) e dove sta il riquadro del telefono
 // (`endero:lente`).
+// Dal 2026-12-03 (proprietario: interno collo, interno polso, asola, filato e iniziali si vedono da vicino mentre si
+// scelgono) lo zoom del palco serve anche al passo Camicia: lo comanda dettagli.js, con `inquadra` e `lascia`.
 
 import { finestraAperta, finestraChiusa, voceFinestraTolta } from './cronologia.mjs';
 
@@ -163,7 +165,7 @@ const finoAllaFine = (el, ms) => new Promise((fatto) => {
  * @param {Promise} camicia       quella di leggera(): si compie con { ferma, riparti }, o niente se la camicia non si muove
  */
 export function guida(palco, camicia) {
-  if (!document.querySelector(CAMPO)) return;
+  if (!document.querySelector(CAMPO)) return null;
   // il riquadro in vetro: lo zoom inquadra la camicia nello spazio libero alla sua sinistra
   const scheda = () => document.querySelector('.configura__scheda') || document.querySelector(CAMPO)?.closest('form') || palco;
   const sulPalco = () => getComputedStyle(palco).position === 'sticky';
@@ -334,11 +336,11 @@ export function guida(palco, camicia) {
     const giu = Math.min(p.bottom, innerHeight) - 24;
     return { x: sinistra - p.left, y: su - p.top, w: Math.max(80, destra - sinistra), h: Math.max(80, giu - su) };
   }
-  /** Lo zoom sulla zona `z` del fotogramma ([x, y, w, h]); si compie a zoom finito. */
-  async function zoomSu(z) {
+  /** Lo zoom sulla zona `z` del fotogramma ([x, y, w, h]); si compie a zoom finito. `massimo`: fin dove può ingrandire. */
+  async function zoomSu(z, massimo = zoom.massimo) {
     const B = base(), A = area(), k = B.w / 1800;
     let s = Math.min(A.w / (z[2] * k), A.h / (z[3] * k));
-    s = Math.max(1, Math.min(zoom.massimo, s));
+    s = Math.max(1, Math.min(massimo, s));
     const cx = z[0] + z[2] / 2, cy = z[1] + z[3] / 2;
     let tx = A.x + A.w / 2 - B.x - s * k * cx;
     let ty = A.y + A.h / 2 - B.y - s * k * cy;
@@ -374,6 +376,8 @@ export function guida(palco, camicia) {
     preparaPalco();
     const mio = ++turno;
     aperta = m;
+    dettaglio = false;
+    delete palco.dataset.dettaglio;
     palco.dataset.guidaAperta = chiave(m);
     svg.replaceChildren();
     const [misura] = await Promise.all([lineaDi(m), controllo ? controllo.ferma() : null]);
@@ -441,6 +445,8 @@ export function guida(palco, camicia) {
   function azzeraPalco() {
     turno++;
     scala = 1;
+    dettaglio = false;
+    delete palco.dataset.dettaglio;
     palco.style.removeProperty('--zoom');
     delete palco.dataset.guidaAperta;
     delete palco.dataset.guidaFerma;
@@ -453,6 +459,44 @@ export function guida(palco, camicia) {
     vista = desiderata = 'davanti';
     delete palco.dataset.girata;
     ruota = false;
+    controllo?.riparti();
+  }
+
+  // ------------------------------------------------------------ i dettagli del passo Camicia (dettagli.js)
+  // Lo stesso zoom, su una parte della camicia tinta: niente camicia bianca, velo né linee. La camicia si ferma, lo
+  // zoom va sul riquadro chiesto (molto più da vicino delle misure: un bottone è largo un centimetro) e ci resta
+  // finché dettagli.js non lo lascia. Una guida alle misure che si apre intanto prende il suo posto.
+  let dettaglio = false;
+  /** Inquadra `r` ([x0, y0, x1, y1] nel fotogramma). Vero quando lo zoom è arrivato ed è ancora quello chiesto. */
+  async function inquadra(r, massimo = 24) {
+    if (!sulPalco() || !ferma()) return false;
+    preparaPalco();
+    const mio = ++turno;
+    dettaglio = true;
+    aperta = null;
+    palco.dataset.dettaglio = '';
+    delete palco.dataset.guidaAperta;
+    delete palco.dataset.guidaBianca;
+    svg.replaceChildren();
+    await (controllo ? controllo.ferma() : null);
+    if (mio !== turno) return false;
+    palco.dataset.guidaFerma = '';
+    nitida.hidden = true;
+    if (nitidaDietro) nitidaDietro.hidden = true;
+    if (vista !== 'davanti' || ruota) { await zoomVia(); if (mio !== turno) return false; await gira('davanti'); if (mio !== turno) return false; }
+    await zoomSu([r[0], r[1], r[2] - r[0], r[3] - r[1]], massimo);
+    return mio === turno;
+  }
+  /** Lascia il dettaglio: lo zoom torna indietro e la camicia riprende a muoversi. */
+  async function lascia() {
+    if (!dettaglio) return;
+    dettaglio = false;
+    delete palco.dataset.dettaglio;
+    if (aperta) return;                        // intanto si è aperta una guida alle misure: il palco è suo
+    const mio = ++turno;
+    await zoomVia();
+    if (mio !== turno) return;
+    delete palco.dataset.guidaFerma;
     controllo?.riparti();
   }
 
@@ -597,7 +641,7 @@ export function guida(palco, camicia) {
   const palcoInGuida = () => !!(palco.dataset.guidaAperta || 'guidaFerma' in palco.dataset || palco.style.getPropertyValue('--zoom'));
   function chiudi() {
     if (carta && !carta.hidden) chiudiCarta();
-    if (palcoInGuida()) chiudiPalco();
+    if (palcoInGuida() && !dettaglio) chiudiPalco();   // (un dettaglio del passo Camicia lo chiude dettagli.js)
     aperta = null;
   }
   let uscita = 0;
@@ -648,4 +692,6 @@ export function guida(palco, camicia) {
       else { if (palcoInGuida()) azzeraPalco(); apriCarta(m); }
     }, 200);
   });
+  // per dettagli.js: lo zoom su una parte nel passo Camicia
+  return { sulPalco, area: () => { const A = area(); return { w: A.w, h: A.h }; }, inquadra, lascia, azzera: () => { if (dettaglio) azzeraPalco(); }, libero };
 }

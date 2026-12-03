@@ -251,6 +251,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       // i colori del filo dell'asola e dei bottoni, '#rrggbb' ('' finché non sono scelti)
       asola_colore: d.asola === 'si' ? tintaDi(d.asola_colore) : '',
       filato_colore: tintaDi(d.filato_bottone),
+      // dove andranno le iniziali, anche prima di scriverle (lo zoom ci va appena si sceglie il posto)
+      iniziali_posto: d.iniziali === 'si' ? d.iniziali_posizione || '' : '',
     };
   }
   function camicia(sempre = false) {
