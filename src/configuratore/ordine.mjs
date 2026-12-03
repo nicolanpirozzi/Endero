@@ -7,15 +7,16 @@
 //   quantita, tessuto, collo,
 //   taschino (si|no) + taschino_tessuto, asola (si|no) + asola_colore, bottone (tinta|contrasto|personalizzato),
 //   filato_bottone (un colore, o vuoto), iniziali (si|no) + iniziali_posizione + iniziali_lettere + iniziali_colore,
-//   interno_collo, interno_polso, polsino (standard|personalizzato) + …_tessuto,
+//   interno_collo, interno_polso, polsino, fintone (standard|personalizzato) + …_tessuto,
 //   le dodici misure, nome, telefono, email,
 //   spedizione (ritiro|cinque|sette) + destinatario, indirizzo, cap, citta, provincia, note_consegna, privacy.
 //
 // Prezzo (parole sue): «prezzo base 90 euro, con 1 personalizzazione 100 euro, con 3 personalizzazioni 120 euro, con
 // tutte le personalizzazioni 150 euro»; dal 2026-11-28 la base è 80 euro («Prezzo di partenza camicia 80 euro»), il
-// resto non cambia. Le personalizzazioni sono le otto voci segnate in configuratore.json: taschino, asola colorata,
-// bottone non tinta su tinta, filato bottone, iniziali, interno collo, interno polso, polsino; con due si paga come con
-// una, da tre a sette come con tre (confermato il 2026-11-26).
+// resto non cambia. Le personalizzazioni sono le nove voci segnate in configuratore.json: taschino, asola colorata,
+// bottone non tinta su tinta, filato bottone, iniziali, interno collo, interno polso, polsino, fintone bottoni (dal
+// 2026-12-03, «Sì, come le altre»); con due si paga come con una (confermato il 2026-11-26), da tre a otto come con
+// tre, con tutte e nove 150 euro.
 // Più camicie in un ordine, anche diverse (2026-11-28, «Anche diverse»): con lo script arrivano in `camicie`, un elenco
 // di camicie piatte; senza script c'è una camicia sola, nei campi piatti. Misure, dati e spedizione valgono per tutte.
 // Sconti per quantità (2026-11-28, «Applica tu una logica sensata»; sua scelta, rivista il 29): da 3 camicie −10%, da 4 −15%, da 10
@@ -95,6 +96,7 @@ export function personalizzazioni(o) {
     interno_collo: o.interno_collo === 'personalizzato',
     interno_polso: o.interno_polso === 'personalizzato',
     polsino: o.polsino === 'personalizzato',
+    fintone: o.fintone === 'personalizzato',
   };
   return PERSONALIZZAZIONI.filter((n) => attive[n]);
 }
@@ -203,7 +205,7 @@ export function controllaCamicia(d, { tessuti = null } = {}) {
     if (!/^\p{L}{1,3}$/u.test(lettere(d.iniziali_lettere))) e.iniziali_lettere = E.iniziali_lettere;
     tra('iniziali_colore', COLORI);
   } else if (d.iniziali !== 'no') e.iniziali = E.scelta;
-  for (const nome of ['interno_collo', 'interno_polso', 'polsino']) {
+  for (const nome of ['interno_collo', 'interno_polso', 'polsino', 'fintone']) {
     if (d[nome] === 'personalizzato') tessuto(`${nome}_tessuto`); else if (d[nome] !== 'standard') e[nome] = E.scelta;
   }
   return e;
@@ -304,6 +306,7 @@ export function camiciaPulita(d) {
     interno_collo: d.interno_collo === 'personalizzato' ? { tessuto: pulito(d.interno_collo_tessuto) } : null,
     interno_polso: d.interno_polso === 'personalizzato' ? { tessuto: pulito(d.interno_polso_tessuto) } : null,
     polsino: d.polsino === 'personalizzato' ? { tessuto: pulito(d.polsino_tessuto) } : null,
+    fintone: d.fintone === 'personalizzato' ? { tessuto: pulito(d.fintone_tessuto) } : null,
   };
 }
 
@@ -335,12 +338,12 @@ export function ordinePulito(d, { adesso = Date.now() } = {}) {
  */
 export function ordineDiOggi(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o.camicie)) return o;
-  const { quantita, tessuto, collo, taschino, asola, bottone, filato_bottone, iniziali, interno_collo, interno_polso, polsino, conti: c = {}, ...resto } = o;
+  const { quantita, tessuto, collo, taschino, asola, bottone, filato_bottone, iniziali, interno_collo, interno_polso, polsino, fintone = null, conti: c = {}, ...resto } = o;
   const q = Number(quantita) || 1;
   const prezzo = Number(c.camicia) || 0;
   return {
     ...resto,
-    camicie: [{ quantita: q, tessuto, collo, taschino, asola, bottone, filato_bottone, iniziali, interno_collo, interno_polso, polsino }],
+    camicie: [{ quantita: q, tessuto, collo, taschino, asola, bottone, filato_bottone, iniziali, interno_collo, interno_polso, polsino, fintone }],
     conti: {
       righe: [{ personalizzazioni: c.personalizzazioni || [], prezzo, unitario: prezzo * 100, quantita: q, importo: prezzo * 100 * q }],
       quantita: q, sconto: { percento: 0, promo: false }, pieno: prezzo * 100 * q, capi: prezzo * 100 * q, risparmio: 0,

@@ -53,12 +53,12 @@ const tabella = leggiConfigurazione({ taglie: TAGLIE, regole: { verifica: 4 }, m
 const MISURE = { giro_collo: '43', spalla: '47', spallina: '16,5', torace: '56', pancia: '51', bacino: '54', lunghezza_manica: '61',
   braccio: '19,5', avambraccio: '15,5', polso: '24', lunghezza_davanti: '69', lunghezza_dietro: '80,5' };
 const BASE = { quantita: '1', tessuto: 't0501', collo: 'italiano', taschino: 'no', asola: 'no', bottone: 'tinta', filato_bottone: '', iniziali: 'no',
-  interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard', ...MISURE, spedizione: 'ritiro', privacy: 'si' };
+  interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard', fintone: 'standard', ...MISURE, spedizione: 'ritiro', privacy: 'si' };
 const ORDINI = {
   'ordine-base': { ...BASE, giro_collo: '41', nome: 'Mario Rossi', telefono: '333 123 4567', email: 'mario.rossi@esempio.it' },
   'ordine-completo': { ...BASE, quantita: '2', tessuto: 't0502', collo: 'button_down', taschino: 'si', taschino_tessuto: 't0502', asola: 'si', asola_colore: 'bordeaux',
     bottone: 'contrasto', filato_bottone: 'blu_notte', iniziali: 'si', iniziali_posizione: 'cuore', iniziali_lettere: 'LE', iniziali_colore: 'panna',
-    interno_collo: 'personalizzato', interno_collo_tessuto: 't2507', interno_polso: 'personalizzato', interno_polso_tessuto: 't2507', polsino: 'personalizzato', polsino_tessuto: 't1517',
+    interno_collo: 'personalizzato', interno_collo_tessuto: 't2507', interno_polso: 'personalizzato', interno_polso_tessuto: 't2507', polsino: 'personalizzato', polsino_tessuto: 't1517', fintone: 'personalizzato', fintone_tessuto: 't1517',
     nome: 'Luca Esposito', telefono: '+39 347 765 4321', email: 'luca.esposito@esempio.it',
     spedizione: 'cinque', destinatario: 'Luca Esposito', indirizzo: 'Via dei Mille 10, scala B', cap: '80121', citta: 'Napoli', provincia: 'NA', note_consegna: 'Citofono Esposito, terzo piano' },
 };
@@ -92,6 +92,7 @@ async function faiMiniatura(d) {
     collo: d.collo, taschino: d.taschino === 'si',
     iniziali: d.iniziali === 'si' ? { posizione: d.iniziali_posizione, lettere: d.iniziali_lettere, colore: tinta(d.iniziali_colore) } : null,
     tessuto: d.tessuto, taschino_tessuto: d.taschino === 'si' ? d.taschino_tessuto : '', polsino_tessuto: d.polsino === 'personalizzato' ? d.polsino_tessuto : '',
+    fintone_tessuto: d.fintone === 'personalizzato' ? d.fintone_tessuto : '',
   };
   const browser = await pw.chromium.launch();
   try {

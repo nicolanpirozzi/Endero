@@ -201,7 +201,7 @@ console.log('L\'ordine del configuratore');
   // la camicia campione della taglia 41 finta, stesa sul tavolo (le larghezze a metà), con la manica 6 cm più corta
   const ORDINE = {
     quantita: '1', tessuto: T1, collo: 'francese', taschino: 'no', asola: 'no', bottone: 'tinta', filato_bottone: '', iniziali: 'no',
-    interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard',
+    interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard', fintone: 'standard',
     giro_collo: '41', spalla: '47', spallina: '16,5', torace: '56', pancia: '51', bacino: '54', lunghezza_manica: '61',
     braccio: '19,25', avambraccio: '15,5', polso: '24', lunghezza_davanti: '69', lunghezza_dietro: '80,5',
     nome: 'Mario Prova', telefono: '333 000 0001', email: 'mario@esempio.it', spedizione: 'ritiro', privacy: 'si',
@@ -209,7 +209,8 @@ console.log('L\'ordine del configuratore');
   const SPEDIRE = { spedizione: 'cinque', destinatario: 'Mario Prova', indirizzo: 'Via Inventata 1', cap: '80100', citta: 'Napoli', provincia: 'NA', note_consegna: 'Citofono Prova' };
   const TUTTE = { taschino: 'si', taschino_tessuto: T2, asola: 'si', asola_colore: 'rosso', bottone: 'contrasto', filato_bottone: 'blu',
     iniziali: 'si', iniziali_posizione: 'polso', iniziali_lettere: 'MP', iniziali_colore: 'bianco', interno_collo: 'personalizzato', interno_collo_tessuto: T2,
-    interno_polso: 'personalizzato', interno_polso_tessuto: T3, polsino: 'personalizzato', polsino_tessuto: T3 };
+    interno_polso: 'personalizzato', interno_polso_tessuto: T3, polsino: 'personalizzato', polsino_tessuto: T3,
+    fintone: 'personalizzato', fintone_tessuto: T2 };
   const SITO = 'https://endero.men';
   const manda = (env, dati, { json = true, origine = SITO } = {}) => worker.default.fetch(new Request(`${SITO}/api/ordine`, {
     method: 'POST',
@@ -242,6 +243,7 @@ console.log('L\'ordine del configuratore');
   controlla('prezzo rifatto dal Worker (150 € × 2, spedizione gratis sopra 200): quello del browser non conta', riga.camicia_centesimi === 30000 && riga.quantita === 2 && riga.spedizione_centesimi === 0 && riga.totale_centesimi === 30000, `${riga.camicia_centesimi} (${riga.quantita} camicie) + ${riga.spedizione_centesimi} = ${riga.totale_centesimi}`);
   controlla('la sessione di Stripe è salvata sull\'ordine', riga.sessione === 'cs_test_1', riga.sessione);
   const pulito = JSON.parse(riga.ordine);
+  controlla('il fintone personalizzato è salvato con il suo tessuto (nona personalizzazione, 2026-12-03)', pulito.camicie[0].fintone?.tessuto === T2 && pulito.conti.righe[0].personalizzazioni.length === 9, JSON.stringify(pulito.camicie[0].fintone));
   controlla('nell\'ordine salvato non ci sono campi inventati dal browser', !('prezzo' in pulito) && pulito.conti.totale === 30000 && pulito.camicie[0].iniziali.lettere === 'MP');
   const t = JSON.parse(riga.taglia || '{}');
   controlla('taglia calcolata con la tabella riservata (le larghezze raddoppiate): «Taglia 41 · manica −6 cm»', t.riga === 'Taglia 41 · manica −6 cm' && t.daVerificare === false, JSON.stringify(t));

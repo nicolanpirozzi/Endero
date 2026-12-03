@@ -101,9 +101,13 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     page.on('pageerror', (e) => errori.push(String(e)));
     // gli avvisi alla camicia, registrati dall'inizio
     await page.addInitScript(() => {
-      window.__camicia = []; window.__parte = [];
+      window.__camicia = []; window.__parte = []; window.__parteCampi = [];
       document.addEventListener('endero:camicia', (e) => window.__camicia.push(JSON.parse(JSON.stringify(e.detail))));
-      document.addEventListener('endero:parte', (e) => window.__parte.push(e.detail.campo.dataset.parte));
+      // (la parte dello zoom, dal 2026-12-03: la parte o null, e la voce che la porta o null)
+      document.addEventListener('endero:parte', (e) => {
+        window.__parte.push(e.detail.parte);
+        window.__parteCampi.push(e.detail.campo?.matches?.('.voce[data-parte]') ? e.detail.campo.dataset.parte : null);
+      });
     });
     return { contesto, page, errori };
   };
@@ -654,10 +658,13 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       futuri: [...document.querySelectorAll('[data-vai]')].slice(1).every((x) => x.getAttribute('aria-disabled') === 'true'),
       caratteri: [...document.querySelectorAll('form[data-configuratore] input:not([type=radio]):not([type=checkbox]):not([type=hidden]):not([name=sito_web]), form[data-configuratore] select, #finestra-tessuti input[type=search]')].map((x) => parseFloat(getComputedStyle(x).fontSize)),
     }));
-    // (dal 2026-11-26 nel passo Camicia non ci sono zoom né contorni: nessuna riga porta più una parte da evidenziare;
-    // dal 2026-11-28 i colli sono nove: tornano Small e Club, e c'è lo Small button down)
-    controlla(`${formato}: nel passo Camicia nessuna riga ha una parte da evidenziare (niente zoom né contorni), e i colli sono nove, nell'ordine del proprietario`, a.parti.length === 0 && !a.iniziali && a.colli.join() === 'italiano,francese,mezzo_francese,small,button_down,small_button_down,coreano,diplomatico,club', `${a.parti.join()} | ${a.colli.join()}`);
-    controlla(`${formato}: all'avvio la camicia riceve le scelte (collo italiano, niente taschino, niente iniziali)`, a.camicia.length === 1 && JSON.stringify(a.camicia[0]) === JSON.stringify({ collo: 'italiano', taschino: false, iniziali: null, tessuto: '', taschino_tessuto: '', polsino_tessuto: '' }), JSON.stringify(a.camicia));
+    // (dal 2026-11-26 al 2026-12-02 nel passo Camicia non c'erano zoom né contorni; dal 2026-12-03 lo zoom torna per
+    // asola, filato bottone, iniziali, interno collo e interno polso, non per il fintone; dal 2026-11-28 i colli sono
+    // nove: tornano Small e Club, e c'è lo Small button down)
+    controlla(`${formato}: nel passo Camicia hanno una parte da mettere in vista asola, filato, iniziali, interno collo e interno polso (il fintone no), e i colli sono nove, nell'ordine del proprietario`, a.parti.join() === 'asola,filato,iniziali,interno_collo,interno_polso' && a.iniziali === 'iniziali' && a.colli.join() === 'italiano,francese,mezzo_francese,small,button_down,small_button_down,coreano,diplomatico,club', `${a.parti.join()} | ${a.colli.join()}`);
+    controlla(`${formato}: all'avvio la camicia riceve le scelte (collo italiano, niente taschino, niente iniziali, nessun tessuto né colore delle parti)`, a.camicia.length === 1 && JSON.stringify(a.camicia[0]) === JSON.stringify({ collo: 'italiano', taschino: false, iniziali: null, tessuto: '', taschino_tessuto: '', polsino_tessuto: '', fintone_tessuto: '', interno_collo_tessuto: '', interno_polso_tessuto: '', asola_colore: '', filato_colore: '' }), JSON.stringify(a.camicia));
+    const avvio = await page.evaluate(() => ({ avvisi: window.__parte.length, attiva: document.querySelector('form[data-configuratore]').dataset.parte ?? null }));
+    controlla(`${formato}: all'avvio nessun avviso della parte (nemmeno null) e nessuna parte attiva`, avvio.avvisi === 0 && avvio.attiva === null, JSON.stringify(avvio));
     controlla(`${formato}: i passi non ancora fatti non si aprono dai nomi in cima`, a.futuri);
     controlla(`${formato}: nessun campo sotto i 16 px (il telefono non ingrandisce la pagina)`, a.caratteri.every((x) => x >= 16), a.caratteri.join(','));
     await page.click('[data-vai="pagamento"]', { force: true });
@@ -764,6 +771,28 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       await page.keyboard.press('Escape');
     }
 
+    // ------------------------------------------------ la parte della camicia (zoom), dal 2026-12-03
+    // si accende in una voce che ha la parte, passa a un'altra, torna null in una voce senza; mai lo stesso avviso due
+    // volte di fila. Scegliere il tessuto (voce senza parte) non manda nulla: la parte era già null
+    const parti = () => page.evaluate(() => ({ p: window.__parte.slice(), c: window.__parteCampi.slice(), attiva: document.querySelector('form[data-configuratore]').dataset.parte ?? null }));
+    a = await parti();
+    controlla(`${formato}: scegliendo il tessuto nessun avviso della parte`, a.p.length === 0, JSON.stringify(a));
+    await sceglieRadio(page, 'interno_collo', 'standard');
+    a = await parti();
+    controlla(`${formato}: toccando Interno collo la parte è «interno_collo» (con la sua voce)`, a.p.join() === 'interno_collo' && a.c.join() === 'interno_collo' && a.attiva === 'interno_collo', JSON.stringify(a));
+    await sceglieRadio(page, 'asola', 'si');
+    a = await parti();
+    controlla(`${formato}: scegliendo «Sì» nell'asola passa ad «asola»`, JSON.stringify(a.p) === '["interno_collo","asola"]' && a.c.at(-1) === 'asola' && a.attiva === 'asola', JSON.stringify(a));
+    await esci(page);
+    a = await parti();
+    controlla(`${formato}: uscendo dal campo la parte resta`, a.p.length === 2 && a.attiva === 'asola', JSON.stringify(a));
+    await page.click('#campo-collo-nome');
+    a = await parti();
+    controlla(`${formato}: toccando il Collo la parte torna null, una volta sola`, JSON.stringify(a.p) === '["interno_collo","asola",null]' && a.c.at(-1) === null && a.attiva === null, JSON.stringify(a));
+    await page.click('#campo-collo-nome');
+    controlla(`${formato}: toccando di nuovo il Collo nessun doppione`, (await parti()).p.length === 3);
+    await sceglieRadio(page, 'asola', 'no');
+
     // ------------------------------------------------ sotto-campi e prezzo
     const prezzo = async () => (await stato(page)).camicia;
     controlla(`${formato}: 0 personalizzazioni → 80 €`, (await prezzo()) === euro(80));
@@ -806,27 +835,49 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await colore(page, 'iniziali_colore', 0);
     a = await page.evaluate(() => ({ camicia: window.__camicia.at(-1).iniziali, tinta: document.querySelector('#finestra-colori [data-id]').dataset.tinta }));
     controlla(`${formato}: il colore del filo delle iniziali arriva alla camicia (${a.tinta}) e il prezzo resta ${primaDelFilo}`, !!a.tinta && a.camicia?.colore === a.tinta && (await prezzo()) === primaDelFilo, JSON.stringify(a));
-    // tutte le otto personalizzazioni → 150
+    // tutte le nove personalizzazioni → 150 (il fintone è la nona dal 2026-12-03: «Sì, come le altre»)
     await colore(page, 'filato_bottone', 3);
+    a = await page.evaluate(() => ({ camicia: window.__camicia.at(-1).filato_colore, tinta: document.querySelectorAll('#finestra-colori [data-id]')[3].dataset.tinta.toLowerCase(), parte: document.querySelector('form[data-configuratore]').dataset.parte ?? null }));
+    controlla(`${formato}: il colore del filato dei bottoni arriva alla camicia (${a.camicia}), e la parte è «filato»`, /^#[0-9a-f]{6}$/.test(a.camicia) && a.camicia === a.tinta && a.parte === 'filato', JSON.stringify(a));
     for (const n of ['interno_collo', 'interno_polso', 'polsino']) await sceglieRadio(page, n, 'personalizzato');
-    controlla(`${formato}: 8 personalizzazioni → 150 €`, (await prezzo()) === euro(150), await prezzo());
+    controlla(`${formato}: 8 personalizzazioni (tutte tranne il fintone) → 120 €`, (await prezzo()) === euro(120), await prezzo());
+    a = await page.evaluate(() => {
+      const f = document.querySelector('fieldset[data-campo="fintone"]');
+      return { nome: f?.querySelector('legend')?.textContent, parte: f?.hasAttribute('data-parte'), sotto: document.querySelector('[data-se="fintone"]')?.hidden, dopo: f?.previousElementSibling?.dataset.campo };
+    });
+    controlla(`${formato}: la voce «Fintone bottoni» c'è, dopo il Polsino, senza parte da mettere in vista, il tessuto nascosto finché è «Standard»`, a.nome === 'Fintone bottoni' && !a.parte && a.sotto === true && a.dopo === 'polsino', JSON.stringify(a));
+    await sceglieRadio(page, 'fintone', 'personalizzato');
+    a = await page.evaluate(() => !document.querySelector('[data-se="fintone"]').hidden && !!document.getElementById('campo-fintone_tessuto'));
+    controlla(`${formato}: fintone «Personalizzato» chiede il suo tessuto`, a);
+    controlla(`${formato}: 9 personalizzazioni → 150 €`, (await prezzo()) === euro(150), await prezzo());
     a = await page.evaluate(() => [...document.querySelectorAll('[data-se]')].filter((x) => !x.hidden && x.matches('.voce__sotto')).length);
-    controlla(`${formato}: tutti i sotto-campi in vista (taschino, asola, iniziali, tre tessuti dei contrasti)`, a === 6, String(a));
+    controlla(`${formato}: tutti i sotto-campi in vista (taschino, asola, iniziali, quattro tessuti dei contrasti)`, a === 7, String(a));
     // «Togli» sul filato
     await page.click('[data-scegli][data-per="Filato bottone"] [data-togli]');
-    controlla(`${formato}: «Togli» il filato → 7 personalizzazioni → 120 €`, (await prezzo()) === euro(120), await prezzo());
+    controlla(`${formato}: «Togli» il filato → 8 personalizzazioni → 120 €`, (await prezzo()) === euro(120), await prezzo());
     // «Continua» con i tessuti dei contrasti mancanti: avvisi sotto ciascuno, il fuoco sul primo
     await avanti(page);
-    a = await page.evaluate(() => ({ testi: ['taschino_tessuto', 'asola_colore', 'interno_collo_tessuto', 'interno_polso_tessuto', 'polsino_tessuto'].map((n) => document.getElementById(`campo-${n}-errore`).textContent), fuoco: document.activeElement.id }));
-    controlla(`${formato}: «Continua» segna ogni tessuto e colore mancante e porta al primo`, a.testi.every(Boolean) && a.fuoco === 'campo-taschino_tessuto', JSON.stringify(a));
-    for (const n of ['interno_collo', 'interno_polso', 'polsino']) await sceglieRadio(page, n, 'standard');
-    a = await page.evaluate(() => ['interno_collo_tessuto', 'interno_polso_tessuto', 'polsino_tessuto'].map((n) => document.getElementById(`campo-${n}-errore`).textContent).join(''));
+    a = await page.evaluate(() => ({ testi: ['taschino_tessuto', 'asola_colore', 'interno_collo_tessuto', 'interno_polso_tessuto', 'polsino_tessuto', 'fintone_tessuto'].map((n) => document.getElementById(`campo-${n}-errore`).textContent), fuoco: document.activeElement.id }));
+    controlla(`${formato}: «Continua» segna ogni tessuto e colore mancante (anche quello del fintone: «${a.testi[5]}») e porta al primo`, a.testi.every(Boolean) && a.testi[5] === 'Scegli il tessuto del fintone.' && a.fuoco === 'campo-taschino_tessuto', JSON.stringify(a));
+    for (const n of ['interno_collo', 'interno_polso', 'polsino', 'fintone']) await sceglieRadio(page, n, 'standard');
+    a = await page.evaluate(() => ['interno_collo_tessuto', 'interno_polso_tessuto', 'polsino_tessuto', 'fintone_tessuto'].map((n) => document.getElementById(`campo-${n}-errore`).textContent).join(''));
     controlla(`${formato}: tornando a «Standard» gli avvisi dei tessuti nascosti spariscono`, !a, a);
     await tessuto(page, 'taschino_tessuto', 1);
     a = await page.evaluate(() => ({ scelto: document.querySelector('[name="taschino_tessuto"]').value, camicia: window.__camicia.at(-1) }));
-    controlla(`${formato}: il tessuto del taschino arriva alla camicia (${a.scelto}); quello dei polsini no, finché sono «Standard»`, !!a.scelto && a.camicia.taschino_tessuto === a.scelto && a.camicia.polsino_tessuto === '', JSON.stringify(a.camicia));
+    controlla(`${formato}: il tessuto del taschino arriva alla camicia (${a.scelto}); quelli di polsini, fintone, interno collo e polso no, finché sono «Standard»`, !!a.scelto && a.camicia.taschino_tessuto === a.scelto && a.camicia.polsino_tessuto === '' && a.camicia.fintone_tessuto === '' && a.camicia.interno_collo_tessuto === '' && a.camicia.interno_polso_tessuto === '', JSON.stringify(a.camicia));
+    // il tessuto del fintone arriva alla camicia; tornando a «Standard» non più (e il prezzo torna)
+    const primaDelFintone = await prezzo();
+    await sceglieRadio(page, 'fintone', 'personalizzato');
+    await tessuto(page, 'fintone_tessuto', 2);
+    a = await page.evaluate(() => ({ scelto: document.querySelector('[name="fintone_tessuto"]').value, camicia: window.__camicia.at(-1).fintone_tessuto }));
+    controlla(`${formato}: il tessuto del fintone arriva alla camicia (${a.scelto})`, !!a.scelto && a.camicia === a.scelto, JSON.stringify(a));
+    await sceglieRadio(page, 'fintone', 'standard');
+    a = await page.evaluate(() => window.__camicia.at(-1).fintone_tessuto);
+    controlla(`${formato}: fintone di nuovo «Standard»: la camicia non ha più il suo tessuto, il prezzo torna ${primaDelFintone}`, a === '' && (await prezzo()) === primaDelFintone, JSON.stringify(a));
     a = await page.evaluate(() => document.getElementById('finestra-tessuti').querySelector('[data-per]').textContent);
     await colore(page, 'asola_colore', 5);
+    a = await page.evaluate(() => ({ camicia: window.__camicia.at(-1).asola_colore, tinta: document.querySelectorAll('#finestra-colori [data-id]')[5].dataset.tinta.toLowerCase(), parte: document.querySelector('form[data-configuratore]').dataset.parte ?? null }));
+    controlla(`${formato}: il colore dell'asola arriva alla camicia (${a.camicia}), e confermandolo la parte è «asola»`, /^#[0-9a-f]{6}$/.test(a.camicia) && a.camicia === a.tinta && a.parte === 'asola', JSON.stringify(a));
     controlla(`${formato}: 3 personalizzazioni (taschino, asola, iniziali) + bottone contrasto → 120 €`, (await prezzo()) === euro(120), await prezzo());
     // il bottone personalizzato solo su richiesta, e al più 100 camicie online (proprietario, 2026-11-29: «Contattaci per
     // ordini superiori ai 100 pz per un'offerta dedicata», «Si ferma: solo contatto», bottone «Solo su richiesta»)
@@ -917,8 +968,16 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     });
     controlla(`${formato}: un nome di tessuto lunghissimo va a capo dentro il riquadro`, !a);
 
-    // ------------------------------------------------ Misure
+    // la parte si spegne lasciando il passo Camicia; in tutto il giro mai due avvisi uguali di fila
+    await sceglieRadio(page, 'interno_polso', 'standard');
+    a = await parti();
+    controlla(`${formato}: toccando Interno polso la parte è «interno_polso»`, a.p.at(-1) === 'interno_polso' && a.attiva === 'interno_polso', JSON.stringify(a.p.slice(-3)));
     await avanti(page);
+    a = await parti();
+    controlla(`${formato}: lasciando il passo Camicia la parte torna null`, a.p.at(-1) === null && a.c.at(-1) === null && a.attiva === null, JSON.stringify(a.p.slice(-3)));
+    controlla(`${formato}: gli avvisi della parte (${a.p.length}) non si ripetono mai uguali di fila, e la voce è sempre quella della parte`, a.p.every((x, i) => !i || a.p[i - 1] !== x) && a.p[0] !== null && JSON.stringify(a.p) === JSON.stringify(a.c), JSON.stringify(a.p));
+
+    // ------------------------------------------------ Misure
     s = await stato(page);
     controlla(`${formato}: «Continua» porta al passo Misure, «Passo 2 di 5»`, s.passi.join() === 'misure' && /2 di 5/.test(s.conta) && s.corrente === 'misure' && s.largo, JSON.stringify(s));
     a = await page.evaluate(() => ({ campi: document.querySelectorAll('.passo[data-passo="misure"] .misura[data-guida][data-vista]').length, finestra: document.getElementById('come-misurare').open, come: !!document.querySelector('[data-passo="misure"] [data-apri-passi]') }));

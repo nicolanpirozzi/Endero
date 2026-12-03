@@ -8,7 +8,9 @@
 // - i sotto-campi che compaiono con «Sì» o «Personalizzato»; il prezzo sempre in vista, rifatto a ogni scelta;
 // - le finestre dei tessuti e dei colori del filo (una per tipo, per tutti i campi);
 // - la camicia che segue le scelte: a ogni cambio l'avviso `endero:camicia` (lo ascolta vesti.js) con il collo, il
-//   taschino, le iniziali con il colore del filo e i tessuti (della camicia, del taschino, dei polsini);
+//   taschino, le iniziali con il colore del filo, i tessuti (della camicia, del taschino, dei polsini, del fintone,
+//   dell'interno collo e dell'interno polso) e i colori del filo di asola e bottoni; e l'avviso `endero:parte` con la
+//   parte della camicia su cui fare lo zoom mentre la si sceglie (dal 2026-12-03);
 // - ciò che si scrive resta nella scheda del browser (sessionStorage): ricaricando non si perde, chiudendola sì;
 // - più camicie nello stesso ordine, anche diverse (2026-11-28): i campi del passo Camicia sono quelli della camicia che
 //   si sta creando; le altre stanno in `elenco`, con l'elenco in cima al passo (e «Togli», che per qualche secondo si
@@ -226,6 +228,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   }
 
   let vestita = '';
+  /** Il colore di un filo, '#rrggbb' minuscolo ('' se non c'è o non è un colore). */
+  const tintaDi = (id) => { const x = String(tinte.get(id || '')?.tinta || '').toLowerCase(); return /^#[0-9a-f]{6}$/.test(x) ? x : ''; };
   let avviata = false;           // il primo avviso parte una volta sola, dopo l'avvio (vesti.js ascolta da allora)
   /** Ciò che si vede sulla camicia, dai dati del modulo: l'avviso `endero:camicia`, e la scelta della miniatura. */
   function dettaglioCamicia(d) {
@@ -235,11 +239,18 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       taschino: d.taschino === 'si',
       // (il colore del filo: finché non lo si sceglie, sulla camicia il ricamo è blu Endero)
       iniziali: d.iniziali === 'si' && d.iniziali_posizione && l ? { posizione: d.iniziali_posizione, lettere: l, colore: tinte.get(d.iniziali_colore)?.tinta || '' } : null,
-      // i tessuti che colorano la camicia (vesti.js): il suo, quello del taschino e quello dei polsini; interno collo
-      // e interno polso sulla camicia non si vedono (proprietario, 2026-11-26: «così semplifichiamo»)
+      // i tessuti che colorano la camicia (vesti.js): il suo, quello del taschino e quello dei polsini; dal 2026-12-03
+      // anche fintone, interno collo e interno polso (proprietario: li vuole vedere sulla camicia; il 26 novembre
+      // interno collo e polso non c'erano, «così semplifichiamo»). Un tessuto vale solo con «Personalizzato».
       tessuto: d.tessuto || '',
       taschino_tessuto: d.taschino === 'si' ? d.taschino_tessuto || '' : '',
       polsino_tessuto: d.polsino === 'personalizzato' ? d.polsino_tessuto || '' : '',
+      fintone_tessuto: d.fintone === 'personalizzato' ? d.fintone_tessuto || '' : '',
+      interno_collo_tessuto: d.interno_collo === 'personalizzato' ? d.interno_collo_tessuto || '' : '',
+      interno_polso_tessuto: d.interno_polso === 'personalizzato' ? d.interno_polso_tessuto || '' : '',
+      // i colori del filo dell'asola e dei bottoni, '#rrggbb' ('' finché non sono scelti)
+      asola_colore: d.asola === 'si' ? tintaDi(d.asola_colore) : '',
+      filato_colore: tintaDi(d.filato_bottone),
     };
   }
   function camicia(sempre = false) {
@@ -555,6 +566,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     if (!lista[i]) return;
     elenco = lista;
     if (i !== corrente) {
+      mettiParte(null);
       // (quella che si lascia è la camicia in vista: se è finita, se ne prepara la miniatura)
       if (!Object.keys(controllaCamicia(lista[corrente])).length) preparaMiniatura(dettaglioCamicia(lista[corrente]));
       corrente = i;
@@ -578,6 +590,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const lista = camicieOra();
     if (lista.length >= MASSIMO_CAMICIE) return;
     preparaMiniatura(dettaglioCamicia(ora));
+    mettiParte(null);
     elenco = lista;
     // la nuova parte da questa (stesso collo, stesse iniziali…): si sceglie il tessuto e si cambia ciò che si vuole
     elenco.push({ ...ora, tessuto: '', quantita: '1' });
@@ -625,6 +638,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     elenco = lista;
     const [via] = elenco.splice(i, 1);
     const inVista = i === corrente;
+    mettiParte(null);
     if (inVista) { corrente = Math.min(i, elenco.length - 1); scriviCamicia(elenco[corrente]); } else if (i < corrente) corrente--;
     tolta = { camicia: via, i, alta, inVista, timer: setTimeout(function scade() {
       // (con il fuoco su «Annulla» la riga aspetta che il fuoco se ne vada; e se ne va solo dopo un momento senza
@@ -653,6 +667,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     elenco = lista;
     const k = Math.min(i, elenco.length);
     elenco.splice(k, 0, via);
+    mettiParte(null);
     // «Annulla» rimette tutto com'era: se la camicia tolta era quella in vista torna in vista lei (quella che le aveva
     // preso il posto resta nell'elenco); se no la camicia in vista resta la stessa, e se sta dopo il suo numero cresce
     if (inVista) { corrente = k; scriviCamicia(via); } else if (k <= corrente) corrente++;
@@ -728,6 +743,33 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     scoperti = [];
     aggiorna(); scopri(); riguarda(); salva();
   });
+  // ------------------------------------------------------------------ la parte della camicia in vista
+  // Mentre si sceglie interno collo, interno polso, asola, filato bottone o iniziali la camicia fa uno zoom su quella
+  // parte (proprietario, 2026-12-03: «anche le iniziali»; per il fintone niente zoom), e lo zoom resta «finché cambio
+  // voce». Le voci che lo hanno portano `data-parte` (src/pagine/configuratore.mjs); qui l'avviso `endero:parte`
+  // ({ parte, campo }: la parte o null, e la `.voce[data-parte]` o null), che parte solo quando la parte cambia. La parte
+  // si accende agendo dentro quella voce (anche nei suoi sotto-campi) o confermando un tessuto o un colore nella finestra
+  // aperta da lì; si spegne agendo in un'altra voce, lasciando il passo Camicia, cambiando la camicia in vista e
+  // all'invio. Un clic fuori dal modulo, o fuori dalle voci, la lascia com'è; mentre una finestra è aperta pure.
+  // Per le prove: `form.dataset.parte`.
+  let parteAttiva = null;
+  function mettiParte(parte, campo = null) {
+    const p = parte || null;
+    if (p === parteAttiva) return;
+    parteAttiva = p;
+    if (p) form.dataset.parte = p; else delete form.dataset.parte;
+    document.dispatchEvent(new CustomEvent('endero:parte', { detail: { parte: p, campo: p ? campo : null } }));
+  }
+  /** Un gesto (o una scelta confermata) su `el`: se sta in una voce del passo Camicia, la parte diventa la sua. */
+  function parteDa(el) {
+    if (attivo !== 'camicia' || inviando || !el?.closest?.('[data-passo="camicia"]')) return;
+    if (document.querySelector('dialog[open]')) return;
+    const conParte = el.closest('.voce[data-parte]');
+    if (conParte) mettiParte(conParte.dataset.parte, conParte);
+    else if (el.closest('.voce')) mettiParte(null);
+  }
+  for (const tipo of ['focusin', 'pointerdown', 'click', 'input', 'change']) form.addEventListener(tipo, (e) => parteDa(e.target), true);
+
   // Invio in una casella non fa «Continua» (sul telefono lo si preme per chiudere la tastiera, e ci si ritrovava al
   // passo dopo o con tutti gli avvisi accesi): porta alla prossima casella vuota del passo, dall'ultima chiude la tastiera
   const CASELLE = ['text', 'tel', 'email'];
@@ -838,7 +880,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
   function vai(id, { porta = true, storia = true } = {}) {
     if (!sezioni[id] || inviando) return;
     // (lasciando il passo Camicia la camicia tolta resta tolta: l'elenco si ridisegna senza «Annulla», qui sotto)
-    if (id !== 'camicia') chiudiTolta({ rifai: false });
+    if (id !== 'camicia') { chiudiTolta({ rifai: false }); mettiParte(null); }
     const prima = attivo;
     attivo = id;
     fino = Math.max(fino, indice(id));
@@ -966,7 +1008,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
       [campi.bottone.etichetta, nomeOpzione('bottone', d.bottone)],
       [campi.filato_bottone.etichetta, tinte.get(d.filato_bottone)?.nome || ''],
       [campi.iniziali.etichetta, d.iniziali === 'si' ? [maiuscole(d.iniziali_lettere || ''), nomeOpzione('iniziali_posizione', d.iniziali_posizione), tinte.get(d.iniziali_colore) ? (campi.iniziali_colore.riepilogo || '{colore}').replace('{colore}', tinte.get(d.iniziali_colore).nome.toLowerCase()) : ''].filter(Boolean).join(' · ') : S.no],
-      ...['interno_collo', 'interno_polso', 'polsino'].map((n) => [campi[n].etichetta, d[n] === 'personalizzato' ? conTessuto(S.personalizzato, d[`${n}_tessuto`]) : S.standard]),
+      ...['interno_collo', 'interno_polso', 'polsino', 'fintone'].map((n) => [campi[n].etichetta, d[n] === 'personalizzato' ? conTessuto(S.personalizzato, d[`${n}_tessuto`]) : S.standard]),
     ];
   }
   function riepilogo() {
@@ -1162,6 +1204,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     const pronto = sospeso && sospeso.firma === firma(ora) && sospeso.visto === totaleVisto && Date.now() - sospeso.quando < RIUSO ? sospeso : null;
     sospeso = null;
     const testoTasto = avanti.textContent;
+    mettiParte(null);
     inviando = true;
     avanti.disabled = true;
     avanti.textContent = avanti.dataset.attesa;
@@ -1258,6 +1301,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
 
   // ------------------------------------------------------------------ finestre dei tessuti e dei colori
   for (const dlg of document.querySelectorAll('dialog [data-raccolta]')) raccolta(dlg.closest('dialog'), (box, v) => {
+    // (la finestra è già chiusa: la scelta confermata accende la parte della voce da cui è stata aperta)
+    parteDa(box);
     const input = box.querySelector('[data-valore]');
     if (input.value === v) return;
     input.value = v;
@@ -1287,10 +1332,13 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     camicia(true);
     return Promise.resolve();
   }
+  // (le scelte di partenza dell'HTML: una camicia ricordata prima di una voce nuova, come il fintone del 2026-12-03, la
+  // prende così com'è all'inizio, «Standard», invece di restare senza scelta)
+  const predefiniti = valoriCamicia();
   if (ricordato?.v) ripristina(ricordato.v);
   // le camicie dell'ordine, se ce n'erano più d'una (i campi del passo Camicia sono quelli della camicia `corrente`)
   if (Array.isArray(ricordato?.camicie) && ricordato.camicie.length > 1) {
-    elenco = ricordato.camicie.slice(0, MASSIMO_CAMICIE).map((c) => (c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(([k, v]) => NOMI_CAMICIA.has(k) && typeof v === 'string')) : {}));
+    elenco = ricordato.camicie.slice(0, MASSIMO_CAMICIE).map((c) => ({ ...predefiniti, ...(c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(([k, v]) => NOMI_CAMICIA.has(k) && typeof v === 'string')) : {}) }));
     corrente = Math.min(elenco.length - 1, Math.max(0, Number(ricordato.corrente) || 0));
   }
   fino = Math.min(PASSI.length - 1, Math.max(0, Number(ricordato?.fino) || 0));

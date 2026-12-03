@@ -336,6 +336,7 @@ const PARTI_TESSUTO = [
   ['interno_collo', (o) => o.interno_collo?.tessuto],
   ['interno_polso', (o) => o.interno_polso?.tessuto],
   ['polsino', (o) => o.polsino?.tessuto],
+  ['fintone', (o) => o.fintone?.tessuto],
 ];
 
 /** Euro all'italiana: «120 €», «12,50 €». */
@@ -366,7 +367,8 @@ export function scelteCamicia(o) {
   const posizioni = campoConf('iniziali')?.se_si?.[0]?.opzioni;
   // (un ordine salvato prima del 27 novembre non ha il colore del filo: lì il ricamo era blu Endero)
   out.push([et('iniziali'), o.iniziali ? riempi(v.iniziali, { lettere: o.iniziali.lettere, posizione: opzione(posizioni, o.iniziali.posizione), colore: o.iniziali.colore ? colore(o.iniziali.colore).toLowerCase() : v.filo_predefinito }) : v.no]);
-  for (const nome of ['interno_collo', 'interno_polso', 'polsino']) {
+  // (un ordine salvato prima del 3 dicembre non ha il fintone: era standard)
+  for (const nome of ['interno_collo', 'interno_polso', 'polsino', 'fintone']) {
     out.push([et(nome), o[nome] ? `${personalizzato} · ${tessutoSito(o[nome].tessuto)}` : (C.standard || v.standard)]);
   }
   return out;
