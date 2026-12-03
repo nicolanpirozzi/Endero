@@ -67,8 +67,10 @@ function pillole(nome, opzioni, scelta, { classe = '' } = {}) {
 
 /** Una riga del passo Camicia (e i suoi sotto-campi, che compaiono con «Sì» o «Personalizzato»). */
 function voceCamicia(c, S, tessuti, dopo = {}) {
-  // (fino al 2026-11-26 qui c'era `data-parte`: lo zoom sulla parte della camicia mentre la si sceglie; il proprietario lo ha tolto)
-  const parte = '';
+  // `data-parte`: lo zoom sulla parte della camicia mentre la si sceglie (tolto il 2026-11-26, rimesso il 2026-12-03 per
+  // interno collo, interno polso, asola, filato bottone e iniziali: «anche le iniziali»; il fintone no). Solo le voci
+  // di primo livello lo hanno: i sotto-campi stanno dentro la loro voce.
+  const parte = c.parte ? ` data-parte="${esc(c.parte)}"` : '';
   const nome = `${id(c.nome)}-nome`;
   if (c.tipo === 'quantita') {
     return `<div class="voce voce--quantita">

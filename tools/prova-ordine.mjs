@@ -34,7 +34,7 @@ const chiavi = (e) => Object.keys(e).sort().join(',');
 // un ordine base, giusto in ogni campo: camicia senza personalizzazioni, ritiro in laboratorio
 const BASE = {
   quantita: '1', tessuto: T1, collo: 'italiano', taschino: 'no', asola: 'no', bottone: 'tinta', filato_bottone: '', iniziali: 'no',
-  interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard',
+  interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard', fintone: 'standard',
   giro_collo: '41', spalla: '46', spallina: '15', torace: '54', pancia: '50', bacino: '52', lunghezza_manica: '65',
   braccio: '18', avambraccio: '14', polso: '24', lunghezza_davanti: '76', lunghezza_dietro: '80',
   nome: 'Mario Prova', telefono: '333 000 0001', email: 'mario@esempio.it',
@@ -45,6 +45,7 @@ const TUTTE = {
   taschino: 'si', taschino_tessuto: T2, asola: 'si', asola_colore: 'rosso', bottone: 'contrasto', filato_bottone: 'blu',
   iniziali: 'si', iniziali_posizione: 'polso', iniziali_lettere: 'mp', iniziali_colore: 'bianco', interno_collo: 'personalizzato', interno_collo_tessuto: T2,
   interno_polso: 'personalizzato', interno_polso_tessuto: T3, polsino: 'personalizzato', polsino_tessuto: T3,
+  fintone: 'personalizzato', fintone_tessuto: T2,
 };
 const ordineCon = (...pezzi) => Object.assign({}, BASE, ...pezzi);
 const errori = (d) => controllaOrdine(d, { tessuti: TESSUTI });
@@ -52,22 +53,30 @@ const errori = (d) => controllaOrdine(d, { tessuti: TESSUTI });
 console.log('Un ordine giusto');
 controlla('l\'ordine base non ha errori', chiavi(errori(BASE)) === '', JSON.stringify(errori(BASE)));
 controlla('nemmeno con tutte le personalizzazioni e la spedizione', chiavi(errori(ordineCon(TUTTE, SPEDIRE))) === '', JSON.stringify(errori(ordineCon(TUTTE, SPEDIRE))));
-controlla('le otto personalizzazioni sono quelle di configuratore.json', PERSONALIZZAZIONI.join() === 'taschino,asola,bottone,filato_bottone,iniziali,interno_collo,interno_polso,polsino', PERSONALIZZAZIONI.join());
+controlla('le nove personalizzazioni sono quelle di configuratore.json (il fintone dal 2026-12-03)', PERSONALIZZAZIONI.join() === 'taschino,asola,bottone,filato_bottone,iniziali,interno_collo,interno_polso,polsino,fintone', PERSONALIZZAZIONI.join());
 
-console.log('Prezzo per numero di personalizzazioni (80 · 100 · 100 · 120 … 120 · 150)');
+console.log('Prezzo per numero di personalizzazioni (80 · 100 · 100 · 120 … 120 · 150 con tutte e nove)');
 // le personalizzazioni una alla volta, nell'ordine della pagina
 const UNA = [
   { taschino: 'si', taschino_tessuto: T2 }, { asola: 'si', asola_colore: 'rosso' }, { bottone: 'contrasto' }, { filato_bottone: 'blu' },
   { iniziali: 'si', iniziali_posizione: 'cuore', iniziali_lettere: 'MP', iniziali_colore: 'bianco' }, { interno_collo: 'personalizzato', interno_collo_tessuto: T2 },
   { interno_polso: 'personalizzato', interno_polso_tessuto: T2 }, { polsino: 'personalizzato', polsino_tessuto: T2 },
+  { fintone: 'personalizzato', fintone_tessuto: T2 },
 ];
-const ATTESI = { 0: 80, 1: 100, 2: 100, 3: 120, 4: 120, 5: 120, 6: 120, 7: 120, 8: 150 };
-for (const n of [0, 1, 2, 3, 7, 8]) {
+const ATTESI = { 0: 80, 1: 100, 2: 100, 3: 120, 4: 120, 5: 120, 6: 120, 7: 120, 8: 120, 9: 150 };
+for (const n of [0, 1, 2, 3, 7, 8, 9]) {
   const d = ordineCon(...UNA.slice(0, n));
   const c = conti(d);
   controlla(`${n} personalizzazioni → ${ATTESI[n]} €`, c.righe[0].prezzo === ATTESI[n] && c.righe[0].personalizzazioni.length === n && c.totale === ATTESI[n] * 100 && !chiavi(errori(d)), `${c.righe[0].prezzo} €, ${c.righe[0].personalizzazioni.length}`);
 }
 for (const p of UNA) controlla(`una sola: ${Object.keys(p)[0]} → 100 €`, conti(ordineCon(p)).righe[0].prezzo === 100, String(conti(ordineCon(p)).righe[0].prezzo));
+controlla('con tutte e nove (TUTTE) si paga 150 €', conti(ordineCon(TUTTE)).righe[0].prezzo === 150 && conti(ordineCon(TUTTE)).righe[0].personalizzazioni.length === 9, String(conti(ordineCon(TUTTE)).righe[0].prezzo));
+const OTTO = { ...TUTTE, fintone: 'standard', fintone_tessuto: '' };
+controlla('otto (tutte tranne il fintone) → 120 €, non 150', conti(ordineCon(OTTO)).righe[0].prezzo === 120, String(conti(ordineCon(OTTO)).righe[0].prezzo));
+controlla('otto con il fintone (senza il polsino) → 120 €', conti(ordineCon({ ...TUTTE, polsino: 'standard', polsino_tessuto: '' })).righe[0].prezzo === 120);
+controlla('il fintone personalizzato è una personalizzazione', personalizzazioni(ordineCon({ fintone: 'personalizzato', fintone_tessuto: T2 })).join() === 'fintone');
+controlla('un tessuto del fintone con il fintone «standard» non conta e sparisce dall\'ordine', conti(ordineCon({ fintone_tessuto: T2 })).righe[0].prezzo === 80 && !chiavi(errori(ordineCon({ fintone_tessuto: T2 }))) && ordinePulito(ordineCon({ fintone_tessuto: T2 })).camicie[0].fintone === null);
+controlla('il fintone personalizzato arriva nell\'ordine pulito con il suo tessuto', ordinePulito(ordineCon({ fintone: 'personalizzato', fintone_tessuto: T3 })).camicie[0].fintone?.tessuto === T3);
 controlla('bottone «tinta su tinta» non è una personalizzazione', !personalizzazioni(BASE).includes('bottone'));
 controlla('bottone personalizzato sì', personalizzazioni(ordineCon({ bottone: 'personalizzato', quantita: '1' })).includes('bottone'));
 controlla('un filato fatto di soli spazi non fa salire il prezzo (era un errore: contava come personalizzazione)', conti(ordineCon({ filato_bottone: '  ' })).righe[0].prezzo === 80 && !chiavi(errori(ordineCon({ filato_bottone: '  ' }))), String(conti(ordineCon({ filato_bottone: '  ' })).righe[0].prezzo));
@@ -162,10 +171,11 @@ const dipende = [
   ['interno collo', { interno_collo: 'personalizzato' }, 'interno_collo_tessuto'],
   ['interno polso', { interno_polso: 'personalizzato' }, 'interno_polso_tessuto'],
   ['polsino', { polsino: 'personalizzato' }, 'polsino_tessuto'],
+  ['fintone', { fintone: 'personalizzato' }, 'fintone_tessuto'],
 ];
 for (const [nome, pezzo, atteso] of dipende) controlla(`${nome}: scelto senza il suo campo → errore su ${atteso}`, chiavi(errori(ordineCon(pezzo))) === atteso, chiavi(errori(ordineCon(pezzo))));
 for (const nome of ['taschino', 'asola', 'iniziali']) controlla(`${nome}: né sì né no → errore`, !!errori(ordineCon({ [nome]: 'forse' }))[nome]);
-for (const nome of ['interno_collo', 'interno_polso', 'polsino']) controlla(`${nome}: né standard né personalizzato → errore`, !!errori(ordineCon({ [nome]: '' }))[nome]);
+for (const nome of ['interno_collo', 'interno_polso', 'polsino', 'fintone']) controlla(`${nome}: né standard né personalizzato → errore`, !!errori(ordineCon({ [nome]: '' }))[nome]);
 controlla('colore dell\'asola inventato: no', !!errori(ordineCon({ asola: 'si', asola_colore: 'oro' })).asola_colore);
 controlla('filato bottone inventato: no; vuoto: sì (è facoltativo)', !!errori(ordineCon({ filato_bottone: 'oro' })).filato_bottone && !errori(ordineCon({ filato_bottone: '' })).filato_bottone);
 controlla('collo inventato: no', !!errori(ordineCon({ collo: 'alla coreana' })).collo);
@@ -184,7 +194,7 @@ console.log('Tessuti');
 controlla('un tessuto che non è nel catalogo: no', !!errori(ordineCon({ tessuto: 'z999' })).tessuto);
 controlla('un id con caratteri strani: no', !!errori(ordineCon({ tessuto: '../../etc' })).tessuto && !!errori(ordineCon({ tessuto: 'T001' })).tessuto);
 controlla('senza catalogo (in pagina) basta la forma', !chiavi(controllaOrdine(ordineCon({ tessuto: 'z999' }))));
-controlla('anche i tessuti delle parti sono controllati', !!errori(ordineCon({ polsino: 'personalizzato', polsino_tessuto: 'z999' })).polsino_tessuto);
+controlla('anche i tessuti delle parti sono controllati', !!errori(ordineCon({ polsino: 'personalizzato', polsino_tessuto: 'z999' })).polsino_tessuto && !!errori(ordineCon({ fintone: 'personalizzato', fintone_tessuto: 'z999' })).fintone_tessuto);
 
 console.log('Misure');
 const MIS = R.MISURE;
