@@ -1,0 +1,173 @@
+"""I dettagli che si vedono da vicino (proprietario, 2026-12-03): i file per il browser.
+
+    <venv>/bin/python -I camicia/opzioni/primi.py <cartella di lavoro dei colli> <cartella di lavoro dei dettagli> public/camicia
+
+Dalla cartella dei colli servono trama-<collo>.png e punti-italiano.json (`parti.py`); da quella dei dettagli
+(`dettagli.py`) mappa2-<collo>.png e le tre passate di ogni primo piano. Scrive in public/camicia/opzioni/:
+  zone-base.png, zone-collo-<nome>.png
+      le zone in più della camicia, a grandezza doppia come la maschera: rosso il fintone (la striscia davanti con i
+      bottoni), verde l'interno del collo (la fascetta dietro la nuca). Chi vuole lì un tessuto diverso lo stende
+      sopra la camicia già tinta (tinta.js, seconda passata).
+  primo-polsino.webp, -trama.png, -maschera.png
+      il polsino risvoltato, da vicino: la foto bianca, dove sta ogni punto nel cartamodello, e la maschera in cui la
+      zona rossa è l'interno del polsino.
+  primo-bottone.webp, -trama.png, -maschera.png, -zone.png
+      un bottone del petto con asola e filo: nella maschera la zona rossa è il fintone; nelle zone in più il rosso è
+      il filo dell'asola e il verde quello del bottone (tinte unite).
+e aggiorna trame.json (dove va ogni file) e opzioni.json (dove stanno i bottoni del davanti e quanto è grande l'asola,
+per i segni piccoli che la camicia intera porta quando asola e filo hanno un colore).
+"""
+import argparse
+import hashlib
+import json
+import os
+import sys
+
+import cv2
+import numpy as np
+
+QUI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, QUI)
+import trame as T  # noqa: E402
+
+COLORI = {'cannoncino': (1, 0.5, 0), 'interno_collo': (0.5, 0, 1), 'risvolto': (0, 0.5, 1), 'asola': (1, 0, 0.5), 'filo': (0.5, 1, 0)}
+
+
+def colori(mappa):
+    return mappa[..., 2::-1].astype(np.float32) / (65535 if mappa.dtype == np.uint16 else 255)
+
+
+def dove(rgb, *nomi):
+    m = np.zeros(rgb.shape[:2], bool)
+    for n in nomi:
+        m |= np.abs(rgb - np.array(COLORI[n], np.float32)).sum(-1) < 0.35
+    return m
+
+
+def zone_camicia(mappa2):
+    """1 sul fintone, 2 sull'interno del collo, 0 altrove."""
+    rgb = colori(mappa2)
+    z = np.zeros(rgb.shape[:2], np.uint8)
+    z[dove(rgb, 'cannoncino')] = 1
+    z[dove(rgb, 'interno_collo')] = 2
+    return z
+
+
+def pannello_zone(trama, z, riquadro, uscita):
+    """Le zone `z` (1 e 2) del riquadro, con i bordi fatti come quelli della maschera: è la sua metà di destra."""
+    prova = uscita + '.intera.png'
+    T.maschera(trama, z, riquadro, prova)
+    m = cv2.imread(prova, cv2.IMREAD_UNCHANGED)
+    os.remove(prova)
+    cv2.imwrite(uscita, m[:, m.shape[1] // 2:], [cv2.IMWRITE_PNG_COMPRESSION, 9])
+    return os.path.getsize(uscita)
+
+
+def camicia_intera(colli_lavoro, dettagli_lavoro, uscita, t):
+    """zone-base.png e zone-collo-*.png."""
+    U = os.path.join(uscita, 'opzioni')
+    trama = lambda nome: cv2.imread(os.path.join(colli_lavoro, f'trama-{nome}.png'), cv2.IMREAD_UNCHANGED)
+    mappa = lambda nome: cv2.imread(os.path.join(dettagli_lavoro, f'mappa2-{nome}.png'), cv2.IMREAD_UNCHANGED)
+    o = json.load(open(os.path.join(U, 'opzioni.json')))
+    peso = pannello_zone(trama('italiano'), zone_camicia(mappa('italiano')), [int(v) for v in t['base']['riquadro']], os.path.join(U, 'zone-base.png'))
+    t['base']['zone'] = 'zone-base.png'
+    print(f'zone-base.png {peso // 1024} KB')
+    for nome, voce in o['colli'].items():
+        if not (voce and voce.get('file')) or nome not in t.get('colli', {}):
+            continue
+        if mappa(nome) is None or trama(nome) is None:
+            print(f'manca mappa2-{nome}.png o trama-{nome}.png: saltato'); continue
+        file = f"zone-{voce['file']}.png"
+        peso = pannello_zone(trama(nome), zone_camicia(mappa(nome)), [int(v) for v in voce['riquadro']], os.path.join(U, file))
+        t['colli'][nome]['zone'] = file
+        print(f'{file} {peso // 1024} KB')
+
+
+def primo_piano(nome, dettagli_lavoro, uscita):
+    """I file di un primo piano. La trama è grande la metà della foto (come per la camicia intera), la maschera quanto lei."""
+    U = os.path.join(uscita, 'opzioni')
+    info = json.load(open(os.path.join(dettagli_lavoro, f'{nome}.json')))
+    apri = lambda passata: cv2.imread(os.path.join(dettagli_lavoro, f'{nome}-{passata}.png'), cv2.IMREAD_UNCHANGED)
+    luce, tr, mp = apri('luce'), apri('trama'), apri('mappa')
+    h, w = tr.shape[:2]
+    assert luce.shape[:2] == (h, w) == mp.shape[:2], 'le tre passate devono avere la stessa grandezza'
+    assert h % 2 == 0 and w % 2 == 0
+    cv2.imwrite(os.path.join(U, f'primo-{nome}.webp'), luce[..., :3], [cv2.IMWRITE_WEBP_QUALITY, 90])
+    # (trame.py lavora su un fotogramma: qui il «fotogramma» è il riquadro del primo piano, a metà grandezza)
+    larga, alta = T.LARGA, T.ALTA
+    T.LARGA, T.ALTA = w // 2, h // 2
+    try:
+        r = [0, 0, w // 2, h // 2]
+        rgb = colori(mp)
+        z = np.zeros((h, w), np.uint8)
+        voce = {'foto': f'primo-{nome}.webp', 'trama': f'primo-{nome}-trama.png', 'maschera': f'primo-{nome}-maschera.png',
+                'riquadro': info['riquadro'], 'volte': info['volte']}
+        if nome == 'polsino':
+            z[dove(rgb, 'risvolto')] = 1
+        else:
+            z[dove(rgb, 'cannoncino', 'asola', 'filo')] = 1          # asola e filo stanno sul fintone
+            z2 = np.zeros((h, w), np.uint8)
+            z2[dove(rgb, 'asola')] = 1
+            z2[dove(rgb, 'filo')] = 2
+            pannello_zone(tr, z2, r, os.path.join(U, f'primo-{nome}-zone.png'))
+            voce['zone'] = f'primo-{nome}-zone.png'
+            voce['centro'] = info['bottoni'][info.get('quale', 2)]
+        a = T.impacchetta(tr, r, os.path.join(U, voce['trama']))
+        b = T.maschera(tr, z, r, os.path.join(U, voce['maschera']))
+    finally:
+        T.LARGA, T.ALTA = larga, alta
+    print(f"primo-{nome}: foto {os.path.getsize(os.path.join(U, voce['foto'])) // 1024} KB, trama {a // 1024} KB, maschera {b // 1024} KB")
+    return voce
+
+
+def segni(colli_lavoro, uscita, asola_mm):
+    """In opzioni.json: i bottoni del davanti (centri, in punti del fotogramma) e l'asola come si vede sotto ogni
+    bottone (in punti del fotogramma dal centro del bottone), per i segni piccoli sulla camicia intera."""
+    file = os.path.join(uscita, 'opzioni', 'opzioni.json')
+    o = json.load(open(file))
+    punti = json.load(open(os.path.join(colli_lavoro, 'punti-italiano.json')))
+    metro = punti['al_metro']
+    davanti = [b for b in punti['bottoni'] if abs(b[0] - punti['bottoni'][0][0]) < 20]
+    o['bottoni'] = {'centri': [[round(b[0], 1), round(b[1], 1)] for b in davanti], 'raggio': round(metro * 0.0053, 2), 'fori': round(metro * 0.0011, 2)}
+    A = asola_mm
+    mm = metro / 1000
+    # (dal bordo del bottone, che ha 5,3 mm di raggio, fino alla travetta in fondo; largo quanto i due cordoni)
+    o['asola'] = {'da': round(5.2 * mm, 2), 'a': round((A['lunga'] - A['cima'] + A['travetta']) * mm, 2), 'mezza': round((A['taglio'] / 2 + A['cordone']) * mm, 2)}
+    with open(file, 'w') as f:
+        json.dump(o, f, ensure_ascii=False, separators=(',', ':'))
+        f.write('\n')
+    print('opzioni.json: bottoni', o['bottoni'], 'asola', o['asola'])
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('colli_lavoro'); ap.add_argument('dettagli_lavoro'); ap.add_argument('uscita')
+    ap.add_argument('--solo', default='zone,polsino,bottone')
+    a = ap.parse_args()
+    quali = [x for x in a.solo.split(',') if x]
+    file = os.path.join(a.uscita, 'opzioni', 'trame.json')
+    t = json.load(open(file))
+    if 'zone' in quali:
+        camicia_intera(a.colli_lavoro, a.dettagli_lavoro, a.uscita, t)
+    t.setdefault('primi', {})
+    for nome in ('polsino', 'bottone'):
+        if nome in quali:
+            t['primi'][nome] = primo_piano(nome, a.dettagli_lavoro, a.uscita)
+    if 'bottone' in quali:
+        segni(a.colli_lavoro, a.uscita, json.load(open(os.path.join(a.dettagli_lavoro, 'bottone.json')))['asola'])
+    # la versione: cambia quando cambia uno qualunque dei file (come in trame.py, più le foto dei primi piani)
+    impronta = hashlib.sha256()
+    for cartella, fine in (('opzioni', '.png'), ('stoffe', '.webp')):
+        for f in sorted(os.listdir(os.path.join(a.uscita, cartella))):
+            if f.endswith(fine):
+                impronta.update(f.encode()); impronta.update(open(os.path.join(a.uscita, cartella, f), 'rb').read())
+    for f in sorted(os.listdir(os.path.join(a.uscita, 'opzioni'))):
+        if f.startswith('primo-') and f.endswith('.webp'):
+            impronta.update(f.encode()); impronta.update(open(os.path.join(a.uscita, 'opzioni', f), 'rb').read())
+    t['versione'] = impronta.hexdigest()[:10]
+    with open(file, 'w') as f:
+        f.write(json.dumps(t, ensure_ascii=False, separators=(',', ':'), default=lambda v: v.item()) + '\n')
+
+
+if __name__ == '__main__':
+    main()

@@ -27,7 +27,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const DISSOLVE = 200;                  // millisecondi: la comparsa di un pezzo nuovo (la stessa durata è nel CSS)
 const FILO = '#0f285e';                // il blu del logo: il filo delle iniziali finché il cliente non ne sceglie uno
 const POSTI = ['polso', 'collo', 'cuore'];
-const SLOT = ['collo', 'taschino', 'stoffa', 'iniziali'];        // dal basso in alto: la camicia tinta copre i pezzi bianchi
+const SLOT = ['collo', 'taschino', 'stoffa', 'fili', 'iniziali'];        // dal basso in alto: la camicia tinta copre i pezzi bianchi
 const ATTESA = 350;                    // millisecondi: oltre, compare la rotella «filo che cuce»
 
 // ---------------------------------------------------------------------------------------------- le scelte
@@ -39,11 +39,16 @@ function pulisci(d) {
   const ini = d?.iniziali;
   const lettere = typeof ini?.lettere === 'string' ? ini.lettere.toLocaleUpperCase('it').replace(/[^\p{Lu}]/gu, '').slice(0, 3) : '';
   const nome = (v) => (typeof v === 'string' && /^[a-z0-9_-]{1,32}$/.test(v) ? v : '');
+  const tinta = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : '');
   return {
     collo: typeof d?.collo === 'string' ? d.collo : 'italiano',
     taschino: d?.taschino === true,
     iniziali: lettere && POSTI.includes(ini.posizione) ? { posizione: ini.posizione, lettere, colore: /^#[0-9a-f]{6}$/i.test(ini.colore || '') ? ini.colore.toLowerCase() : FILO } : null,
     tessuto: nome(d?.tessuto), taschino_tessuto: nome(d?.taschino_tessuto), polsino_tessuto: nome(d?.polsino_tessuto),
+    // dal 2026-12-03: il fintone e l'interno del collo sulla camicia intera, l'interno del polso nel suo primo piano,
+    // i colori dei fili di asola e bottoni (segni piccoli sulla camicia, e il primo piano del bottone)
+    fintone_tessuto: nome(d?.fintone_tessuto), interno_collo_tessuto: nome(d?.interno_collo_tessuto), interno_polso_tessuto: nome(d?.interno_polso_tessuto),
+    asola_colore: tinta(d?.asola_colore), filato_colore: tinta(d?.filato_colore),
   };
 }
 // L'ultima scelta si ricorda da subito, anche se arriva prima che la camicia sia pronta
@@ -158,7 +163,22 @@ function stoffe(sc, T) {
   const c = T.tessuti?.[sc.tessuto] ? sc.tessuto : '';
   const p = T.tessuti?.[sc.polsino_tessuto] ? sc.polsino_tessuto : c;
   const k = sc.taschino && T.tessuti?.[sc.taschino_tessuto] ? sc.taschino_tessuto : c;
-  return c || p || k ? { corpo: c, polsino: p, taschino: k } : null;
+  // il fintone e l'interno del collo: solo se hanno un tessuto loro (se no restano della camicia)
+  const f = T.tessuti?.[sc.fintone_tessuto] ? sc.fintone_tessuto : '';
+  const ic = T.tessuti?.[sc.interno_collo_tessuto] ? sc.interno_collo_tessuto : '';
+  // l'interno del polso si vede solo nel suo primo piano: senza un tessuto suo è quello del polsino
+  const ip = T.tessuti?.[sc.interno_polso_tessuto] ? sc.interno_polso_tessuto : p;
+  return c || p || k || f || ic ? { corpo: c, polsino: p, taschino: k, fintone: f, internoCollo: ic, internoPolso: ip } : (ip ? { corpo: '', polsino: '', taschino: '', fintone: '', internoCollo: '', internoPolso: ip, soloPolso: true } : null);
+}
+/** Una tessera per la macchina che tinge: il campione di un tessuto, o null. */
+const tessera = (id, img, T) => (id && img ? { img, cm: T.tessuti[id], specchio: !!T.tessuti[id][2] } : null);
+/** Una tinta unita come tessera (i fili): `colore` '#rrggbb', o un'immagine di cui prendere il colore medio. */
+function tintaUnita(colore) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1;
+  const g = c.getContext('2d');
+  if (typeof colore === 'string') { g.fillStyle = colore; g.fillRect(0, 0, 1, 1); } else g.drawImage(colore, 0, 0, 1, 1);
+  return { img: c, cm: [1, 1], specchio: true };
 }
 const MARGINE = 24;
 /** Il riquadro della camicia tinta sull'immagine ferma: quello della camicia ritagliata più un margine di parete. */
@@ -174,12 +194,19 @@ async function tingiCamicia(sc, st, bianchi, T, D) {
   const tramaDi = { collo: T.colli?.[sc.collo], taschino: sc.taschino ? T.taschino : null };
   const tr = ['collo', 'taschino'].map((n) => (bianchi[n] ? tramaDi[n] : null)).filter(Boolean);
   const tessere = [st.corpo, st.polsino, st.taschino];
-  const [foto, base, maschera, parete, ombra, fotoPezzi, tramePezzi, maschere, campioni] = await Promise.all([
+  // le zone in più (fintone, interno del collo): la loro immagine e quelle dei pezzi che la cambiano (il collo)
+  const inPiu = [st.fintone, st.internoCollo, ''];
+  const conZone = !!T.base.zone && inPiu.some(Boolean);
+  const trZone = conZone ? tr.filter((p) => p.zone) : [];
+  const [foto, base, maschera, parete, ombra, fotoPezzi, tramePezzi, maschere, campioni, zonaBase, zonePezzi, campioniInPiu] = await Promise.all([
     immagine(T.camicia('camicia')), immagine(T.file(T.base.file)), immagine(T.file(T.base.maschera)), immagine(T.camicia('parete')), immagine(T.camicia('ombra')),
     Promise.all(pezzi.map((p) => immagine(D.indirizzo(p.file, K)))), Promise.all(tr.map((p) => immagine(T.file(p.file)))), Promise.all(tr.map((p) => immagine(T.file(p.maschera)))),
     Promise.all(tessere.map((id) => (id ? immagine(T.stoffa(id)) : null))),
+    conZone ? immagine(T.file(T.base.zone)) : null, Promise.all(trZone.map((p) => immagine(T.file(p.zone)))),
+    Promise.all(inPiu.map((id) => (conZone && id ? immagine(T.stoffa(id)) : null))),
   ]);
   if (!foto || !base || !maschera || !parete || !ombra || [...fotoPezzi, ...tramePezzi, ...maschere].some((p) => !p) || tessere.some((id, k) => id && !campioni[k])) return null;
+  if (conZone && (!zonaBase || zonePezzi.some((p) => !p) || inPiu.some((id, k) => id && !campioniInPiu[k]))) return null;
   const tingi = T.macchina();
   if (!tingi) return null;
   // la camicia bianca com'è adesso: con il suo collo e il suo taschino
@@ -191,8 +218,12 @@ async function tingiCamicia(sc, st, bianchi, T, D) {
   const tela = tingi({
     foto: bianca, base, maschera, chiave: tr.map((p) => p.file).join('|'),
     pezzi: tr.map((p, k) => ({ img: tramePezzi[k], maschera: maschere[k], x: p.riquadro[0] - T.base.riquadro[0], y: p.riquadro[1] - T.base.riquadro[1] })),
-    tessere: tessere.map((id, k) => (id ? { img: campioni[k], cm: T.tessuti[id], specchio: !!T.tessuti[id][2] } : null)),
+    tessere: tessere.map((id, k) => tessera(id, campioni[k], T)),
     alMetroUv: T.al_metro_uv, alMetro: T.al_metro,
+    zone: conZone ? {
+      base: zonaBase, tessere: inPiu.map((id, k) => tessera(id, campioniInPiu[k], T)),
+      pezzi: trZone.map((p, k) => ({ img: zonePezzi[k], x: (p.riquadro[0] - T.base.riquadro[0]) * 2, y: (p.riquadro[1] - T.base.riquadro[1]) * 2 })),
+    } : null,
   });
   bianca.width = 0;
   if (!tela) return null;
@@ -231,12 +262,14 @@ function risolvi(sc, D) {
     collo: collo?.file && collo.riquadro ? { chiave: 'collo:' + sc.collo, file: collo.file, riquadro: collo.riquadro } : null,
     taschino: tasca?.file && tasca.riquadro ? { chiave: 'taschino', file: tasca.file, riquadro: tasca.riquadro } : null,
     stoffa: null,                                                             // la mette `applica`, quando l'ha tinta
+    // i segni piccoli di asola e filo sui bottoni del davanti (opzioni.json dice dove stanno)
+    fili: (sc.asola_colore || sc.filato_colore) && D.bottoni?.centri ? { chiave: `fili:${sc.asola_colore}:${sc.filato_colore}`, asola: sc.asola_colore, filato: sc.filato_colore } : null,
     // (nella chiave anche il posto e il colore del filo: cambiando collo le iniziali sul collo si spostano)
     iniziali: posto?.centro ? { chiave: `iniziali:${pos}:${sc.iniziali.lettere}:${sc.iniziali.colore}:${posto.centro}:${posto.gradi}:${posto.alta}`, lettere: sc.iniziali.lettere, colore: sc.iniziali.colore, centro: posto.centro, gradi: +posto.gradi || 0, alta: +posto.alta || 7 } : null,
   };
 }
-const vuoto = (s) => !s.stoffa && !s.collo && !s.taschino && !s.iniziali;
-const NIENTE = { stoffa: null, collo: null, taschino: null, iniziali: null };
+const vuoto = (s) => !s.stoffa && !s.collo && !s.taschino && !s.iniziali && !s.fili;
+const NIENTE = { stoffa: null, collo: null, taschino: null, fili: null, iniziali: null };
 
 // ---------------------------------------------------------------------------------------------- le iniziali
 
@@ -301,6 +334,52 @@ function ricamaTela(g, ini, s, ox, oy) {
   g.restore();
 }
 
+// ---------------------------------------------------------------------------------------------- asola e filo
+
+/** I segni piccoli sui bottoni del davanti, come SVG nei punti del fotogramma: sotto ogni bottone la sua asola nel
+ *  colore scelto, e sul bottone il filo a zampa di gallina (tre punti dal foro in basso agli altri tre). Sulla camicia
+ *  intera sono grandi pochi punti: da vicino si vedono nel primo piano del bottone. */
+function segni(f, D) {
+  const g = crea('g', { class: 'vesti__fili' });
+  const B = D.bottoni, A = D.asola;
+  for (const [cx, cy] of B.centri) {
+    if (f.asola && A) {
+      g.append(crea('rect', { x: r2(cx - A.mezza), y: r2(cy + A.da), width: r2(A.mezza * 2), height: r2(A.a - A.da), rx: r2(A.mezza * 0.45), fill: f.asola }));
+      g.append(crea('rect', { x: r2(cx - A.mezza * 0.13), y: r2(cy + A.da), width: r2(A.mezza * 0.26), height: r2(A.a - A.da - A.mezza * 0.8), fill: 'rgba(4, 16, 54, 0.38)' }));
+    }
+    if (f.filato && B.fori) {
+      const h = B.fori;
+      g.append(crea('path', { d: `M${r2(cx)} ${r2(cy + h)}L${r2(cx - h)} ${r2(cy)}M${r2(cx)} ${r2(cy + h)}L${r2(cx)} ${r2(cy - h)}M${r2(cx)} ${r2(cy + h)}L${r2(cx + h)} ${r2(cy)}`, stroke: f.filato, 'stroke-width': r2(h * 0.55), 'stroke-linecap': 'round', fill: 'none' }));
+    }
+  }
+  return g;
+}
+/** Gli stessi segni su una tela: `s` punti della tela per punto del fotogramma, (ox, oy) l'origine. */
+function segnaTela(g, f, D, s, ox, oy) {
+  const B = D.bottoni, A = D.asola;
+  if (!B?.centri) return;
+  g.save();
+  g.scale(s, s); g.translate(-ox, -oy);
+  for (const [cx, cy] of B.centri) {
+    if (f.asola && A) {
+      g.fillStyle = f.asola;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(cx - A.mezza, cy + A.da, A.mezza * 2, A.a - A.da, A.mezza * 0.45); else g.rect(cx - A.mezza, cy + A.da, A.mezza * 2, A.a - A.da);
+      g.fill();
+      g.fillStyle = 'rgba(4, 16, 54, 0.38)';
+      g.fillRect(cx - A.mezza * 0.13, cy + A.da, A.mezza * 0.26, A.a - A.da - A.mezza * 0.8);
+    }
+    if (f.filato && B.fori) {
+      const h = B.fori;
+      g.strokeStyle = f.filato; g.lineWidth = h * 0.55; g.lineCap = 'round';
+      g.beginPath();
+      for (const [x, y] of [[cx - h, cy], [cx, cy - h], [cx + h, cy]]) { g.moveTo(cx, cy + h); g.lineTo(x, y); }
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
 // ---------------------------------------------------------------------------------------------- un livello
 
 /**
@@ -338,12 +417,14 @@ function livello(radice, { svg = false, box = [0, 0, 1800, 1000], scala, D, opac
     posa(c, opaco ? v.riquadroFermo : v.riquadro);
     return c;
   }
-  function lettere(ini) {
-    if (svg) { const g = ricamo(ini); g.classList.add('vesti__pezzo'); return g; }
+  /** Un disegno nei punti del fotogramma (le iniziali, i segni di asola e filo): nitido a ogni zoom. */
+  function vettore(g) {
+    if (svg) { g.classList.add('vesti__pezzo'); return g; }
     const s = crea('svg', { class: 'vesti__pezzo vesti__lettere', viewBox: `${bx} ${by} ${bw} ${bh}`, preserveAspectRatio: 'none', overflow: 'visible', 'aria-hidden': 'true' });
-    s.append(ricamo(ini));
+    s.append(g);
     return s;
   }
+  const lettere = (ini) => vettore(ricamo(ini));
   const via = (el) => { el.remove(); butta(el); };
   const togli = (el, subito) => {
     if (subito || ridotto.matches) { via(el); return; }
@@ -356,6 +437,7 @@ function livello(radice, { svg = false, box = [0, 0, 1800, 1000], scala, D, opac
     let el = null, t = 0;
     if (nome === 'stoffa') { if (svg) return; if (voluto) el = tinta(voluto); }
     else if (voluto && nome === 'iniziali') el = lettere(voluto);
+    else if (voluto && nome === 'fili') el = vettore(segni(voluto, D));
     else if (voluto) {
       t = tagliaPer(D, scala());
       const indirizzo = D.indirizzo(voluto.file, t);
@@ -376,7 +458,7 @@ function livello(radice, { svg = false, box = [0, 0, 1800, 1000], scala, D, opac
     }
     if (vecchio) {
       // le lettere si incrociano (le vecchie non sono coperte dalle nuove); un pezzo sotto il nuovo resta finché serve
-      if (el && nome !== 'iniziali' && !subito && !ridotto.matches) setTimeout(() => via(vecchio.el), DISSOLVE + 60);
+      if (el && nome !== 'iniziali' && nome !== 'fili' && !subito && !ridotto.matches) setTimeout(() => via(vecchio.el), DISSOLVE + 60);
       else togli(vecchio.el, subito);
     }
     // (con la camicia tinta sopra, i pezzi bianchi di questo livello non devono spuntare dai bordi: vedi vesti.css)
@@ -481,6 +563,7 @@ export function vesti(palco, camicia) {
         g.drawImage(im, (x0 - x) * k, (y0 - y) * k, (x1 - x0) * k, (y1 - y0) * k);
       }
     }
+    if (s.fili) segnaTela(g, s.fili, D, k, x, y);
     if (s.iniziali) ricamaTela(g, s.iniziali, k, x, y);
     return tela;
   }
@@ -527,16 +610,17 @@ export function vesti(palco, camicia) {
   async function applica(sc, prova = 0) {
     const mio = ++giro;
     clearTimeout(riprova);
-    const conTessuto = !!(sc.tessuto || sc.polsino_tessuto || (sc.taschino && sc.taschino_tessuto));
+    const conTessuto = !!(sc.tessuto || sc.polsino_tessuto || (sc.taschino && sc.taschino_tessuto) || sc.fintone_tessuto || sc.interno_collo_tessuto);
     cucendo(true);
     try {
-      if (sc.collo === 'italiano' && !sc.taschino && !sc.iniziali && !conTessuto && vuoto(stato)) { applicata = { sc, esatta: true }; return; }   // niente da scaricare
+      if (sc.collo === 'italiano' && !sc.taschino && !sc.iniziali && !conTessuto && !sc.asola_colore && !sc.filato_colore && vuoto(stato)) { applicata = { sc, esatta: true }; return; }   // niente da scaricare
       D ||= await leggiOpzioni(palco);
       if (!D || mio !== giro) return;
       const voluto = risolvi(sc, D);
       const T = conTessuto ? await leggiTrame(palco) : null;
       if (mio !== giro) return;
-      const st = T ? stoffe(sc, T) : null;
+      const tutte = T ? stoffe(sc, T) : null;
+      const st = tutte && !tutte.soloPolso ? tutte : null;         // (l'interno del polso da solo non cambia la camicia intera)
       if (vuoto(voluto) && !st && vuoto(stato)) { applicata = { sc, esatta: !conTessuto }; return; }
       prepara();
       // i file ci sono? Se un pezzo manca, al suo posto resta quello di prima
@@ -553,7 +637,7 @@ export function vesti(palco, camicia) {
         // La camicia tinta: si rifà se cambiano il collo, il taschino o un tessuto. Se non riesce (un file non arriva,
         // la scheda grafica si è persa): con gli stessi tessuti resta quella di prima; con un tessuto nuovo la camicia
         // torna bianca, perché non mostri un tessuto diverso da quello scritto nel riquadro. E fra poco si riprova.
-        const tessuti = `${st.corpo}|${st.polsino}|${st.taschino}`;
+        const tessuti = `${st.corpo}|${st.polsino}|${st.taschino}|${st.fintone}|${st.internoCollo}`;
         const chiave = `stoffa:${nuovo.collo?.chiave || ''}|${nuovo.taschino ? 1 : 0}|${tessuti}`;
         if (stato.stoffa?.chiave === chiave) nuovo.stoffa = stato.stoffa;
         else {
@@ -631,6 +715,7 @@ export function vesti(palco, camicia) {
       const metti = (im, [a, b, c2, d]) => g.drawImage(im, (a - x) * s, (b - y) * s, (c2 - a) * s, (d - b) * s);
       if (qui.stoffa) metti(qui.stoffa.ferma, qui.stoffa.riquadroFermo);
       else for (const nome of ['collo', 'taschino']) if (pezzi[nome]) metti(pezzi[nome], qui[nome].riquadro);
+      if (qui.fili) segnaTela(g, qui.fili, D, s, x, y);
       if (qui.iniziali) ricamaTela(g, qui.iniziali, s, x, y);
       return tela;
     };

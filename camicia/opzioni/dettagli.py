@@ -33,7 +33,7 @@ import parti  # noqa: E402
 
 LARGA, ALTA = colli.LARGA, colli.ALTA
 # i riquadri dei primi piani, in punti del fotogramma (x0, y0, x1, y1)
-RIQUADRI = {'polsino': (846, 716, 1006, 906), 'bottone': (662, 420, 772, 530)}
+RIQUADRI = {'polsino': (846, 716, 1006, 906), 'bottone': (693, 441, 741, 489)}
 QUALE_BOTTONE = 2                      # il terzo dall'alto: in mezzo al petto, lontano dall'ombra del colletto
 # i colori della mappa: quelli di parti.py, più le parti nuove
 COLORI = dict(parti.COLORI, interno_collo=(0.5, 0, 1), risvolto=(0, 0.5, 1), asola=(1, 0, 0.5), filo=(0.5, 1, 0))
@@ -512,7 +512,7 @@ def primo_piano(a):
             dati = {'riquadro': list(riquadro), 'volte': a.volte}
             if nome == 'bottone':
                 dati['bottoni'] = [[round(v, 2) for v in (lambda q: (q.x * LARGA, (1 - q.y) * ALTA))(world_to_camera_view(sc, sc.camera, __import__('mathutils').Vector(b['c'].tolist())))] for b in lista]
-                dati['asola'] = ASOLA
+                dati['asola'] = ASOLA; dati['quale'] = QUALE_BOTTONE
             with open(os.path.join(a.uscita, f'{nome}.json'), 'w') as f:
                 json.dump(dati, f, indent=1)
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -533,7 +533,7 @@ def main():
     if a.comando == 'zone':
         zone(a)
     else:
-        a.volte = a.volte or (8 if a.comando == 'polsino' else 16)
+        a.volte = a.volte or (8 if a.comando == 'polsino' else 24)
         primo_piano(a)
 
 
