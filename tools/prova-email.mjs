@@ -132,12 +132,12 @@ console.log('Ordine del configuratore (dati inventati)');
   controlla('a Endero: il testo scritto dal cliente non diventa codice', !/<b>Rossi<\/b>/.test(a.html) && !/<i>Prova<\/i>/.test(a.html));
   controlla('a Endero: la testata dell\'ordine', /testata-ordine-\d+\.jpg/.test(a.html));
   {
-    // il fintone bottoni (voce nuova, 2026-12-03): la riga in tutte e due le email; a Endero il nome vero del tessuto
+    // il fintone (voce nuova, 2026-12-03; dal giorno stesso si chiama solo «Fintone»): la riga in tutte e due le email; a Endero il nome vero del tessuto
     const f = { ...dati, ordine: { ...o, fintone: { tessuto: 't0501' } } };
     const fe = ordinePerEndero(f), fc = ordinePerCliente(f);
-    controlla('fintone personalizzato: la riga «Fintone bottoni» con il tessuto in tutte e due le email', /Fintone bottoni: Personalizzato · Popeline bianco/.test(fe.testo) && /Fintone bottoni: Personalizzato · Popeline bianco/.test(fc.testo) && />Fintone bottoni</.test(fe.html) && />Fintone bottoni</.test(fc.html), fc.testo.match(/.*Fintone.*/)?.[0]);
-    controlla('fintone personalizzato: a Endero il nome vero della cartella colori, al cliente no', /Fintone bottoni: Articolo Finto · F-1/.test(fe.testo) && !/Articolo Finto/.test(fc.testo + fc.html), fe.testo.match(/.*Fintone.*/g)?.join(' | '));
-    controlla('fintone standard (o ordine di prima): «Fintone bottoni: Standard» in tutte e due', /Fintone bottoni: Standard/.test(a.testo) && /Fintone bottoni: Standard/.test(b.testo));
+    controlla('fintone personalizzato: la riga «Fintone» con il tessuto in tutte e due le email', /Fintone: Personalizzato · Popeline bianco/.test(fe.testo) && /Fintone: Personalizzato · Popeline bianco/.test(fc.testo) && />Fintone</.test(fe.html) && />Fintone</.test(fc.html), fc.testo.match(/.*Fintone.*/)?.[0]);
+    controlla('fintone personalizzato: a Endero il nome vero della cartella colori, al cliente no', /Fintone: Articolo Finto · F-1/.test(fe.testo) && !/Articolo Finto/.test(fc.testo + fc.html), fe.testo.match(/.*Fintone.*/g)?.join(' | '));
+    controlla('fintone standard (o ordine di prima): «Fintone: Standard» in tutte e due', /Fintone: Standard/.test(a.testo) && /Fintone: Standard/.test(b.testo));
   }
   {
     // l'ordine di prova del 2026-11-27: tante variazioni, l'oggetto finiva tagliato con un «·» in fondo
@@ -264,9 +264,9 @@ console.log('Ordine del configuratore (dati inventati)');
       // l'email al cliente)
       ['pagamento di prova', { ...dati, ordine: oggi, pagatoCentesimi: 10000, totaleCentesimi: 10000, prova: true }, { soloCliente: true }],
     ];
-    // (l'unica differenza ammessa: la riga «Fintone bottoni · Standard», voce nuova del 2026-12-03 approvata dal
+    // (l'unica differenza ammessa: la riga «Fintone · Standard», voce nuova del 2026-12-03 approvata dal
     // proprietario, che il commit di riferimento non ha)
-    const senzaFintone = (x) => ({ ...x, html: x.html.replace(/\n<tr>\n\s*<td[^>]*>Fintone bottoni<\/td>\n\s*<td[^>]*>Standard<\/td>\n\s*<\/tr>/g, ''), testo: x.testo.replace(/\nFintone bottoni: Standard(?=\n)/g, '') });
+    const senzaFintone = (x) => ({ ...x, html: x.html.replace(/\n<tr>\n\s*<td[^>]*>Fintone<\/td>\n\s*<td[^>]*>Standard<\/td>\n\s*<\/tr>/g, ''), testo: x.testo.replace(/\nFintone: Standard(?=\n)/g, '') });
     const uguali = (a, y) => { const x = senzaFintone(a); return x.oggetto === y.oggetto && x.testo === y.testo && x.html === y.html && JSON.stringify(x.allegati) === JSON.stringify(y.allegati); };
     // (dove cominciano a differire, per capire che cosa è cambiato)
     const dove = (a, y) => { const x = senzaFintone(a); let k = 0; while (k < x.html.length && x.html[k] === y.html[k]) k++; const pezzo = (h) => h.slice(k, k + 70).replace(/\s+/g, ' '); return `oggi «${pezzo(x.html)}» · ${RIFERIMENTO} «${pezzo(y.html)}»`; };

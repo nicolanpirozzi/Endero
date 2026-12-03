@@ -209,6 +209,8 @@ const FILO_BOTTONE = '#f6f3ec';
 const FINESTRE = { interno_collo: { largo: 150, vicino: 118 }, iniziali: { largo: 136, vicino: 68 } };
 // Dove guardare in un primo piano quando il riquadro che lo mostra lo ritaglia (telefono): frazioni della foto
 const FUOCO = { polsino: [0.42, 0.46], bottone: [0.5, 0.52] };
+// E dove guardare all'inizio del film del polsino: chiuso pende più in basso di quando è risvoltato, e il riquadro lo segue
+const FUOCO_FILM = { polsino: [0.42, 0.76] };
 const MARGINE = 24;
 /** Il riquadro della camicia tinta sull'immagine ferma: quello della camicia ritagliata più un margine di parete. */
 const riquadroFermo = (T) => { const [x, y, w, h] = T.pezzi.camicia; return [x - MARGINE, Math.max(0, y - MARGINE), x + w + MARGINE, Math.min(1000, y + h + MARGINE)]; };
@@ -256,7 +258,7 @@ async function perFinestra(PF, chi, st, T) {
   if (!base || !maschera || tessere.some((id, k) => id && !campioni[k])) return null;
   if (conZone && (!zona || inPiu.some((id, k) => id && !campioniInPiu[k]))) return null;
   return {
-    base, maschera, chiave: 'finestra:' + chi, pezzi: [],
+    base, maschera, chiave: 'finestra:' + chi, pezzi: [], continua: true,
     tessere: tessere.map((id, k) => tessera(id, campioni[k], T)),
     alMetroUv: T.al_metro_uv, alMetro: (T.al_metro * PF.volte) / 2,
     zone: conZone ? { base: zona, pezzi: [], tessere: inPiu.map((id, k) => tessera(id, campioniInPiu[k], T)) } : null,
@@ -910,7 +912,7 @@ export function vesti(palco, camicia) {
         }
         tela = tingi({
           foto, chiave: 'primo:' + nome, base, maschera, pezzi: [], tessere: ids.map((id, k) => tessera(id, campioni[k], T)),
-          alMetroUv: T.al_metro_uv, alMetro: (T.al_metro * P.volte) / 2, zone,
+          alMetroUv: T.al_metro_uv, alMetro: (T.al_metro * P.volte) / 2, zone, continua: nome === 'polsino',
         });
       }
     }
@@ -985,13 +987,102 @@ export function vesti(palco, camicia) {
     } catch (e) { console.error(e); }
     return null;
   }
+  /**
+   * Il film di una parte: il polsino che si apre e si risvolta (proprietario, 2026-12-03: «un'animazione che fa aprire
+   * il polso e lo risvolta così da far capire che stiamo guardando l'interno»). Sono fotogrammi calcolati con Blender
+   * (camicia/opzioni/dettagli.py polsino-film), a tempi uguali: il primo è il polsino chiuso com'è sulla camicia,
+   * l'ultimo è il primo piano fermo. Ognuno si tinge come il primo piano, con le scelte di adesso.
+   * Risponde appena è pronto il primo fotogramma: gli altri arrivano uno dopo l'altro, senza fermare la pagina.
+   * @param {string} parte        'interno_polso' (le altre parti non hanno un film)
+   * @param {() => boolean} vivo  falso quando il film non serve più: si smette di tingere
+   * @returns {Promise<{ n: number, larga: number, alta: number, fotogrammi: Array, tutti: Promise<boolean>, butta: () => void, fuoco: number[] }|null>}
+   *          `fotogrammi[i]`: { img, x, y, w, h } da disegnare; `tutti`: vero quando ci sono tutti; `fuoco`: dove
+   *          guardare all'inizio, dove il riquadro lo ritaglia
+   */
+  async function film(parte, vivo = () => true) {
+    try {
+      if (parte !== 'interno_polso' || ridotto.matches) return null;
+      D ||= await leggiOpzioni(palco);
+      const F = D?.primi?.polsino?.film;
+      if (!F) return null;
+      const sc = ultima || pulisci(null);
+      // (la stessa regola del primo piano fermo: con una scelta qualunque di colore si tinge, anche di bianco)
+      const conColore = !!(sc.tessuto || sc.polsino_tessuto || sc.fintone_tessuto || sc.interno_polso_tessuto || sc.asola_colore || sc.filato_colore);
+      const T = conColore ? await leggiTrame(palco) : null;
+      const PT = T?.primi?.polsino?.film;
+      if (conColore && !PT) return null;
+      const st = (T && stoffe(sc, T)) || nessuna;
+      const ids = [st.corpo, st.polsino, st.internoPolso];
+      const [fogli, base, maschera, campioni] = await Promise.all([
+        Promise.all(F.foto.map((f) => immagine(D.file(f)))),
+        PT ? immagine(T.file(PT.trama)) : null, PT ? immagine(T.file(PT.maschera)) : null,
+        Promise.all(ids.map((id) => (PT && id ? immagine(T.stoffa(id)) : null))),
+      ]);
+      if (fogli.some((x) => !x) || !vivo()) return null;
+      /** Dove sta il fotogramma `i` nei fogli della foto bianca. */
+      const bianco = (i) => {
+        const k = i % F.per_foglio;
+        return { img: fogli[Math.floor(i / F.per_foglio)], x: (k % F.colonne_foto) * F.larga, y: Math.floor(k / F.colonne_foto) * F.alta, w: F.larga, h: F.alta };
+      };
+      const fotogrammi = [];
+      let buttato = false;
+      const butta = () => { buttato = true; for (const f of fotogrammi) if (f.img.tagName === 'CANVAS') f.img.width = f.img.height = 0; fotogrammi.length = 0; };
+      if (!PT) {
+        for (let i = 0; i < F.n; i++) fotogrammi.push(bianco(i));
+        return { n: F.n, larga: F.larga, alta: F.alta, fotogrammi, tutti: Promise.resolve(true), butta, fuoco: FUOCO_FILM.polsino };
+      }
+      const tingi = T.macchina();
+      if (!tingi || !base || !maschera || ids.some((id, k) => id && !campioni[k])) return null;
+      const tessere = ids.map((id, k) => tessera(id, campioni[k], T));
+      const R = D.primi.polsino.riquadro;
+      const [cw, ch] = PT.cella, lato = cw + 2 * PT.bordo, alto = ch + 2 * PT.bordo;
+      const uno = document.createElement('canvas');
+      uno.width = F.larga; uno.height = F.alta;
+      const g = uno.getContext('2d');
+      /** Tinge il fotogramma `i`: falso se non si può. */
+      const tinto = (i) => {
+        const b = bianco(i);
+        g.drawImage(b.img, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+        // (la sua casella nel foglio della trama, in punti della trama)
+        const x0 = (i % PT.colonne) * lato + PT.bordo, y0 = Math.floor(i / PT.colonne) * alto + PT.bordo;
+        const tela = tingi({
+          foto: uno, chiave: 'film:polsino', base, maschera, pezzi: [], tessere, alMetroUv: T.al_metro_uv, alMetro: (T.al_metro * cw) / (R[2] - R[0]),
+          finestra: [x0, y0, x0 + cw, y0 + ch], continua: true,
+        });
+        if (!tela) return false;
+        fotogrammi.push({ img: tela, x: 0, y: 0, w: tela.width, h: tela.height });
+        return true;
+      };
+      if (!tinto(0)) return null;
+      const tutti = (async () => {
+        for (let i = 1; i < F.n; i++) {
+          // (due per volta, poi la pagina respira: il primo fotogramma è già sullo schermo)
+          if (i % 2) await new Promise((fatto) => setTimeout(fatto, 0));
+          if (buttato || !vivo() || !tinto(i)) { uno.width = uno.height = 0; return false; }
+        }
+        uno.width = uno.height = 0;
+        return true;
+      })();
+      return { n: F.n, larga: F.larga, alta: F.alta, fotogrammi, tutti, butta, fuoco: FUOCO_FILM.polsino };
+    } catch (e) { console.error(e); }
+    return null;
+  }
   /** Scarica in anticipo ciò che serve a un primo piano (quando la pagina è ferma): lo zoom poi è pronto subito. */
   async function prepara0() {
     D ||= await leggiOpzioni(palco);
-    for (const P of Object.values(D?.primi || {})) immagine(D.file(P.foto));
+    for (const P of Object.values(D?.primi || {})) {
+      immagine(D.file(P.foto));
+      if (P.film && !ridotto.matches) for (const f of P.film.foto) immagine(D.file(f));
+    }
+    // (e, se la camicia ha già un tessuto, trama e maschera del film: le trame a quel punto sono già lette)
+    const sc = ultima || pulisci(null);
+    if (ridotto.matches || !(sc.tessuto || sc.polsino_tessuto || sc.interno_polso_tessuto)) return;
+    const T = await leggiTrame(palco);
+    const PT = T?.primi?.polsino?.film;
+    if (PT) { immagine(T.file(PT.trama)); immagine(T.file(PT.maschera)); }
   }
 
   // per i controlli (tools/prova-vesti.js)
   if (new URLSearchParams(location.search).has('manuale')) window.__vesti = { get stato() { return stato; }, get zoom() { return zoom; }, get cucendo() { return lavori ? 1 : 0; } };
-  return { vista, riquadroDi, anticipa: prepara0 };
+  return { vista, riquadroDi, film, anticipa: prepara0 };
 }

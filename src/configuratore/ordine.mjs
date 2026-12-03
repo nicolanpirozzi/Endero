@@ -14,7 +14,7 @@
 // Prezzo (parole sue): «prezzo base 90 euro, con 1 personalizzazione 100 euro, con 3 personalizzazioni 120 euro, con
 // tutte le personalizzazioni 150 euro»; dal 2026-11-28 la base è 80 euro («Prezzo di partenza camicia 80 euro»), il
 // resto non cambia. Le personalizzazioni sono le nove voci segnate in configuratore.json: taschino, asola colorata,
-// bottone non tinta su tinta, filato bottone, iniziali, interno collo, interno polso, polsino, fintone bottoni (dal
+// bottone non tinta su tinta, filato bottone, iniziali, interno collo, interno polso, polsino, fintone (dal
 // 2026-12-03, «Sì, come le altre»); con due si paga come con una (confermato il 2026-11-26), da tre a otto come con
 // tre, con tutte e nove 150 euro.
 // Più camicie in un ordine, anche diverse (2026-11-28, «Anche diverse»): con lo script arrivano in `camicie`, un elenco

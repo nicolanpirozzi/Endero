@@ -3,6 +3,7 @@ tessuto… interno collo, interno polsino e fintone bottoni», e come cambiano c
 
     <venv>/bin/python -I camicia/opzioni/dettagli.py zone    <file .blend comprato> <cartella di lavoro> [--solo italiano,coreano]
     <venv>/bin/python -I camicia/opzioni/dettagli.py polsino <file .blend comprato> <cartella di lavoro> [--volte 8] [--campioni 96]
+    <venv>/bin/python -I camicia/opzioni/dettagli.py polsino-film <file .blend comprato> <cartella di lavoro> [--fotogrammi 32] [--volte 4] [--campioni 96]
     <venv>/bin/python -I camicia/opzioni/dettagli.py bottone <file .blend comprato> <cartella di lavoro> [--volte 16] [--campioni 96]
 
 `zone` non calcola la luce: per ogni collo scrive mappa2-<collo>.png, il fotogramma a grandezza doppia con un colore
@@ -61,18 +62,57 @@ def classifica(scena, np, camicia, riposo, tasca=()):
 # ---------------------------------------------------------------------------------------------- il polsino risvoltato
 
 
-def risvolta(pezzi, scena, bpy, bmesh, np, lato='polsino_b'):
-    """Il polsino sbottonato e girato una volta verso il gomito: i suoi punti si specchiano rispetto al piano della
-    cucitura con la manica e si allargano quel tanto che serve a stare sopra la manica; la manica, lì sotto, si stringe.
-    Il bottone del polsino e la sua linguetta finiscono all'interno, dove non si vedono: si tolgono.
-    Restituisce i punti del polsino risvoltato (indici dopo le cancellazioni)."""
+# Il risvolto: quanto è tondo il giro della piega (il polsino ha l'interno rigido: non fa uno spigolo), di quanto si
+# allarga in fondo il polsino sbottonato, di quanto è svasato verso l'alto una volta risvoltato (la manica lì è più
+# larga del polso), quanto gioco resta fra il risvolto e la manica, quanto resta sotto l'altro il lembo di sotto una
+# volta sbottonato, e quante volte si infittisce la maglia del polsino
+ROVESCIO = {'polsino_a': 'risvolto', 'polsino_b': 'risvolto'}      # nella mappa: l'interno dei polsini ha un colore suo
+RISVOLTO = {'giro': 0.0022, 'campana': 0.008, 'svaso': 0.006, 'gioco': 0.0025, 'lembo': 0.0012, 'tagli': 1}
+
+
+def _morbido(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _morbidi(x, np):
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+def polsino_mobile(pezzi, scena, bpy, bmesh, np, lato='polsino_b'):
+    """Il polsino che si apre e si risvolta (proprietario, 2026-12-03: «un'animazione che fa aprire il polso e lo
+    risvolta così da far capire che stiamo guardando l'interno»). Prepara la camicia (infittisce la maglia del polsino,
+    toglie la linguetta nascosta fra i suoi due lembi) e restituisce `posa(quanto)`, che mette polsino, manica e
+    bottone com'è a `quanto` del movimento: 0 è il polsino chiuso, com'è sulla camicia; poi si sbottona e si allarga
+    a campana verso la mano; poi il bordo libero gira in fuori e sale, e la piega risale fino alla cucitura; a 1 il
+    polsino è tutto sopra la cucitura, intorno alla manica, con l'interno in vista.
+
+    Il polsino è una striscia: ogni suo punto ha un posto lungo la striscia e una distanza dalla cucitura (li dice il
+    cartamodello). La stoffa non si allunga: un punto che si allontana dall'asse scorre lungo il giro verso il mezzo
+    della striscia, che sta dalla parte opposta allo spacco, e così allo spacco i due lembi si aprono da soli."""
     camicia = pezzi['camicia']
+    me = camicia.data
     riposo = pezzi['a_riposo']['camicia']
     M = np.array(riposo.to_3x3()); Mi = np.linalg.inv(M)
-    co, isole, tipi, _ = classifica(scena, np, camicia, riposo)
+    co, isole, tipi, uv_punto = classifica(scena, np, camicia, riposo)
     polso = next(p for p in isole if tipi[p[0]] == lato)
-    # (il centro del polsino nel mondo, prima di muoverlo: serve a trovare il suo bottone)
-    centro_mondo = np.array([(camicia.matrix_world @ camicia.data.vertices[i].co)[:] for i in polso]).mean(0)
+    c = co[polso].mean(0)
+    nel_cartamodello = uv_punto[polso].mean(0)
+    # via la linguetta (un pezzetto di venti punti fra i due lembi del polsino, che non si vede), e la maglia più fitta:
+    # la piega ha tre millimetri di raggio, e le file del polsino distano quasi altrettanto
+    via = [i for p in isole if len(p) < 40 for i in p if np.linalg.norm(co[p].mean(0) - c) < 0.09]
+    bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+    suoi = [bm.verts[i] for i in polso]; da_togliere = [bm.verts[i] for i in set(via)]
+    if da_togliere:
+        bmesh.ops.delete(bm, geom=da_togliere, context='VERTS')
+    if RISVOLTO['tagli']:
+        bmesh.ops.subdivide_edges(bm, edges=list({e for v in suoi for e in v.link_edges}), cuts=RISVOLTO['tagli'], use_grid_fill=True)
+    bm.to_mesh(me); bm.free(); me.update()
+    bpy.context.view_layer.update()
+    co, isole, tipi, uv_punto = classifica(scena, np, camicia, riposo)
+    # (infittito, il polsino non si riconosce più dal numero dei punti: si ritrova dal suo posto nel cartamodello)
+    polso = np.array(min(isole, key=lambda p: np.abs(uv_punto[p].mean(0) - nel_cartamodello).sum()))
     q = co[polso]
     c = q.mean(0)
     # l'asse del polsino: la direzione in cui è più stretto (è un anello largo e basso), girata verso l'alto
@@ -82,8 +122,6 @@ def risvolta(pezzi, scena, bpy, bmesh, np, lato='polsino_b'):
     if a[2] < 0:
         a = -a
     e1 = np.cross(a, [0, 1, 0]); e1 /= np.linalg.norm(e1); e2 = np.cross(a, e1)
-    t = (q - c) @ a
-    t1, alto = float(t.max()), float(np.ptp(t))
 
     def cilindriche(punti):
         d = punti - c
@@ -91,53 +129,144 @@ def risvolta(pezzi, scena, bpy, bmesh, np, lato='polsino_b'):
         r = d - np.outer(tt, a)
         return tt, np.hypot(r @ e1, r @ e2), np.arctan2(r @ e2, r @ e1)
 
-    # il raggio del polsino per ogni direzione intorno all'asse (è schiacciato: non è un cerchio)
-    tq, rq, aq = cilindriche(q)
-    spicchi = 48
-    raggio = np.zeros(spicchi)
+    def dritte(tt, rr, ang):
+        return c + np.outer(tt, a) + np.outer(rr * np.cos(ang), e1) + np.outer(rr * np.sin(ang), e2)
+
+    giro_ = lambda x: (x + math.pi) % (2 * math.pi) - math.pi
+    t, r, ang = cilindriche(q)
+    uv = uv_punto[polso]
+    # nel cartamodello: una coordinata va dalla cucitura al bordo libero, l'altra lungo la striscia
+    alta = 0 if abs(np.corrcoef(t, uv[:, 0])[0, 1]) > abs(np.corrcoef(t, uv[:, 1])[0, 1]) else 1
+    pend = np.polyfit(uv[:, alta], t, 1)[0]                     # metri per unità del cartamodello (col segno)
+    metri = abs(pend)
+    cucitura = uv[:, alta].max() if pend > 0 else uv[:, alta].min()
+    s = np.abs(cucitura - uv[:, alta]) * metri                 # quanto dista dalla cucitura, lungo la stoffa
+    alto = float(s.max())
+    lungo = uv[:, 1 - alta] * metri
+    # lo spacco: dove stanno i due capi della striscia; il mezzo della striscia gli sta di fronte
+    capo = lambda m: math.atan2(np.sin(ang[m]).mean(), np.cos(ang[m]).mean())
+    orlo = 0.03 * np.ptp(lungo)
+    c1, c2 = capo(lungo < lungo.min() + orlo), capo(lungo > lungo.max() - orlo)
+    spacco = math.atan2(math.sin(c1) + math.sin(c2), math.cos(c1) + math.cos(c2))
+    fermo = spacco + math.pi
+    da_fermo = giro_(ang - fermo)
+    vicini = np.abs(da_fermo) < 0.12
+    mezzo = float(np.median(lungo[vicini]))
+    davanti = np.abs(da_fermo) < math.pi / 2
+    verso = 1.0 if np.polyfit(lungo[davanti] - mezzo, da_fermo[davanti], 1)[0] > 0 else -1.0
+    arco = verso * (lungo - mezzo)                              # quanto dista dal mezzo della striscia, lungo il giro
+    # la forma del giro (è schiacciato: non è un cerchio): il raggio per ogni direzione, sul lembo di fuori
+    spicchi = 72
+    raggi = np.zeros(spicchi)
     for k in range(spicchi):
-        dentro = np.abs(((aq - (k + 0.5) * 2 * math.pi / spicchi + math.pi) % (2 * math.pi)) - math.pi) < 2.2 * math.pi / spicchi
-        raggio[k] = rq[dentro].mean() if dentro.any() else rq.mean()
-    raggio_a = lambda ang: raggio[((ang % (2 * math.pi)) / (2 * math.pi) * spicchi).astype(int) % spicchi]
-    largo = lambda tt: 1.07 + 0.07 * np.clip((tt - t1) / alto, 0, 1)        # appena svasato verso il bordo libero
-    nuovo = co.copy()
-    # il polsino: specchiato sopra la cucitura e allargato
-    t_nuovo = 2 * t1 - tq
-    d = q - c
-    r = d - np.outer(tq, a)
-    nuovo[polso] = c + np.outer(t_nuovo, a) + r * largo(t_nuovo)[:, None]
-    # la manica (e ciò che le sta attaccato) dentro il risvolto: si stringe sotto il polsino
-    # (solo la manica di quel lato e le strisce cucite a lei: il fianco della camicia, lì accanto, non si tocca)
-    verso = 1.0 if c[0] > 0 else -1.0
-    altri = np.array([i for p in isole if p is not polso and (co[p][:, 0] * verso).min() > 0.14 for i in p])
+        m = np.abs(giro_(da_fermo - (-math.pi + (k + 0.5) * 2 * math.pi / spicchi))) < 1.5 * math.pi / spicchi
+        raggi[k] = np.percentile(r[m], 80) if m.any() else np.percentile(r, 80)
+    for _ in range(3):
+        raggi = (np.roll(raggi, 1) + 2 * raggi + np.roll(raggi, -1)) / 4
+    griglia = np.linspace(-2 * math.pi, 2 * math.pi, 2 * 1440 + 1)       # angoli dal mezzo: due giri, per i lembi che si sovrappongono
+    forma_g = np.interp(giro_(griglia), -math.pi + (np.arange(spicchi + 2) - 0.5) * 2 * math.pi / spicchi, np.concatenate([raggi[-1:], raggi, raggi[:1]]))
+    passo = griglia[1] - griglia[0]
+    integrale = np.concatenate([[0], np.cumsum((forma_g[1:] + forma_g[:-1]) / 2 * passo)])
+    integrale -= np.interp(0.0, griglia, integrale)
+    forma = lambda f: np.interp(f, griglia, forma_g)
+
+    def angolo_di(lungo_il_giro, fuori):
+        """A quale angolo (dal mezzo) sta un punto che dista `lungo_il_giro` dal mezzo, su un giro più largo di `fuori`."""
+        f = lungo_il_giro / (raggi.mean() + fuori)
+        for _ in range(8):
+            f = f - (np.interp(f, griglia, integrale) + fuori * f - lungo_il_giro) / (forma(f) + fuori)
+        return f
+
+    a_riposo = angolo_di(arco, np.zeros(len(arco)))
+    # Abbottonato, il lembo di sotto sta infilato un centimetro dentro l'altro. Sbottonato si rilascia e gli resta
+    # appena sotto (se no, risvoltato, starebbe dentro il polso e da sotto se ne vedrebbe il fuori); vicino alla
+    # cucitura no: lì lo tiene la manica
+    scarto = r - forma(a_riposo)
+    rilascio = _morbidi(s / 0.015, np)
+    # dove sta la cucitura, per ogni direzione (il bordo del polsino non è in piano)
+    in_cima = s < 0.15 * alto
+    cuci = np.zeros(spicchi)
+    for k in range(spicchi):
+        m = in_cima & (np.abs(giro_(da_fermo - (-math.pi + (k + 0.5) * 2 * math.pi / spicchi))) < 1.5 * math.pi / spicchi)
+        cuci[k] = (t[m] + s[m]).mean() if m.any() else (t[in_cima] + s[in_cima]).mean()
+    cucitura_a = lambda f: np.interp(giro_(f), -math.pi + (np.arange(spicchi + 2) - 0.5) * 2 * math.pi / spicchi, np.concatenate([cuci[-1:], cuci, cuci[:1]]))
+    # la manica di quel lato (e ciò che le sta attaccato): sotto il risvolto si stringe quel tanto che serve
+    lato_x = 1.0 if c[0] > 0 else -1.0
+    altri = np.array([i for p in isole if not np.isin(p[0], polso) and (co[p][:, 0] * lato_x).min() > 0.14 for i in p])
     ta, ra, aa = cilindriche(co[altri])
-    sotto = (ta > t1 - 0.012) & (ta < t1 + alto + 0.012) & (ra < 1.9 * rq.max())
-    limite = raggio_a(aa[sotto]) * largo(ta[sotto]) - 0.0042
-    stretto = np.minimum(ra[sotto], limite)
-    d = co[altri[sotto]] - c
-    rr = d - np.outer(ta[sotto], a)
-    nuovo[altri[sotto]] = c + np.outer(ta[sotto], a) + rr * (stretto / np.maximum(ra[sotto], 1e-6))[:, None]
-    me = camicia.data
-    for i in range(len(me.vertices)):
-        me.vertices[i].co = (nuovo[i] @ Mi.T).tolist()
-    # via la linguetta (un pezzetto di venti punti accanto al polsino) e il bottone del polsino con i suoi fili
-    via = [i for p in isole if len(p) < 40 for i in p if np.linalg.norm(co[p].mean(0) - c) < 0.09]
-    if via:
-        bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[bm.verts[i] for i in via], context='VERTS')
-        bm.to_mesh(me); bm.free()
-    me.update()
+    fa = giro_(aa - fermo)
+    vicina = ra < 1.9 * r.max()
+    # il bottone del polsino (con i suoi fili): segue il punto del polsino a cui è cucito
     bottoni = pezzi['bottoni']
-    bco = np.array([(bottoni.matrix_world @ v.co)[:] for v in bottoni.data.vertices])
-    lontani = [i for p in scena._pezzi(bottoni.data) for i in p if np.linalg.norm(bco[p].mean(0) - centro_mondo) < 0.09]
-    if lontani:
-        bm = bmesh.new(); bm.from_mesh(bottoni.data); bm.verts.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[bm.verts[i] for i in lontani], context='VERTS')
-        bm.to_mesh(bottoni.data); bm.free(); bottoni.data.update()
-    bpy.context.view_layer.update()
-    print(f'polsino risvoltato: {len(polso)} punti, alto {alto * 100:.1f} cm; manica stretta in {int(sotto.sum())} punti; tolti {len(via)} punti di linguetta e {len(lontani)} del bottone', flush=True)
-    # (dopo le cancellazioni gli indici cambiano: il polsino si ritrova dal suo posto nel cartamodello)
-    return None
+    Wb = np.array(bottoni.matrix_world); Wc = np.array(camicia.matrix_world)
+    al_riposo = lambda mondo: (np.linalg.inv(Wc) @ np.c_[mondo, np.ones(len(mondo))].T).T[:, :3] @ M.T
+    al_bottone = lambda rip: (np.linalg.inv(Wb) @ Wc @ np.c_[rip @ Mi.T, np.ones(len(rip))].T).T[:, :3]
+    bco = (Wb @ np.c_[np.array([v.co[:] for v in bottoni.data.vertices]), np.ones(len(bottoni.data.vertices))].T).T[:, :3]
+    brip = al_riposo(bco)
+    suo_bottone = np.array([i for p in scena._pezzi(bottoni.data) for i in p if np.linalg.norm(brip[p].mean(0) - c) < 0.09], dtype=int)
+    terna = None
+    if len(suo_bottone):
+        cb = brip[suo_bottone].mean(0)
+        p0 = int(np.argmin(np.linalg.norm(q - cb, axis=1)))
+        rad = q[p0] - c; rad -= (rad @ a) * a; rad /= np.linalg.norm(rad)
+        tang = np.cross(a, rad)
+        p1 = int(np.argmin(np.linalg.norm(q - (q[p0] + 0.006 * a), axis=1)))
+        p2 = int(np.argmin(np.linalg.norm(q - (q[p0] + 0.006 * tang), axis=1)))
+        terna = (p0, p1, p2)
+
+    def base(P):
+        o = P.mean(0)
+        x = P[1] - P[0]; x /= np.linalg.norm(x)
+        n = np.cross(x, P[2] - P[0]); n /= np.linalg.norm(n)
+        return o, np.stack([x, np.cross(n, x), n], 1)
+
+    G = RISVOLTO
+    co0 = co.copy()
+    print(f'polsino: {len(polso)} punti, alto {alto * 100:.1f} cm, lungo {np.ptp(lungo) * 100:.1f} cm, giro {integrale[np.searchsorted(griglia, math.pi)] * 200:.1f} cm; '
+          f'spacco a {math.degrees(spacco):.0f}°; manica: {int(vicina.sum())} punti; bottone: {len(suo_bottone)} punti; tolti {len(via)} punti di linguetta', flush=True)
+
+    def posa(quanto):
+        apre, piega = _morbido(quanto / 0.34), _morbido((quanto - 0.14) / 0.86)
+        d = alto * (1 - piega)                                  # fin dove il polsino è ancora dritto, dalla cucitura
+        g = G['giro']
+        campana = lambda x: G['campana'] * apre * (np.clip(x / alto, 0, 1) ** 1.7)
+        svaso = lambda h: G['svaso'] * np.clip(h / alto, 0, 1)
+        oltre = np.maximum(s - d, 0)
+        fi = np.clip(oltre / g, 0, math.pi)
+        su = np.maximum(oltre - math.pi * g, 0)
+        t_n = np.where(s <= d, t, t + (s - d) - g * np.sin(fi) + su)
+        sopra = t_n - (t + s)                                   # quanto sta sopra la cucitura
+        fuori = np.where(s <= d, campana(s), campana(d) + g * (1 - np.cos(fi)) + svaso(sopra))
+        f = angolo_di(arco, fuori)
+        nuovo = co0.copy()
+        sciolto = np.where(scarto < -G['lembo'], scarto + apre * rilascio * (-G['lembo'] - scarto), scarto)
+        nuovo[polso] = dritte(t_n, forma(f) + fuori + sciolto, ang + (f - a_riposo))
+        # la manica: dentro il risvolto non può stare più in fuori di lui (le sue pieghe si stringono senza salire una
+        # sull'altra: chi stava più in fuori resta più in fuori); alla cucitura sta dentro la piega; sopra il bordo
+        # libero esce morbida. Il suo capo, che stava dentro il polsino, sale: sotto la piega non deve spuntare
+        cima = alto - 2 * d - math.pi * g                       # fin dove arriva il bordo libero, sopra la cucitura
+        ha = ta - cucitura_a(fa)
+        sotto = vicina & (ha > -0.016) & (ha < max(cima, 0) + 0.03)
+        hs, rs = ha[sotto], ra[sotto]
+        conta = _morbido(cima / 0.006)
+        dentro = forma(fa[sotto]) - 0.001 + _morbidi(hs / (2 * g), np) * (campana(d) + 2 * g - G['gioco'] + 0.001) + svaso(np.maximum(hs, 0))
+        limite = dentro + _morbidi((hs - cima - 0.002) / 0.022, np) * 0.03
+        k = 0.82
+        stretto = np.where(rs <= k * limite, rs, k * limite + (1 - k) * limite * (1 - np.exp(-(rs - k * limite) / ((1 - k) * limite))))
+        sale = np.where(hs < 0, -hs * 0.9 * _morbido((piega - 0.3) / 0.7), 0.0)
+        nuovo[altri[sotto]] = dritte(ta[sotto] + sale, rs + conta * (stretto - rs), aa[sotto])
+        for i in range(len(me.vertices)):
+            me.vertices[i].co = (nuovo[i] @ Mi.T).tolist()
+        me.update()
+        if terna is not None:
+            o0, B0 = base(co0[polso[list(terna)]]); o1, B1 = base(nuovo[polso[list(terna)]])
+            mossi = o1 + (brip[suo_bottone] - o0) @ (B1 @ B0.T).T
+            for i, v in zip(suo_bottone, al_bottone(mossi)):
+                bottoni.data.vertices[int(i)].co = v.tolist()
+            bottoni.data.update()
+        bpy.context.view_layer.update()
+
+    return posa
 
 
 # ---------------------------------------------------------------------------------------------- il bottone, il filo, l'asola
@@ -395,10 +524,11 @@ def chi_era(np, isole, tipi, uv_punto):
     return [(uv_punto[p].mean(0), tipi[p[0]]) for p in isole]
 
 
-def passa_mappa(bpy, scena, np, pezzi, extra, speciali=None, prima=None, tasca=()):
+def passa_mappa(bpy, scena, np, pezzi, extra, speciali=None, prima=None, tasca=(), rovescio=None):
     """Un colore per parte. `extra`: {nome del colore: oggetto} per i pezzi nuovi (filo, asola…); `speciali`: una
     funzione chiamata con (faccia, co, tipo) che dà il nome del colore di quella faccia, o None; `prima`: i tipi dei
-    pezzi presi prima di muovere la camicia (`chi_era`)."""
+    pezzi presi prima di muovere la camicia (`chi_era`); `rovescio`: {tipo: nome del colore} per le parti che dalla
+    parte di dentro hanno un colore loro (il polsino: il suo interno è un'altra stoffa)."""
     camicia = pezzi['camicia']
     me = camicia.data
     co, isole, tipi, uv_punto = classifica(scena, np, camicia, pezzi['a_riposo']['camicia'], tasca)
@@ -410,6 +540,13 @@ def passa_mappa(bpy, scena, np, pezzi, extra, speciali=None, prima=None, tasca=(
     me.materials.clear()
     for k in nomi:
         me.materials.append(parti._emissione(bpy, k, COLORI[k]))
+    # (lo spessore della stoffa lo dà un modificatore, che le fa una seconda pelle dalla parte di dentro: quella
+    # pelle prende i colori che seguono, uguali a quelli di fuori tranne dove il rovescio ha il suo)
+    for k in nomi:
+        me.materials.append(parti._emissione(bpy, k + '-dentro', COLORI[(rovescio or {}).get(k, k)]))
+    for m in camicia.modifiers:
+        if m.type == 'SOLIDIFY':
+            m.material_offset = len(nomi) if rovescio else 0
     di_chi = {}
     for p in isole:
         for i in p:
@@ -440,6 +577,9 @@ def passa_trama(bpy, scena, np, pezzi, extra):
     e = nt.nodes.new('ShaderNodeEmission'); u = nt.nodes.new('ShaderNodeOutputMaterial')
     nt.links.new(uv.outputs['UV'], piu.inputs[0]); nt.links.new(piu.outputs['Vector'], e.inputs['Color']); nt.links.new(e.outputs[0], u.inputs['Surface'])
     _tinta_unita(camicia, m)
+    for mod in camicia.modifiers:
+        if mod.type == 'SOLIDIFY':
+            mod.material_offset = 0
     for o in (pezzi['bottoni'], pezzi['gruccia'], pezzi['nastro']):
         _tinta_unita(o, parti._emissione(bpy, 'ferro', (0, 0, 0.5)))
     _tinta_unita(pezzi['parete'], parti._emissione(bpy, 'altro', (0, 0, 0)))
@@ -498,11 +638,12 @@ def primo_piano(a):
         camicia = pezzi['camicia']
         co, isole, tipi, uv_punto = classifica(scena, np, camicia, pezzi['a_riposo']['camicia'])
         nuovi, fili_uv = {}, {}
-        speciali = None
+        speciali = rovescio = None
         prima = chi_era(np, isole, tipi, uv_punto)
         if nome == 'polsino':
-            risvolta(pezzi, scena, bpy, bmesh, np)
-            speciali = lambda f, co_, k: 'risvolto' if k == 'polsino_b' else None
+            # (il polsino a movimento finito: lo stesso dell'ultimo fotogramma di `polsino-film`)
+            polsino_mobile(pezzi, scena, bpy, bmesh, np)(1.0)
+            rovescio = ROVESCIO
         else:
             filo, lista = zampa_di_gallina(pezzi, scena, bpy, bmesh, np)
             cordoni, tagli = asole(pezzi, lista, bpy, bmesh, np)
@@ -513,7 +654,7 @@ def primo_piano(a):
             fili_uv = {cordoni: (min(uc + 0.06, 0.99), vc), filo: (min(uc + 0.06, 0.99), max(vc - 0.08, 0.01)), tagli: (uc, vc)}
         colli.inquadra(bpy, riquadro)
         if passata == 'mappa':
-            passa_mappa(bpy, scena, np, pezzi, nuovi, speciali, prima)
+            passa_mappa(bpy, scena, np, pezzi, nuovi, speciali, prima, rovescio=rovescio)
         elif passata == 'trama':
             passa_trama(bpy, scena, np, pezzi, fili_uv)
         print(f'{nome}-{passata}.png in {retro.calcola(bpy, file):.0f} s', flush=True)
@@ -527,6 +668,41 @@ def primo_piano(a):
             with open(os.path.join(a.uscita, f'{nome}.json'), 'w') as f:
                 json.dump(dati, f, indent=1)
         bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def film_polsino(a):
+    """I fotogrammi del polsino che si apre e si risvolta: film-polsino-<n>-luce.png, -trama.png, -mappa.png, a
+    grandezza `a.volte`. La scena si apre una volta sola: prima la luce di tutti i fotogrammi (con i materiali veri),
+    poi la trama di tutti, poi la mappa. I fotogrammi sono a tempi uguali: il primo è il polsino chiuso, com'è sulla
+    camicia, l'ultimo quello del primo piano fermo (`polsino`)."""
+    import retro
+    import scena
+    _, bpy, pezzi = colli.prepara('italiano', a)
+    import bmesh
+    import numpy as np
+    camicia = pezzi['camicia']
+    co, isole, tipi, uv_punto = classifica(scena, np, camicia, pezzi['a_riposo']['camicia'])
+    prima = chi_era(np, isole, tipi, uv_punto)
+    posa = polsino_mobile(pezzi, scena, bpy, bmesh, np)
+    colli.inquadra(bpy, RIQUADRI['polsino'])
+    quanti = [i / (a.fotogrammi - 1) for i in range(a.fotogrammi)]
+    passate = [x for x in a.passate.split(',') if x]
+    for passata in ('luce', 'trama', 'mappa'):
+        if passata not in passate:
+            continue
+        mancano = [(i, q) for i, q in enumerate(quanti) if a.rifai or not os.path.exists(os.path.join(a.uscita, f'film-polsino-{i:02d}-{passata}.png'))]
+        if not mancano:
+            print(f'{passata}: già fatta', flush=True)
+            continue
+        if passata == 'trama':
+            passa_trama(bpy, scena, np, pezzi, None)
+        elif passata == 'mappa':
+            passa_mappa(bpy, scena, np, pezzi, None, None, prima, rovescio=ROVESCIO)
+        for i, q in mancano:
+            posa(q)
+            print(f'film-polsino-{i:02d}-{passata}.png in {retro.calcola(bpy, os.path.join(a.uscita, f"film-polsino-{i:02d}-{passata}.png")):.0f} s', flush=True)
+    with open(os.path.join(a.uscita, 'film-polsino.json'), 'w') as f:
+        json.dump({'riquadro': list(RIQUADRI['polsino']), 'volte': a.volte, 'quanti': [round(q, 4) for q in quanti]}, f, indent=1)
 
 
 # Le finestre della camicia intera che si guardano da vicino (l'interno del collo, le iniziali nei loro tre posti): lì
@@ -572,12 +748,13 @@ def finestre(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('comando', choices=('zone', 'polsino', 'bottone', 'finestre'))
+    ap.add_argument('comando', choices=('zone', 'polsino', 'polsino-film', 'bottone', 'finestre'))
     ap.add_argument('blend'); ap.add_argument('uscita')
     ap.add_argument('--solo', default='')
     ap.add_argument('--passate', default='luce,trama,mappa')
     ap.add_argument('--campioni', type=int, default=96)
     ap.add_argument('--volte', type=int, default=0)
+    ap.add_argument('--fotogrammi', type=int, default=32)
     ap.add_argument('--rifai', action='store_true')
     a = ap.parse_args()
     a.blend = os.path.abspath(a.blend); a.uscita = os.path.abspath(a.uscita)
@@ -589,6 +766,9 @@ def main():
         if a.passate == 'luce,trama,mappa':
             a.passate = 'trama,mappa'
         finestre(a)
+    elif a.comando == 'polsino-film':
+        a.volte = a.volte or 4
+        film_polsino(a)
     else:
         a.volte = a.volte or (8 if a.comando == 'polsino' else 24)
         primo_piano(a)

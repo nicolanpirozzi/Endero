@@ -34,7 +34,7 @@ uniform sampler2D zona;
 uniform vec3 attive;
 #endif
 uniform vec2 misura, r0, r1, r2;
-uniform float morbido, fitto, passo, mezzo;
+uniform float morbido, fitto, passo, mezzo, prosegue;
 varying vec2 q, qf;
 // Un punto della trama: xy dove sta nel cartamodello, z se la posizione c'e (0 no, 1 vera, 3 presa in prestito dal
 // punto buono piu vicino: contorni, cuciture, risvolti stretti; vale come una vera). La trama e larga il
@@ -69,8 +69,9 @@ vec3 campione(sampler2D t, vec2 rip, vec2 uv, vec2 dx, vec2 dy, float orlo, floa
   return pow(texture2DLodEXT(t, vec2(uv.x, -uv.y) * rip, fine).rgb, vec3(2.2));
 }
 // Il colore (lineare) della stoffa del gruppo del punto k, che sta in pk: la posizione e la media pesata dei punti del
-// gruppo fra i quattro intorno (pesi w); zone dice quanto di ogni campione (corpo, polsini, taschino)
-vec3 stoffaDi(vec3 k, vec2 pk, vec3 a, vec3 b, vec3 c, vec3 d, vec4 w, vec3 zone, float orlo) {
+// gruppo fra i quattro intorno (pesi w); zone dice quanto di ogni campione (corpo, polsini, taschino). da: quanto
+// dista da pk il punto che si sta colorando
+vec3 stoffaDi(vec3 k, vec2 pk, vec2 da, vec3 a, vec3 b, vec3 c, vec3 d, vec4 w, vec3 zone, float orlo) {
   float ma = w.x * stessa(k, a), mb = w.y * stessa(k, b), mc = w.z * stessa(k, c), md = w.w * stessa(k, d);
   float tutti = max(ma + mb + mc + md, 1e-6);
   vec2 uv = (a.xy * ma + b.xy * mb + c.xy * mc + d.xy * md) / tutti;
@@ -80,6 +81,16 @@ vec3 stoffaDi(vec3 k, vec2 pk, vec3 a, vec3 b, vec3 c, vec3 d, vec4 w, vec3 zone
   vec3 xp = leggi(pk + vec2(1.0, 0.0)), xm = leggi(pk - vec2(1.0, 0.0)), yp = leggi(pk + vec2(0.0, 1.0)), ym = leggi(pk - vec2(0.0, 1.0));
   vec2 dx = stessa(k, xp) > 0.0 ? xp.xy - k.xy : (stessa(k, xm) > 0.0 ? k.xy - xm.xy : vec2(0.04, 0.0));
   vec2 dy = stessa(k, yp) > 0.0 ? yp.xy - k.xy : (stessa(k, ym) > 0.0 ? k.xy - ym.xy : vec2(0.0, 0.04));
+  // Nelle viste da vicino la posizione di ogni pezzo e continua fino al suo bordo (primi.py, continua). Accanto a una
+  // cucitura, dove dei quattro punti intorno solo uno o due sono del pezzo, la media darebbe la stessa posizione a
+  // tutta una casella: ingrandite, le righe del tessuto finirebbero a dentini. Li la posizione prosegue da k con la
+  // sua pendenza (misurata sui vicini dello stesso pezzo, da tutte e due le parti quando ci sono)
+  if (prosegue > 0.5 && tutti < 0.999) {
+    float xa = stessa(k, xp), xb = stessa(k, xm), ya = stessa(k, yp), yb = stessa(k, ym);
+    vec2 px = xa * xb > 0.0 ? (xp.xy - xm.xy) * 0.5 : (xa + xb > 0.0 ? dx : vec2(0.0));
+    vec2 py = ya * yb > 0.0 ? (yp.xy - ym.xy) * 0.5 : (ya + yb > 0.0 ? dy : vec2(0.0));
+    uv = k.xy + px * da.x + py * da.y;
+  }
   float prestate = (ma * float(a.z == 3.0) + mb * float(b.z == 3.0) + mc * float(c.z == 3.0) + md * float(d.z == 3.0)) / tutti;
   vec3 colore = vec3(0.0);
   if (zone.x > 0.002) colore += zone.x * campione(t0, r0, uv, dx, dy, orlo, prestate);
@@ -138,8 +149,8 @@ void main() {
   vec3 zone = vec3(1.0 - polsini - taschino, polsini, taschino);
 #endif
   float orlo = clamp((mc.g + mc.b) / tutta, 0.0, 1.0);
-  vec3 stoffa = stoffaDi(k, pk, a, b, c, d, w, zone, orlo);
-  if (g2 > 0.0) stoffa = mix(stoffaDi(k2, pk2, a, b, c, d, w, zone, orlo), stoffa, smoothstep(0.3, 0.7, g / (g + g2)));
+  vec3 stoffa = stoffaDi(k, pk, s - pk, a, b, c, d, w, zone, orlo);
+  if (g2 > 0.0) stoffa = mix(stoffaDi(k2, pk2, s - pk2, a, b, c, d, w, zone, orlo), stoffa, smoothstep(0.3, 0.7, g / (g + g2)));
   // la luce della camicia bianca: quanto e di che colore arriva in quel punto (il bianco in pieno sole vale 0.93)
   vec3 luce = pow(f.rgb, vec3(2.2)) / pow(0.93, 2.2);
   vec3 colore = pow(clamp(stoffa * luce, 0.0, 1.0), vec3(1.0 / 2.2));
@@ -281,9 +292,10 @@ export function creaTinta() {
    * @param {number[]} [o.finestra]        [x0, y0, x1, y1] in punti della trama: la foto copre solo quel pezzo
    * @param {object} [o.zone]              le zone in più: { base, pezzi: [{ img, x, y }] (in punti della maschera),
    *                                       tessere: tre voci come sopra (null: quella zona resta com'è) }
+   * @param {boolean} [o.continua]         la trama è di una vista da vicino, con i pezzi continui fino al bordo
    * @returns {HTMLCanvasElement|null}     una tela nuova, grande quanto la foto; null se non si può
    */
-  function tingi({ foto, chiave, base, maschera, pezzi, tessere, alMetroUv, alMetro, finestra = null, zone = null }) {
+  function tingi({ foto, chiave, base, maschera, pezzi, tessere, alMetroUv, alMetro, finestra = null, zone = null, continua = false }) {
     const w = foto.naturalWidth || foto.width, h = foto.naturalHeight || foto.height;
     if (perso || gl.isContextLost() || !w || !h || w > massimo || h > massimo) return null;
     if (!componi(tramaC, chiave, base, pezzi) || !componi(mascheraC, chiave, maschera, pezzi.map((p) => ({ img: p.maschera, x: p.x * 2, y: p.y * 2 })))) return null;
@@ -313,6 +325,7 @@ export function creaTinta() {
       gl.uniform1f(pr.u('morbido'), 0.6);
       gl.uniform1f(pr.u('fitto'), w / (fx1 - fx0));
       gl.uniform1f(pr.u('passo'), 1 / (alMetro * alMetroUv));
+      gl.uniform1f(pr.u('prosegue'), continua ? 1 : 0);
       gl.uniform4f(pr.u('da'), fx0 / tw, fy0 / th, (fx1 - fx0) / tw, (fy1 - fy0) / th);
       gl.uniform4f(pr.u('dove'), -1, 1, 2, -2);               // la riga 0 della foto in cima alla tela
       return sue;

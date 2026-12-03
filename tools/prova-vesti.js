@@ -819,7 +819,26 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     /** Aspetta la vista nuova (quelle di prima si segnano, e vanno via): sul palco o nel riquadro del telefono. */
     const SEL = '.configura__dettaglio .dettaglio__quadro canvas, .dettaglio-lente:not([hidden]) canvas';
     const segna = (page) => page.evaluate((s) => document.querySelectorAll(s).forEach((c) => { c.dataset.vecchia = ''; }), SEL);
-    const nuova = (page, attesa = 15000) => page.waitForFunction((s) => { const c = [...document.querySelectorAll(s)]; return c.length === 1 && !('vecchia' in c[0].dataset) && getComputedStyle(c[0].closest('.dettaglio__quadro') || c[0]).opacity === '1'; }, SEL, { timeout: attesa }).then(() => true, () => false);
+    // (non il film del polsino, che entrando nell'interno polso la precede: quella che resta)
+    const nuova = (page, attesa = 25000) => page.waitForFunction((s) => { const c = [...document.querySelectorAll(s)]; return c.length === 1 && !('vecchia' in c[0].dataset) && !('film' in c[0].dataset) && getComputedStyle(c[0].closest('.dettaglio__quadro') || c[0]).opacity === '1'; }, SEL, { timeout: attesa }).then(() => true, () => false);
+    // Il film del polsino (2026-12-03: «un animazione che fa aprire il polso e lo risvolta cosi da far capire che stiamo
+    // guardando l'interno», «Ogni volta che entro nella voce»): quante volte è partito, e com'era al primo fotogramma
+    const FILM = 'canvas[data-film]';
+    const contaFilm = (page) => page.evaluate((sel) => {
+      window.__film = { volte: 0, primo: null };
+      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) {
+        const c = n.nodeType === 1 ? (n.matches(sel) ? n : n.querySelector(sel)) : null;
+        if (!c) continue;
+        window.__film.volte++;
+        // (il colore dove, a polsino risvoltato, c'è il risvolto: all'inizio lì c'è la manica)
+        const d = c.getContext('2d').getImageData(Math.round(c.width * 0.42) - 4, Math.round(c.height * 0.5) - 4, 9, 9).data;
+        const m3 = [0, 0, 0];
+        for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m3[k] += d[i + k];
+        window.__film.primo = { misura: [c.width, c.height], colore: m3.map((v) => Math.round(v / (d.length / 4))) };
+      } }).observe(document.body, { childList: true, subtree: true });
+    }, FILM);
+    const film = (page) => page.evaluate(() => window.__film);
+    const delFilm = (richieste) => richieste.filter((u) => /\/film-polsino/.test(u)).map((u) => u.split('/').pop().split('?')[0]);
     /** Com'è la vista adesso: dove sta, quanto è grande la tela, il riquadro del fotogramma che copre (sul palco). */
     const stato = (page) => page.evaluate((s) => {
       const palco = document.querySelector('.configura__palco'), scheda = document.querySelector('[data-configuratore]').closest('.configura__scheda, .scheda, section > div') || document.querySelector('[data-configuratore]');
@@ -853,7 +872,8 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       const a = await nuovo(COMPUTER[0][1]), { page } = a;
       await page.goto(CAMICIA, { waitUntil: 'networkidle' });
       await pronta(page);
-      const perViste = () => a.richieste.filter((u) => /\/finestra-|\/primo-[a-z]+-(trama|maschera|zone)/.test(u)).map((u) => u.split('/').pop().split('?')[0]);
+      const perViste = () => a.richieste.filter((u) => /\/finestra-|\/primo-[a-z]+-(trama|maschera|zone)|\/film-/.test(u)).map((u) => u.split('/').pop().split('?')[0]);
+      await contaFilm(page);
       controlla('dettagli: finché non si guarda una parte non si scarica nulla per tingerla', perViste().length === 0, perViste().join(', '));
       // la camicia intera: fintone e interno del collo nel loro tessuto, il resto no
       await sceglie(page, { tessuto: BIANCO, fintone_tessuto: ROSSO, interno_collo_tessuto: ROSSO });
@@ -904,7 +924,12 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       await segna(page);
       await sceglie(page, { tessuto: RIGHE, interno_polso_tessuto: ROSSO });
       await parte(page, 'interno_polso');
-      controlla('interno polso: compare il polsino risvoltato', await nuova(page));
+      // prima il film: il polsino chiuso, che si apre e si risvolta; poi resta la vista ferma
+      const partito = await page.waitForSelector(`.configura__dettaglio .dettaglio__quadro ${FILM}`, { timeout: 20000 }).then(() => true, () => false);
+      let fm = await film(page);
+      controlla(`interno polso: entrando nella voce parte il film, dal polsino chiuso (dove poi c'è il risvolto ora c'è la manica: ${fm.primo?.colore})`, partito && fm.volte === 1 && fm.primo.misura.join() === [D.primi.polsino.film.larga, D.primi.polsino.film.alta].join() && !rosso(fm.primo.colore), JSON.stringify(fm));
+      controlla('interno polso: finito il film resta il polsino risvoltato, fermo', (await nuova(page)) && (await page.locator(FILM).count()) === 0);
+      controlla('interno polso: i file del film (i fogli dei fotogrammi, la sua trama e la sua maschera) si scaricano una volta sola', ['film-polsino-0.webp', 'film-polsino-1.webp', 'film-polsino-trama.png', 'film-polsino-maschera.png'].every((f) => delFilm(a.richieste).filter((x) => x === f).length === 1), delFilm(a.richieste).join(', '));
       s = await stato(page);
       controlla('interno polso: la vista è il suo primo piano, al suo posto sul fotogramma', s.R && s.R.map(Math.round).join() === PO.riquadro.join() && s.tela.join() === [(PO.riquadro[2] - PO.riquadro[0]) * PO.volte, (PO.riquadro[3] - PO.riquadro[1]) * PO.volte].join(), JSON.stringify(s));
       c1 = await colore(page, 0.42, 0.5, null, 9);
@@ -915,6 +940,29 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       await nuova(page);
       c1 = await colore(page, 0.42, 0.5, null, 9);
       controlla(`interno polso: senza un tessuto suo il risvolto è del tessuto della camicia (${c1})`, !rosso(c1) && !!c1, JSON.stringify(c1));
+      fm = await film(page);
+      controlla('interno polso: cambiando tessuto dentro la voce il film non riparte (il polsino resta risvoltato)', fm.volte === 1, JSON.stringify(fm));
+      // si esce e si rientra: il film riparte («Ogni volta che entro nella voce»), con il tessuto di adesso
+      await parte(page, null);
+      await page.waitForTimeout(600);
+      await segna(page);
+      await sceglie(page, { tessuto: RIGHE, interno_polso_tessuto: ROSSO });
+      await parte(page, 'interno_polso');
+      let ancora = await nuova(page);
+      fm = await film(page);
+      c1 = await colore(page, 0.42, 0.5, null, 9);
+      controlla(`interno polso: rientrando nella voce il film riparte, e alla fine il risvolto è del suo tessuto (${c1})`, ancora && fm.volte === 2 && rosso(c1), JSON.stringify({ fm, c1 }));
+      // si esce a metà del film: non resta niente
+      await parte(page, null);
+      await page.waitForTimeout(600);
+      await parte(page, 'interno_polso');
+      await page.waitForSelector(`.configura__dettaglio .dettaglio__quadro ${FILM}`, { timeout: 20000 }).catch(() => {});
+      await parte(page, null);
+      await page.waitForTimeout(1500);
+      s = await stato(page);
+      controlla('interno polso: uscendo a metà del film non resta niente (né tele né zoom)', !s.palco && !s.zoom && !s.tela && (await page.locator(FILM).count()) === 0 && (await page.locator('.dettaglio__quadro').count()) === 0, JSON.stringify(s));
+      await parte(page, 'interno_polso');
+      await nuova(page);
 
       // asola e filato: il bottone con la sua asola e il filo
       await segna(page);
@@ -979,7 +1027,9 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       // gesti in fretta: l'ultima parte chiesta è quella che resta; e chiudendo subito non resta niente
       await sceglie(page, { tessuto: RIGHE, interno_collo_tessuto: ROSSO, interno_polso_tessuto: ROSSO, asola_colore: '#b3202a' });
       for (const p of ['interno_collo', 'interno_polso', 'asola', 'interno_collo', 'interno_polso']) { await parte(page, p); await page.waitForTimeout(40); }
-      await page.waitForTimeout(2500);
+      await segna(page);
+      await nuova(page);
+      await page.waitForTimeout(600);
       s = await stato(page);
       const quanti = await page.evaluate(() => document.querySelectorAll('.dettaglio__quadro').length);
       controlla('gesti in fretta: resta una vista sola, quella dell\'ultima parte (il polsino)', quanti === 1 && s.R && s.R.map(Math.round).join() === PO.riquadro.join(), JSON.stringify({ quanti, R: s.R }));
@@ -1020,14 +1070,36 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       let c1 = await colore(page, 0.5, 0.5, null, 9);
       controlla(`${nome}: al centro del riquadro c'è la fascetta, del suo tessuto (rosso: ${c1})`, rosso(c1), JSON.stringify(c1));
       await foto(page, `dettagli-${nome.split(' ').slice(0, 2).join('-')}-interno-collo`);
+      await contaFilm(page);
       for (const [p, file] of [['interno_polso', 'polsino'], ['asola', 'bottone']]) {
         await segna(page);
         await parte(page, p);
+        // (il film del polsino, nel riquadro: comincia guardando in basso, dove pende il polsino chiuso)
+        const inizio = p === 'interno_polso' ? await page.waitForSelector(`.dettaglio-lente:not([hidden]) ${FILM}`, { timeout: 20000 }).then((c) => c.evaluate((x) => x.style.objectPosition), () => null) : null;
         ok = await nuova(page);
         s = await stato(page);
         const P = D.primi[file];
         controlla(`${nome}: ${p.replace('_', ' ')} → nel riquadro il suo primo piano`, ok && s.scatola && s.tela.join() === [(P.riquadro[2] - P.riquadro[0]) * P.volte, (P.riquadro[3] - P.riquadro[1]) * P.volte].join(), JSON.stringify(s));
+        if (p === 'interno_polso') {
+          const fm = await film(page);
+          const fine = await page.evaluate((sel) => document.querySelector(sel)?.style.objectPosition, SEL);
+          const giu = (x) => parseFloat(String(x || '').split(' ')[1]);
+          controlla(`${nome}: entrando nell'interno polso il film parte nel riquadro dal polsino chiuso (guardando in basso: ${inizio}) e resta il polsino risvoltato (più su: ${fine})`, fm.volte === 1 && !rosso(fm.primo?.colore) && giu(inizio) > giu(fine) + 10 && (await page.locator(FILM).count()) === 0, JSON.stringify({ fm, inizio, fine }));
+        }
       }
+      // il riquadro non ruba il tocco che lo fa comparire: se compare a gesto non finito si lascia attraversare
+      await parte(page, null);
+      await page.waitForTimeout(300);
+      await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+      await segna(page);
+      await parte(page, 'asola');
+      await nuova(page);
+      let tocco = await page.evaluate(() => getComputedStyle(document.querySelector('.dettaglio-lente')).pointerEvents);
+      await page.evaluate(() => { document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); document.body.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+      await page.waitForTimeout(120);
+      const dopoIlTocco = await page.evaluate(() => getComputedStyle(document.querySelector('.dettaglio-lente')).pointerEvents);
+      s = await stato(page);
+      controlla(`${nome}: se il riquadro compare mentre il dito è ancora giù, quel tocco lo attraversa (${tocco}); finito il gesto si può toccare (${dopoIlTocco})`, tocco === 'none' && dopoIlTocco !== 'none' && !!s.scatola, JSON.stringify({ tocco, dopoIlTocco }));
       await foto(page, `dettagli-${nome.split(' ').slice(0, 2).join('-')}-asola`);
       // un tocco lo chiude; torna alla scelta dopo
       await page.touchscreen.tap((s.scatola[0] + s.scatola[2]) / 2, (s.scatola[1] + s.scatola[3]) / 2);
@@ -1053,16 +1125,63 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       await a.contesto.close();
     }
 
+    // ---- con i gesti veri, sul telefono: il tocco su «Personalizzato» fa entrare nella voce e prende la scelta, e il
+    // riquadro che compare non ne ruba il clic (2026-12-03: gli avvisi mandati a mano passavano, i tocchi veri no)
+    {
+      const a = await nuovo(TELEFONO[0][1]), { page } = a;
+      // (al passo Camicia: la pagina aperta da `nuovo` ha lasciato in memoria il passo Misure)
+      await page.goto(CAMICIA.replace('?', '?passo=camicia&'), { waitUntil: 'networkidle' });
+      await pronta(page);
+      await contaFilm(page);
+      const radio = (nome, v) => page.locator(`form[data-configuratore] label:has(> input[name="${nome}"][value="${v}"])`).first();
+      const presa = (nome, v) => page.evaluate(([n, v]) => document.querySelector(`form[data-configuratore] input[name="${n}"][value="${v}"]`).checked, [nome, v]);
+      // (il tessuto si sceglie dalla sua finestra, come fa una persona: le altre voci compaiono dopo)
+      await page.locator('#campo-tessuto').tap();
+      await page.waitForSelector('#finestra-tessuti[open]');
+      await page.waitForTimeout(600);
+      const campione = page.locator(`#finestra-tessuti .campione[data-id="${RIGHE}"]`).first();
+      await campione.scrollIntoViewIfNeeded();
+      await campione.tap();
+      await page.locator('#finestra-tessuti [data-conferma]').tap();
+      await page.waitForTimeout(400);
+      await posata(page);
+      await radio('interno_polso', 'personalizzato').tap();
+      const partito = await page.waitForSelector(`.dettaglio-lente:not([hidden]) ${FILM}`, { timeout: 20000 }).then(() => true, () => false);
+      let ok = await nuova(page);
+      let s = await stato(page);
+      let fm = await film(page);
+      controlla('gesti veri: un tocco su «Personalizzato» in Interno polso prende la scelta, il film parte nel riquadro e resta il polsino risvoltato', partito && ok && (await presa('interno_polso', 'personalizzato')) && !!s.scatola && fm.volte >= 1, JSON.stringify({ partito, ok, s: s.scatola, fm }));
+      // un'altra voce, e di nuovo un tocco sulla scelta già presa: il riquadro ricompare (anche sotto il dito) e resta
+      await radio('polsino', 'personalizzato').tap();
+      await page.waitForTimeout(700);
+      s = await stato(page);
+      const chiuso = !s.scatola;
+      const prima = fm.volte;
+      await segna(page);
+      await radio('interno_polso', 'personalizzato').tap();
+      ok = await nuova(page);
+      await page.waitForTimeout(500);
+      s = await stato(page);
+      fm = await film(page);
+      controlla('gesti veri: toccando un\'altra voce il riquadro si chiude; ritoccando la scelta già presa si riapre, il film riparte, e il riquadro resta aperto', chiuso && ok && !!s.scatola && fm.volte > prima && (await presa('polsino', 'personalizzato')), JSON.stringify({ chiuso, ok, s: s.scatola, fm, prima }));
+      controlla('gesti veri: nessun errore', a.errori.length === 0, a.errori.join(' | '));
+      await a.contesto.close();
+    }
+
     // ---- movimento ridotto: le viste compaiono senza dissolvenze, e funzionano
     {
       const a = await nuovo({ ...COMPUTER[0][1], reducedMotion: 'reduce' }), { page } = a;
       await page.goto(CAMICIA, { waitUntil: 'networkidle' });
+      await contaFilm(page);
       await sceglie(page, { tessuto: RIGHE, interno_polso_tessuto: ROSSO });
       await posata(page);
       await parte(page, 'interno_polso');
       const ok = await nuova(page);
       const c1 = await colore(page, 0.42, 0.5, null, 9);
       controlla('movimento ridotto: la vista compare lo stesso, con il suo tessuto', ok && rosso(c1), JSON.stringify(c1));
+      await page.waitForTimeout(1500);
+      const fm = await film(page);
+      controlla('movimento ridotto: niente film (subito il polsino risvoltato), e i suoi file non si scaricano', fm.volte === 0 && delFilm(a.richieste).length === 0, JSON.stringify(fm) + ' ' + delFilm(a.richieste).join(', '));
       await parte(page, null);
       await page.waitForTimeout(400);
       const s = await stato(page);

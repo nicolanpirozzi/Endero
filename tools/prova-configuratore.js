@@ -855,7 +855,7 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
       const f = document.querySelector('fieldset[data-campo="fintone"]');
       return { nome: f?.querySelector('legend')?.textContent, parte: f?.hasAttribute('data-parte'), sotto: document.querySelector('[data-se="fintone"]')?.hidden, dopo: f?.previousElementSibling?.dataset.campo };
     });
-    controlla(`${formato}: la voce «Fintone bottoni» c'è, dopo il Polsino, senza parte da mettere in vista, il tessuto nascosto finché è «Standard»`, a.nome === 'Fintone bottoni' && !a.parte && a.sotto === true && a.dopo === 'polsino', JSON.stringify(a));
+    controlla(`${formato}: la voce «Fintone» c'è, dopo il Polsino, senza parte da mettere in vista, il tessuto nascosto finché è «Standard»`, a.nome === 'Fintone' && !a.parte && a.sotto === true && a.dopo === 'polsino', JSON.stringify(a));
     await sceglieRadio(page, 'fintone', 'personalizzato');
     a = await page.evaluate(() => !document.querySelector('[data-se="fintone"]').hidden && !!document.getElementById('campo-fintone_tessuto'));
     controlla(`${formato}: fintone «Personalizzato» chiede il suo tessuto`, a);
