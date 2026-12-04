@@ -191,8 +191,11 @@ const FORMATI = [
     await scegliTessuto(page);
     await avanti(page);
     const c = await segui(page, 30, (s) => s.finestra);
-    const fine = c[c.length - 1];
-    controlla('computer, film che non arriva: entro tre secondi c\'è la camicia già stesa e la finestra si apre', fine.finestra && fine.su && fine.tavola && c.length <= 22, corto(c));
+    // senza film la camicia stesa compare in dissolvenza proprio mentre la finestra si apre: la si guarda a dissolvenza
+    // finita (sull'anteprima il primo campione con la finestra cadeva nel suo primo istante, quando è ancora invisibile)
+    await page.waitForTimeout(600);
+    const fine = await palcoOra(page);
+    controlla('computer, film che non arriva: entro tre secondi la finestra si apre, e sotto c\'è la camicia già stesa', fine.finestra && fine.su && fine.tavola && c.length <= 22, corto(c));
     await a.contesto.close();
   }
   {
