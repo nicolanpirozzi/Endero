@@ -14,6 +14,8 @@
 // un «riquadro fisso in alto» (scelta sua), sotto la testata: un tocco lo chiude, e torna alla scelta dopo.
 // Quale parte è in vista lo dice scheda.js (`endero:parte`); le viste le fa vesti.js (`vista`), che sa cosa si è scelto.
 
+import { ROTELLA } from './rotella.mjs';
+
 const ridotto = matchMedia('(prefers-reduced-motion: reduce)');
 const COMPARE = 280;           // millisecondi: la vista che compare (la stessa durata è nel CSS)
 // Il film del polsino, in millisecondi: quanto dura il movimento (la velocità l'ha lasciata a noi: «Scegli tu»),
@@ -25,7 +27,6 @@ const ATTESA = 700;            // millisecondi: se la vista non è ancora pronta
 // le parti che hanno un primo piano calcolato a parte: se non arriva non c'è niente da guardare (lo zoom sulla camicia
 // intera, a quell'ingrandimento, è una macchia)
 const PRIMI = new Set(['interno_polso', 'asola', 'filato']);
-const ROTELLA = '<svg class="cucitura__filo" viewBox="0 0 56 56" aria-hidden="true" focusable="false"><circle class="cucitura__giro" cx="28" cy="28" r="21"/><g class="cucitura__ago"><path d="M39.5 6.5 29 31"/><circle cx="37.6" cy="11" r="1.1"/></g></svg><p></p>';
 const pausa = (ms) => new Promise((fatto) => setTimeout(fatto, ms));
 const morbido = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 

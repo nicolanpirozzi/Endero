@@ -36,17 +36,17 @@
 // fino al 3 dicembre.
 
 import { finestraAperta, finestraChiusa, voceFinestraTolta } from './cronologia.mjs';
+import { ROTELLA, attese } from './rotella.mjs';
 
 const ridotto = matchMedia('(prefers-reduced-motion: reduce)');
 /** I campi che aprono la guida: le misure. */
 const CAMPO = '.misura[data-guida]';
 // Quanto il tavolo vuoto vela la camicia mentre la guida è aperta (0 niente, 1 la camicia sparisce). Sulla parete blu
-// il proprietario aveva scelto 0,6 («C · Molto trasparente», 2026-11-27); sul legno scuro quel velo ingrigisce la
-// camicia bianca e il tratteggio blu si vede peggio, non meglio: sul tavolo le misure da provare sono tre, ?velo=a
-// (niente), ?velo=b (leggero), ?velo=c (quello della parete), e decide lui. Senza niente nell'indirizzo: niente velo
-// (scelta nostra per la prova: la camicia bianca sul noce è il fondo su cui il tratteggio si legge meglio).
+// il proprietario aveva scelto 0,6 («C · Molto trasparente», 2026-11-27); sul tavolo, provate le tre misure ai loro
+// indirizzi (?velo=a niente, ?velo=b leggero, ?velo=c quello della parete), il 2026-12-04 ha scelto di nuovo la più
+// forte («Velo forte»; noi avevamo proposto niente velo: non riproporlo). Gli indirizzi restano per i confronti.
 const VELI = { a: 0, b: 0.25, c: 0.6 };
-const VELO = VELI[new URLSearchParams(location.search).get('velo')] ?? VELI.a;
+const VELO = VELI[new URLSearchParams(location.search).get('velo')] ?? VELI.c;
 const SVG = 'http://www.w3.org/2000/svg';
 
 // quanto si ingrandisce al più sul computer, e quanto è grande al minimo la zona inquadrata (punti del fotogramma)
@@ -58,6 +58,12 @@ const ATTORNO = 1.3;           // intorno alla linea, un terzo di camicia in pi�
 const DURATA = 1100;           // lo zoom sul palco, in millisecondi (la curva sta nel CSS)
 const SCIVOLA = 750;           // lo zoom nel riquadro del telefono
 const SFUMA = 450;             // la camicia torna appesa: il tavolo sfuma (lo stesso tempo sta nel CSS)
+const ATTESA = 350;            // se si aspetta più di così (la rete) compare la rotella «filo che cuce», come nel passo Camicia
+const RETRO = 12000;           // quanto si aspetta la camicia da dietro prima di rinunciare a girarla
+// ?rotella: la prova della rotella per chi ha la rete buona (il proprietario le cose le giudica provandole). La prima
+// volta che la camicia va sul tavolo, la prima volta che si gira e la prima immagine di ogni lato nel riquadro del
+// telefono si fanno aspettare tre secondi, come con la rete lenta.
+const PROVA_ROTELLA = new URLSearchParams(location.search).has('rotella') ? 3000 : 0;
 // il tratteggio, in punti dello schermo qualunque sia lo zoom: fine come una linea di cartamodello, ma che si vede
 // (proprietario, 2026-11-22: «più visibile, leggermente luminosa e 1.5 più spessa»: da 1,5 a 2,25 punti), con un
 // alone di luce blu (LUCE: due ombre senza spostamento, una stretta e una larga)
@@ -221,8 +227,11 @@ export function guida(palco, camicia) {
   const filmOra = () => (telefono.matches && T.stendiTelefono ? T.stendiTelefono : T.stendi);
   if (T) (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => {
     linee();
-    scarica(stesaOra()).then(() => { if (!risparmio && !ridotto.matches) preparaFilm(); return scaricaNitida('davanti'); }).then(() => scaricaNitida('dietro'));
+    scarica(stesaOra()).then(() => { if (!risparmio && !ridotto.matches) preparaFilm(); return scaricaNitida('davanti'); }).then(() => scaricaNitida('dietro')).then(() => anticipa());
   });
+  // la prova della rotella: la prima volta che si passa da `dove`, tre secondi di attesa finta
+  const provate = new Set();
+  const attesaFinta = (dove) => (PROVA_ROTELLA && !provate.has(dove) ? (provate.add(dove), new Promise((f) => setTimeout(f, PROVA_ROTELLA))) : null);
 
   // la camicia che si muove arriva quando i suoi pezzi sono scaricati: se intanto una guida è aperta, si ferma subito
   let controllo = null;
@@ -235,7 +244,7 @@ export function guida(palco, camicia) {
   // sue viste nitide per lo zoom, la camicia girata (dietro in su), il video del giro sul tavolo, il velo e le linee.
   // Si ingrandiscono insieme, con la stessa trasformazione (--zoom, nel CSS). I pezzi che si muovono (leggera.js) e
   // quelli scelti nel passo Camicia (vesti.js) intanto non si vedono.
-  let svg = null, video = null, retro = null, nitida = null, nitidaDietro = null, tavola = null, film = null;
+  let svg = null, inGiro = null, retro = null, nitida = null, nitidaDietro = null, tavola = null, film = null;   // inGiro: il video del giro usato per ultimo
   let vista = 'davanti';
   const ferma = () => palco.querySelector('.configura__ferma');
   const immagine = (classe, indirizzo = '') => {
@@ -293,10 +302,32 @@ export function guida(palco, camicia) {
   }
   /** Un video del giro, sopra la camicia, con le misure dell'immagine ferma: parte quando è pronto, finisce e basta.
    *  `parte` si chiama quando il primo fotogramma è sullo schermo (o quando si rinuncia al video). */
+  // (uno per indirizzo, il giro e il ritorno: così tutti e due si scaricano prima che servano, e nessuno dei due si
+  // butta via quando parte l'altro)
+  const filmati = {};
+  const filmato = (indirizzo) => (filmati[indirizzo] ||= (() => {
+    const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', className: 'configura__giro', hidden: true });
+    v.setAttribute('aria-hidden', 'true');
+    v.src = indirizzo;
+    return v;
+  })());
+  // (spento, un video torna al primo fotogramma: la volta dopo riparte da lì, senza far vedere per un attimo l'ultimo)
+  const spegni = (v) => { v.pause(); v.hidden = true; try { if (v.currentTime) v.currentTime = 0; } catch { /* non ancora pronto */ } };
+  const spegniFilmati = () => Object.values(filmati).forEach(spegni);
+  const retroOra = () => (devicePixelRatio > 1.2 && T.dietro2x) || T.dietro;
+  /** Ciò che serve per girare la camicia si scarica appena il resto è arrivato: così al primo campo di spalle non c'è
+   *  da aspettare (proprietario, 2026-12-04: aspettava proprio lì). Con il risparmio dati no: c'è la rotella. */
+  function anticipa() {
+    if (!T?.dietro || risparmio) return;
+    if (!sulPalco()) { scarica(T.dietro); return; }        // sul telefono serve solo l'immagine del riquadro
+    scarica(retroOra());
+    if (!ridotto.matches) for (const f of [T.giro, T.ritorno]) if (f) filmato(f);
+  }
   const suona = (indirizzo, parte = () => {}) => new Promise((fatto) => {
-    video ||= Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', className: 'configura__giro' });
-    video.setAttribute('aria-hidden', 'true');
+    const video = filmato(indirizzo);
+    for (const v of Object.values(filmati)) if (v !== video) spegni(v);
     if (!video.isConnected) svg.before(video);
+    inGiro = video;
     let partito = false;
     // se il video non parte (rete, risparmio energetico), dopo tre secondi si va avanti senza; partito, si aspetta
     // la sua fine (con mezzo secondo di riserva, se 'ended' non arrivasse)
@@ -306,24 +337,27 @@ export function guida(palco, camicia) {
       partito = true;
       clearTimeout(scaduto);
       scaduto = setTimeout(() => finito(), ((video.duration || 1) - video.currentTime) * 1000 + 500);
+      video.style.opacity = '';
       parte();
     };
     const finito = () => { clearTimeout(scaduto); video.removeEventListener('ended', finito); video.removeEventListener('playing', via); via(); clearTimeout(scaduto); fatto(); };
     video.addEventListener('ended', finito);
     video.addEventListener('playing', via, { once: true });
-    if (!video.src.endsWith(indirizzo)) video.src = indirizzo;
-    video.currentTime = 0;
+    try { if (video.currentTime) video.currentTime = 0; } catch { /* non ancora pronto: parte dall'inizio comunque */ }
+    video.style.opacity = '0';                  // in pagina ma invisibile finché il primo fotogramma non c'è
     video.hidden = false;
     video.play().catch(finito);
   });
   const fotoRetro = () => {
     if (!retro) {
-      retro = immagine('configura__retro', (devicePixelRatio > 1.2 && T.dietro2x) || T.dietro);
+      retro = immagine('configura__retro', retroOra());
       nitida.after(retro);                     // sopra la camicia nitida davanti, sotto quella dietro
     }
-    // vero se la camicia da dietro è pronta; se non arriva in tre secondi (rete lenta) o non c'è, la camicia non si gira
+    // vero se la camicia da dietro è pronta; se non arriva in tempo (rete lenta) o non c'è, la camicia non si gira.
+    // Dal 2026-12-04 intanto c'è la rotella, quindi si aspetta di più (prima tre secondi, e poi niente: chi aveva
+    // toccato «Spalla» con la rete lenta non vedeva succedere nulla)
     const pronta = retro.decode().then(() => retro.naturalWidth > 0, () => false);
-    return Promise.race([pronta, new Promise((fatto) => setTimeout(() => fatto(false), 3000))]);
+    return Promise.race([pronta, new Promise((fatto) => setTimeout(() => fatto(false), RETRO))]);
   };
   // La camicia si gira un giro alla volta, verso la vista chiesta per ultima: chi passa in fretta da un campo all'altro
   // non la lascia mai a metà né di spalle sotto la linea di una misura davanti. Un giro cominciato finisce; poi, se
@@ -335,13 +369,14 @@ export function guida(palco, camicia) {
     while (vista !== desiderata) {
       if (desiderata === 'dietro') {
         if (!T?.dietro) return;
-        const pronta = await fotoRetro();
+        const [pronta] = await Promise.all([fotoRetro(), attesaFinta('giro')]);
         if (desiderata !== 'dietro') continue;
         if (!pronta) return;
         ruota = true;
         palco.dataset.girata = '';
-        if (!ridotto.matches && T.giro) await suona(T.giro);
-        if (video) video.hidden = true;
+        // (la rotella, se c'era, se ne va al primo fotogramma del giro)
+        if (!ridotto.matches && T.giro) await suona(T.giro, () => bastaGiro?.());
+        spegniFilmati();
         if (!sulPalco() || !sulTavolo) { ruota = false; return; }  // nel frattempo la finestra è passata al riquadro, o la camicia è tornata appesa
         // il giro è finito di spalle: il retro resta, e se intanto è stata chiesta la vista davanti il giro dopo la
         // riporta indietro con il video del ritorno (niente scatto)
@@ -350,9 +385,9 @@ export function guida(palco, camicia) {
       } else {
         ruota = true;
         // la camicia di spalle resta finché il video del ritorno non è sullo schermo: niente lampo della camicia davanti
-        if (!ridotto.matches && T?.ritorno && sulTavolo) await suona(T.ritorno, () => { if (retro) retro.hidden = true; });
+        if (!ridotto.matches && T?.ritorno && sulTavolo) await suona(T.ritorno, () => { bastaGiro?.(); if (retro) retro.hidden = true; });
         if (retro) retro.hidden = true;
-        if (video) video.hidden = true;
+        spegniFilmati();
         vista = 'davanti';
         delete palco.dataset.girata;
       }
@@ -361,17 +396,23 @@ export function guida(palco, camicia) {
   }
   /** Gira la camicia verso `verso`. Vero se alla fine è girata così; falso se nel frattempo è stata chiesta l'altra
    *  vista, o se il retro non c'è. */
+  let bastaGiro = null;          // chi toglie la rotella dell'ultimo giro chiesto
   async function gira(verso) {
     desiderata = verso;
+    bastaGiro?.();                             // l'attesa del giro chiesto prima non conta più
     // già girata così e ferma: niente da aspettare (un giro che stava solo scaricando il retro se ne accorge da sé)
     if (vista === verso && !ruota) return true;
-    while (girando) await girando;             // il giro in corso vede da sé la vista nuova
-    if (desiderata !== verso) return false;
-    if (vista !== verso) {
-      girando = ciclo();
-      try { await girando; } finally { girando = null; }
-    }
-    return vista === verso;
+    // finché la camicia non comincia a girarsi (il retro che si scarica, il video che deve partire) c'è la rotella
+    const basta = bastaGiro = attesaPalco.da();
+    try {
+      while (girando) await girando;           // il giro in corso vede da sé la vista nuova
+      if (desiderata !== verso) return false;
+      if (vista !== verso) {
+        girando = ciclo();
+        try { await girando; } finally { girando = null; }
+      }
+      return vista === verso;
+    } finally { basta(); }
   }
 
   // --- lo zoom
@@ -418,6 +459,33 @@ export function guida(palco, camicia) {
   const pausa = (ms) => new Promise((fatto) => setTimeout(fatto, ms));
   const dueFotogrammi = () => new Promise((fatto) => requestAnimationFrame(() => requestAnimationFrame(fatto)));
 
+  // ------------------------------------------------------------ la rotella
+  // Proprietario, 2026-12-04: «quando il software ha bisogno di tempo per completare delle operazione (ad esempio,
+  // girare la camicia), voglio un caricatore altrimenti l'utente non sa se aspettarsi qualcosa o meno». Nel passo
+  // Misure si aspetta la rete in quattro punti: l'immagine della camicia stesa e il film che ce la porta, le linee, la
+  // camicia da dietro e il video del giro; e, nel riquadro del telefono, l'immagine da mostrare. È la rotella «filo
+  // che cuce» del passo Camicia, con la sua frase: sul palco sta al centro dello spazio libero, fuori dallo zoom.
+  // Compare solo se niente si sta muovendo: con un film o un giro sullo schermo si vede già che cosa succede.
+  let rotella = null, mosso = 0;
+  const inScena = (v) => !!v && !v.hidden && !v.paused && !v.ended && v.currentTime > 0;
+  const attesaPalco = attese(() => {
+    // (fra un video e il successivo, il giro e poi il ritorno, c'è un attimo vuoto: non è un'attesa)
+    const ora = performance.now();
+    if (inScena(film) || inScena(inGiro)) { mosso = ora; return false; }
+    if (ora - mosso < ATTESA) return false;
+    if (!rotella) {
+      rotella = Object.assign(document.createElement('div'), { className: 'configura__cucitura guida__attesa' });
+      rotella.setAttribute('role', 'status');
+      rotella.innerHTML = ROTELLA;
+      rotella.querySelector('p').textContent = palco.dataset.cucitura || '';
+      palco.append(rotella);
+    }
+    const A = area();
+    Object.assign(rotella.style, { left: `${Math.round(A.x + A.w / 2)}px`, top: `${Math.round(A.y + A.h / 2)}px` });
+    rotella.hidden = false;
+    return true;
+  }, () => { if (rotella) rotella.hidden = true; }, ATTESA);
+
   // ------------------------------------------------------------ il tavolo
   // Entrando nel passo Misure la camicia lascia la gruccia e si stende sul tavolo (`stendi`, chiamata da scheda.js);
   // uscendone torna appesa (`appendi`). Il film parte dall'immagine ferma della camicia appesa e finisce identico alla
@@ -444,7 +512,7 @@ export function guida(palco, camicia) {
     }
   };
   /** Il film, dall'inizio. Vero se è andato fino in fondo; falso se non è partito in tempo (rete, risparmio energetico). */
-  const suonaFilm = () => new Promise((fatto) => {
+  const suonaFilm = (parte = () => {}) => new Promise((fatto) => {
     const v = preparaFilm();
     if (!v) { fatto(false); return; }
     let partito = false;
@@ -456,6 +524,7 @@ export function guida(palco, camicia) {
       scaduto = setTimeout(() => finito(), ((v.duration || 2.2) - v.currentTime) * 1000 + 600);
       v.style.opacity = '';
       compare(v, 220);
+      parte();
     };
     const finito = () => { clearTimeout(scaduto); v.removeEventListener('ended', finito); v.removeEventListener('playing', via); fatto(partito); };
     v.addEventListener('ended', finito);
@@ -489,19 +558,26 @@ export function guida(palco, camicia) {
       await Promise.all([controllo ? controllo.ferma() : null, guarda ? palcoInVista() : null]);
       if (mio !== mossa) return false;
       palco.dataset.guidaFerma = '';             // via i pezzi che si muovono: resta l'immagine ferma, che è la stessa
-      if (!(await pronta)) {
-        // la camicia stesa non è arrivata (rete): resta appesa, e la guida non si apre
-        if (mio === mossa) { sulTavolo = false; delete palco.dataset.guidaFerma; controllo?.riparti(); }
-        return false;
-      }
-      if (mio !== mossa) return false;
-      segna(true);
-      const visto = proietta && await suonaFilm();
-      if (mio !== mossa) return false;
-      tavola.hidden = false;
-      if (visto) await dueFotogrammi(); else compare(tavola, SFUMA);
-      if (film) { film.pause(); film.hidden = true; }
-      return mio === mossa;
+      // da qui la camicia è ferma e si aspetta la rete (l'immagine della camicia stesa, il film): oltre un attimo c'è
+      // la rotella, che se ne va al primo fotogramma del film o quando la camicia stesa compare
+      const basta = attesaPalco.da();
+      try {
+        const [arrivata] = await Promise.all([pronta, attesaFinta('stendi')]);
+        if (!arrivata) {
+          // la camicia stesa non è arrivata (rete): resta appesa, e la guida non si apre
+          if (mio === mossa) { sulTavolo = false; delete palco.dataset.guidaFerma; controllo?.riparti(); }
+          return false;
+        }
+        if (mio !== mossa) return false;
+        segna(true);
+        const visto = proietta && await suonaFilm(basta);
+        if (mio !== mossa) return false;
+        basta();
+        tavola.hidden = false;
+        if (visto) await dueFotogrammi(); else compare(tavola, SFUMA);
+        if (film) { film.pause(); film.hidden = true; }
+        return mio === mossa;
+      } finally { basta(); }
     })();
     return { fine: arrivo, palco: guarda };
   }
@@ -509,7 +585,8 @@ export function guida(palco, camicia) {
   function sparecchia() {
     if (svg) svg.replaceChildren();
     for (const el of [tavola, nitida, nitidaDietro, retro]) if (el) el.hidden = true;
-    for (const v of [video, film]) if (v) { v.pause(); v.hidden = true; }
+    spegniFilmati();
+    if (film) { film.pause(); film.hidden = true; }
     vista = desiderata = 'davanti';
     ruota = false;
     delete palco.dataset.girata;
@@ -522,6 +599,7 @@ export function guida(palco, camicia) {
     const mio = ++mossa;
     turno++;
     aperta = null;
+    attesaPalco.via();                           // ciò che si aspettava sul tavolo non serve più
     if (carta && !carta.hidden) chiudiCarta();
     delete palco.dataset.guidaAperta;
     delete palco.dataset.guidaBianca;
@@ -536,6 +614,7 @@ export function guida(palco, camicia) {
     controllo?.riparti();
   }
 
+  let bastaLinea = null;         // chi toglie la rotella delle linee dell'ultimo campo aperto
   async function apriPalco(m) {
     preparaPalco();
     // la camicia si misura stesa: se non è ancora sul tavolo (un campo raggiunto senza passare dal passo, o l'immagine
@@ -546,8 +625,11 @@ export function guida(palco, camicia) {
     dettaglio = false;
     delete palco.dataset.dettaglio;
     svg.replaceChildren();
-    // (se il film della camicia che si stende sta ancora andando, lo zoom lo aspetta)
-    const [misura, stesa] = await Promise.all([lineaDi(m), arrivo]);
+    // (se il film della camicia che si stende sta ancora andando, lo zoom lo aspetta; se sono le linee a non essere
+    // ancora arrivate, intanto c'è la rotella: la sua attesa finisce con loro, o quando si passa a un altro campo)
+    bastaLinea?.();
+    const basta = bastaLinea = attesaPalco.da();
+    const [misura, stesa] = await Promise.all([lineaDi(m).finally(basta), arrivo]);
     if (mio !== turno || !stesa) return;
     palco.dataset.guidaAperta = chiave(m);
     palco.dataset.guidaBianca = '';            // sopra la camicia si stende il velo: i tratteggi si vedono meglio
@@ -581,6 +663,7 @@ export function guida(palco, camicia) {
   }
   async function chiudiPalco() {
     const mio = ++turno;
+    bastaLinea?.();
     aperta = null;
     delete palco.dataset.guidaAperta;
     delete palco.dataset.guidaBianca;
@@ -597,6 +680,7 @@ export function guida(palco, camicia) {
    *  resta stesa, davanti in su. */
   function azzeraPalco() {
     turno++;
+    attesaPalco.via();
     scala = 1;
     dettaglio = false;
     delete palco.dataset.dettaglio;
@@ -607,7 +691,7 @@ export function guida(palco, camicia) {
     if (nitida) nitida.hidden = true;
     if (nitidaDietro) nitidaDietro.hidden = true;
     if (retro) retro.hidden = true;
-    if (video) { video.pause(); video.hidden = true; }
+    spegniFilmati();
     vista = desiderata = 'davanti';
     delete palco.dataset.girata;
     ruota = false;
@@ -657,8 +741,10 @@ export function guida(palco, camicia) {
   // ------------------------------------------------------------ sopra il campo (telefono, tablet, finestre strette)
   // Un riquadro con la camicia: si apre sull'insieme e scivola con uno zoom sulla zona della misura, poi si disegna il
   // tratteggio. Sta sopra il campo, sulle righe di prima, senza spostare niente nel modulo.
-  let carta = null, svgC = null, foto = null, fotoNitida = null, sopra = null;
+  let carta = null, svgC = null, foto = null, fotoNitida = null, sopra = null, cuce = null, veloCarta = null;
   let quadro = null;             // la zona inquadrata adesso (viewBox)
+  // la rotella dentro il riquadro, finché l'immagine da mostrare (davanti, o dietro per spalla e lunghezza) non c'è
+  const attesaCarta = attese(() => { if (cuce && carta && !carta.hidden) cuce.hidden = false; }, () => { if (cuce) cuce.hidden = true; }, ATTESA);
   let scivola = 0;
   const preparaCarta = () => {
     if (carta) return;
@@ -676,9 +762,14 @@ export function guida(palco, camicia) {
     fotoNitida = crea('image', { x: nx0, y: ny0, width: nx1 - nx0, height: ny1 - ny0, preserveAspectRatio: 'none' });
     sopra = crea('svg', { viewBox: '0 0 1800 1000', x: 0, y: 0, width: 1800, height: 1000, overflow: 'visible' });
     // il velo: il tavolo vuoto sopra la camicia, sotto la linea
-    const velo = VUOTO && VELO > 0 ? crea('image', { href: T.vuoto, x: VUOTO[0], y: VUOTO[1], width: VUOTO[2] - VUOTO[0], height: VUOTO[3] - VUOTO[1], preserveAspectRatio: 'none', opacity: VELO }) : null;
-    svgC.append(...[foto, fotoNitida, velo, sopra].filter(Boolean));
-    carta.append(svgC);
+    // (finché sotto non c'è la camicia non si vede: nel riquadro ancora vuoto ne spuntava un angolo)
+    veloCarta = VUOTO && VELO > 0 ? crea('image', { href: T.vuoto, x: VUOTO[0], y: VUOTO[1], width: VUOTO[2] - VUOTO[0], height: VUOTO[3] - VUOTO[1], preserveAspectRatio: 'none', opacity: VELO, display: 'none' }) : null;
+    svgC.append(...[foto, fotoNitida, veloCarta, sopra].filter(Boolean));
+    cuce = Object.assign(document.createElement('div'), { className: 'dettaglio-lente__attesa misura-lente__attesa' });
+    cuce.innerHTML = ROTELLA;
+    cuce.querySelector('p').textContent = palco.dataset.cucitura || '';
+    cuce.hidden = true;
+    carta.append(svgC, cuce);
   };
   const mettiQuadro = (q) => { quadro = q; svgC.setAttribute('viewBox', q.map(r1).join(' ')); };
   /** Il riquadro scivola dalla zona di adesso a `verso`, in SCIVOLA millisecondi. */
@@ -760,24 +851,32 @@ export function guida(palco, camicia) {
     inVista(m);
     // anche sul palco, più su nella pagina, la camicia è stesa (se un campo è stato raggiunto senza passare dal passo)
     if (!sulTavolo) stendi({ film: false });
-    const [d, misura] = await Promise.all([linee(), lineaDi(m)]);
-    if (mio !== turno) return;
-    const dietro = versoDi(m) === 'dietro';
-    const indirizzo = dietro ? T?.dietro : T?.davanti;
-    if (!misura || !indirizzo) { chiudiCarta(); return; }
-    const aspetto = largo / alto;
-    // l'immagine (davanti o dietro): se cambia, il riquadro riparte dall'insieme della camicia
-    if (foto.getAttribute('href') !== indirizzo) {
-      const caricata = await scarica(indirizzo);
+    // finché le linee e l'immagine da mostrare non ci sono, nel riquadro c'è la rotella (quella del campo di prima non
+    // conta più)
+    attesaCarta.via();
+    const basta = attesaCarta.da();
+    let d, misura, dietro, aspetto;
+    try {
+      [d, misura] = await Promise.all([linee(), lineaDi(m)]);
       if (mio !== turno) return;
-      if (!caricata) { chiudiCarta(); return; }
-      foto.setAttribute('href', indirizzo);
-      fotoNitida.removeAttribute('href');
-      quadro = null;
-      // la vista nitida arriva quando arriva: stessa camicia, più definita
-      const fine = dietro ? T.nitidaDietro : T.nitida;
-      if (fine && T.riquadro) scarica(fine).then((si) => { if (si && foto.getAttribute('href') === indirizzo) fotoNitida.setAttribute('href', fine); });
-    }
+      dietro = versoDi(m) === 'dietro';
+      const indirizzo = dietro ? T?.dietro : T?.davanti;
+      if (!misura || !indirizzo) { chiudiCarta(); return; }
+      aspetto = largo / alto;
+      // l'immagine (davanti o dietro): se cambia, il riquadro riparte dall'insieme della camicia
+      if (foto.getAttribute('href') !== indirizzo) {
+        const [caricata] = await Promise.all([scarica(indirizzo), attesaFinta(indirizzo)]);
+        if (mio !== turno) return;
+        if (!caricata) { chiudiCarta(); return; }
+        foto.setAttribute('href', indirizzo);
+        fotoNitida.removeAttribute('href');
+        veloCarta?.removeAttribute('display');
+        quadro = null;
+        // la vista nitida arriva quando arriva: stessa camicia, più definita
+        const fine = dietro ? T.nitidaDietro : T.nitida;
+        if (fine && T.riquadro) scarica(fine).then((si) => { if (si && foto.getAttribute('href') === indirizzo) fotoNitida.setAttribute('href', fine); });
+      }
+    } finally { basta(); }
     if (!quadro) mettiQuadro(zona(d?.viste?.[dietro ? 'dietro' : 'davanti']?.sagoma || [350, 280, 1075, 865], aspetto));
     const z = zona(misura.riquadro, aspetto);
     await scivolaSu(z);
@@ -787,6 +886,7 @@ export function guida(palco, camicia) {
   function chiudiCarta() {
     turno++;
     aperta = null;
+    attesaCarta.via();
     cancelAnimationFrame(scivola);
     if (carta) { carta.hidden = true; sopra.replaceChildren(); quadro = null; }
   }
@@ -797,7 +897,9 @@ export function guida(palco, camicia) {
   const palcoInGuida = () => !!(palco.dataset.guidaAperta || palco.style.getPropertyValue('--zoom') || (!sulTavolo && 'guidaFerma' in palco.dataset));
   function chiudi() {
     if (carta && !carta.hidden) chiudiCarta();
-    if (palcoInGuida() && !dettaglio) chiudiPalco();   // (un dettaglio del passo Camicia lo chiude dettagli.js)
+    // (un dettaglio del passo Camicia lo chiude dettagli.js. Si chiude anche la guida che sta ancora aspettando le
+    // linee o la camicia stesa: se no si aprirebbe più tardi su un campo già lasciato, e la rotella resterebbe lì)
+    if ((palcoInGuida() || (aperta && sulPalco())) && !dettaglio) chiudiPalco();
     aperta = null;
   }
   let uscita = 0;

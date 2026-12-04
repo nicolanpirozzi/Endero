@@ -22,6 +22,8 @@
 // collo. Se un file manca la camicia resta com'era. Finché non si sceglie nulla non si scarica nulla. Quando una
 // scelta chiede un lavoro più lungo compare la rotella «filo che cuce» (parole del proprietario).
 
+import { ROTELLA } from './rotella.mjs';
+
 const ridotto = matchMedia('(prefers-reduced-motion: reduce)');
 const SVG = 'http://www.w3.org/2000/svg';
 const DISSOLVE = 200;                  // millisecondi: la comparsa di un pezzo nuovo (la stessa durata è nel CSS)
@@ -594,7 +596,7 @@ export function vesti(palco, camicia) {
       if (!rotella) {
         rotella = Object.assign(document.createElement('div'), { className: 'configura__cucitura' });
         rotella.setAttribute('role', 'status');
-        rotella.innerHTML = '<svg class="cucitura__filo" viewBox="0 0 56 56" aria-hidden="true" focusable="false"><circle class="cucitura__giro" cx="28" cy="28" r="21"/><g class="cucitura__ago"><path d="M39.5 6.5 29 31"/><circle cx="37.6" cy="11" r="1.1"/></g></svg><p></p>';
+        rotella.innerHTML = ROTELLA;
         rotella.querySelector('p').textContent = palco.dataset.cucitura || '';
         sullaFerma.append(rotella);
       }

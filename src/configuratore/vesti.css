@@ -271,8 +271,17 @@
   display: none;
 }
 
-.dettaglio__attesa {
+.dettaglio__attesa,
+.guida__attesa {
   z-index: 4;
+}
+
+/* --- la rotella nel passo Misure (guida.js; proprietario, 2026-12-04: «quando il software ha bisogno di tempo per
+   completare delle operazione (ad esempio, girare la camicia), voglio un caricatore»): sul palco è la stessa, al
+   centro dello spazio libero; nel riquadro sopra il campo (telefono) lo copre finché l'immagine non c'è */
+.misura-lente__attesa {
+  padding: 8px 16px;
+  border-radius: inherit;
 }
 
 /* --- il riquadro fisso in alto (telefono, tablet, finestre strette): sotto la testata, sopra il modulo */
