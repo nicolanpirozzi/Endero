@@ -499,6 +499,32 @@ const FORMATI = [
   }
 
   {
+    // la camicia da dietro che non c'è affatto (revisione del 2026-12-04): niente camicia ingrigita senza linea, il
+    // campo si compila, i campi davanti funzionano, e quando la rete torna il campo di spalle la chiede di nuovo
+    const a = await nuovo(), { page } = a;
+    await page.route(/\/camicia\/tavolo\/dietro[^/]*\.webp/, (r) => r.abort());
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+    await page.click('#campo-spalla');
+    await page.waitForTimeout(2500);
+    await page.keyboard.type('46');
+    const rotto = { ...(await stato(page)), rotella: (await rotellaOra(page)).palco, bianca: await page.evaluate(() => 'guidaBianca' in document.querySelector('.configura__palco').dataset), valore: await page.inputValue('#campo-spalla') };
+    controlla('computer, retro che non c\'è: nel campo «Spalla» la camicia resta davanti com\'è, senza velo, senza linea e senza rotella, e il campo si compila',
+      !rotto.aperta && !rotto.bianca && rotto.velo < 0.02 && rotto.tratti === 0 && !rotto.rotella && !rotto.dietro && rotto.valore === '46', JSON.stringify({ aperta: rotto.aperta, bianca: rotto.bianca, velo: rotto.velo, tratti: rotto.tratti, rotella: rotto.rotella, valore: rotto.valore }));
+    await page.click('#campo-torace');
+    await page.waitForFunction(() => document.querySelector('.configura__linee .linea__tratto'), null, { timeout: 8000 }).catch(() => {});
+    const davanti = await stato(page);
+    controlla('computer, retro che non c\'è: un campo davanti fa lo zoom e la sua linea', davanti.aperta === 'torace' && davanti.tratti >= 1, JSON.stringify({ aperta: davanti.aperta, tratti: davanti.tratti }));
+    await page.unroute(/\/camicia\/tavolo\/dietro[^/]*\.webp/);
+    await page.click('#campo-spalla');
+    await page.waitForFunction(() => document.querySelector('.configura__palco').dataset.guidaAperta === 'spalla' && document.querySelector('.configura__linee .linea__tratto'), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const torna = await stato(page);
+    controlla('computer, retro che non c\'era: tornata la rete, «Spalla» chiede di nuovo la camicia da dietro, la gira e disegna la linea', torna.aperta === 'spalla' && torna.dietro && torna.tratti >= 1, JSON.stringify({ aperta: torna.aperta, dietro: torna.dietro, tratti: torna.tratti }));
+    await a.contesto.close();
+  }
+  {
     // le linee che non arrivano: la rotella c'è finché si resta nel campo, uscendo dal campo si spegne (prima restava
     // accesa, e la guida si apriva più tardi su un campo già lasciato), e tornando a Camicia non resta sulla camicia
     const a = await nuovo(), { page } = a;
@@ -672,6 +698,43 @@ const FORMATI = [
     const seconda = { ...(await rotellaOra(page)), ...(await stato(page)) };
     controlla('computer, ?rotella: la seconda volta la camicia si gira subito, senza rotella', seconda.volte === volte && seconda.dietro && seconda.aperta === 'spalla', JSON.stringify({ prima: volte, dopo: seconda.volte, dietro: seconda.dietro, aperta: seconda.aperta }));
     controlla('computer, ?rotella: nessun errore', a.errori.length === 0 && a.rotte.length === 0, [...a.errori, ...a.rotte].join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  // «Indietro» e subito «Continua» mentre la camicia si sta girando (revisione del 2026-12-04): il giro di prima non
+  // conta più. Durante il film non c'è sopra né il giro né il ritorno, e alla fine la camicia è davanti in su
+  for (const dopo of [150, 700]) {
+    const a = await nuovo(), { page } = a;
+    await page.goto(CONFIGURATORE, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await scegliTessuto(page);
+    await avanti(page);
+    await segui(page, 45, (s) => s.finestra);
+    await page.click('#come-misurare button[value="inizia"]');
+    await page.waitForTimeout(900);
+    await page.click('#campo-spalla');
+    // il giro è cominciato: il suo video è in vista e sta andando
+    await page.waitForFunction(() => [...document.querySelectorAll('.configura__giro')].some((v) => !v.hidden && !v.paused && v.currentTime > 0.1), null, { timeout: 8000 }).catch(() => {});
+    await indietro(page);
+    await page.waitForTimeout(dopo);
+    await avanti(page);
+    const giroOra = () => page.evaluate(() => {
+      const pal = document.querySelector('.configura__palco'), vis = (x) => !!x && !x.hidden && getComputedStyle(x).visibility !== 'hidden' && Number(getComputedStyle(x).opacity) > 0.01;
+      const film = document.querySelector('.configura__stendi');
+      return { film: vis(film) && !film.paused, giro: [...document.querySelectorAll('.configura__giro')].some((v) => vis(v)), retro: vis(document.querySelector('.configura__retro')), girata: 'girata' in pal.dataset, su: 'sulTavolo' in pal.dataset, tavola: vis(document.querySelector('.configura__tavola')), passo: document.querySelector('.passo:not([hidden])')?.dataset.passo };
+    });
+    const c = [];
+    for (let k = 0; k < 30; k++) { await page.waitForTimeout(150); c.push(await giroOra()); }
+    const fine = c[c.length - 1], colFilm = c.filter((s) => s.film);
+    const scrive = (c) => JSON.stringify(c.map((s) => `${s.su ? 'T' : '-'}${s.film ? 'F' : ''}${s.giro ? 'G' : ''}${s.retro ? 'D' : ''}${s.tavola ? 'I' : ''}`).join(' '));
+    controlla(`computer, «Indietro» e dopo ${dopo} ms «Continua» mentre la camicia si gira: sopra il film non c'è né il giro né la camicia di spalle`, colFilm.length >= 3 && colFilm.every((s) => !s.giro && !s.retro), scrive(c));
+    controlla(`computer, «Indietro» e dopo ${dopo} ms «Continua» mentre la camicia si gira: alla fine la camicia è sul tavolo davanti in su, senza video rimasti`, fine.passo === 'misure' && fine.su && fine.tavola && !fine.giro && !fine.retro && !fine.girata && !fine.film, JSON.stringify(fine));
+    // e il campo di spalle dopo funziona: la camicia si gira e la linea arriva
+    await page.click('#campo-spalla');
+    await page.waitForFunction(() => document.querySelector('.configura__palco').dataset.guidaAperta === 'spalla' && document.querySelector('.configura__linee .linea__tratto'), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const poi = await stato(page);
+    controlla(`computer, «Indietro» e dopo ${dopo} ms «Continua»: poi «Spalla» gira la camicia e disegna la linea`, poi.aperta === 'spalla' && poi.dietro && poi.tratti >= 1, JSON.stringify({ aperta: poi.aperta, dietro: poi.dietro, tratti: poi.tratti }));
+    controlla(`computer, «Indietro» e dopo ${dopo} ms «Continua»: nessun errore`, a.errori.length === 0 && a.rotte.length === 0, [...a.errori, ...a.rotte].join(' | ').slice(0, 300));
     await a.contesto.close();
   }
   // la rotella nel riquadro del telefono, quando la rete fa aspettare

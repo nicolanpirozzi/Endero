@@ -356,7 +356,9 @@ export function guida(palco, camicia) {
     // vero se la camicia da dietro è pronta; se non arriva in tempo (rete lenta) o non c'è, la camicia non si gira.
     // Dal 2026-12-04 intanto c'è la rotella, quindi si aspetta di più (prima tre secondi, e poi niente: chi aveva
     // toccato «Spalla» con la rete lenta non vedeva succedere nulla)
-    const pronta = retro.decode().then(() => retro.naturalWidth > 0, () => false);
+    // (un'immagine che non si è potuta scaricare si butta: il prossimo campo di spalle la chiede di nuovo)
+    const questa = retro;
+    const pronta = questa.decode().then(() => questa.naturalWidth > 0, () => { if (retro === questa) { questa.remove(); retro = null; } return false; });
     return Promise.race([pronta, new Promise((fatto) => setTimeout(() => fatto(false), RETRO))]);
   };
   // La camicia si gira un giro alla volta, verso la vista chiesta per ultima: chi passa in fretta da un campo all'altro
@@ -365,17 +367,24 @@ export function guida(palco, camicia) {
   let desiderata = 'davanti';
   let girando = null;
   let ruota = false;             // la camicia si sta girando davvero (non solo aspetta l'immagine del retro)
+  // ogni volta che la camicia lascia il tavolo o ci torna, i giri di prima non contano più: un giro cominciato allora,
+  // quando il suo video finisce, non tocca niente (revisione del 2026-12-04: «Indietro» e subito «Continua» mentre la
+  // camicia si girava la lasciavano di spalle sopra il film, o facevano partire il ritorno sopra il film)
+  let giri = 0;                  // (lo fa avanzare `sparecchia`, più sotto)
   async function ciclo() {
+    const mio = giri;
     while (vista !== desiderata) {
       if (desiderata === 'dietro') {
         if (!T?.dietro) return;
         const [pronta] = await Promise.all([fotoRetro(), attesaFinta('giro')]);
+        if (mio !== giri) return;
         if (desiderata !== 'dietro') continue;
         if (!pronta) return;
         ruota = true;
         palco.dataset.girata = '';
         // (la rotella, se c'era, se ne va al primo fotogramma del giro)
         if (!ridotto.matches && T.giro) await suona(T.giro, () => bastaGiro?.());
+        if (mio !== giri) return;
         spegniFilmati();
         if (!sulPalco() || !sulTavolo) { ruota = false; return; }  // nel frattempo la finestra è passata al riquadro, o la camicia è tornata appesa
         // il giro è finito di spalle: il retro resta, e se intanto è stata chiesta la vista davanti il giro dopo la
@@ -385,7 +394,8 @@ export function guida(palco, camicia) {
       } else {
         ruota = true;
         // la camicia di spalle resta finché il video del ritorno non è sullo schermo: niente lampo della camicia davanti
-        if (!ridotto.matches && T?.ritorno && sulTavolo) await suona(T.ritorno, () => { bastaGiro?.(); if (retro) retro.hidden = true; });
+        if (!ridotto.matches && T?.ritorno && sulTavolo) await suona(T.ritorno, () => { bastaGiro?.(); if (mio === giri && retro) retro.hidden = true; });
+        if (mio !== giri) return;
         if (retro) retro.hidden = true;
         spegniFilmati();
         vista = 'davanti';
@@ -408,8 +418,8 @@ export function guida(palco, camicia) {
       while (girando) await girando;           // il giro in corso vede da sé la vista nuova
       if (desiderata !== verso) return false;
       if (vista !== verso) {
-        girando = ciclo();
-        try { await girando; } finally { girando = null; }
+        const questo = girando = ciclo();
+        try { await questo; } finally { if (girando === questo) girando = null; }
       }
       return vista === verso;
     } finally { basta(); }
@@ -545,6 +555,9 @@ export function guida(palco, camicia) {
     if (sulTavolo) return { fine: arrivo, palco: false };
     sulTavolo = true;
     const mio = ++mossa;
+    // il tavolo riparte da capo: se si è tornati qui prima che finisse di sfumare, la camicia stesa (o girata) della
+    // volta prima non deve vedersi sotto il film, e sul tavolo si arriva sempre davanti in su
+    sparecchia();
     turno++;                                    // un dettaglio del passo Camicia che stava tornando indietro si ferma qui
     dettaglio = false;
     delete palco.dataset.dettaglio;
@@ -583,6 +596,8 @@ export function guida(palco, camicia) {
   }
   /** I livelli del tavolo come prima che la camicia ci andasse (lo zoom lo toglie chi chiama). */
   function sparecchia() {
+    giri++;                                      // un giro di prima, se sta ancora andando, non tocca più niente
+    girando = null;
     if (svg) svg.replaceChildren();
     for (const el of [tavola, nitida, nitidaDietro, retro]) if (el) el.hidden = true;
     spegniFilmati();
@@ -597,6 +612,7 @@ export function guida(palco, camicia) {
     if (!sulTavolo) return;
     sulTavolo = false;
     const mio = ++mossa;
+    giri++;                                      // un giro in corso finisce il suo video e non tocca altro
     turno++;
     aperta = null;
     attesaPalco.via();                           // ciò che si aspettava sul tavolo non serve più
@@ -644,7 +660,14 @@ export function guida(palco, camicia) {
       if (nitidaDietro) nitidaDietro.hidden = true;
     }
     const girata = await gira(verso);
-    if (mio !== turno || !girata) return;
+    if (mio !== turno) return;
+    if (!girata) {
+      // la camicia da dietro non è arrivata (rete): niente linea su una camicia vista dall'altra parte, e via il velo,
+      // che senza linea farebbe solo sembrare la camicia ingrigita (revisione del 2026-12-04). Il campo si compila lo stesso
+      delete palco.dataset.guidaAperta;
+      delete palco.dataset.guidaBianca;
+      return;
+    }
     // una misura senza linea: la camicia resta ferma, senza zoom
     if (!misura) { await zoomVia(); return; }
     // la vista nitida (davanti o dietro): solo se è già pronta prima dello zoom, mai a metà, quando comparirebbe di
