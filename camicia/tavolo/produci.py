@@ -5,7 +5,9 @@ incontrati"); `monta` basta python3 con numpy e Pillow, e ffmpeg.
 
     <venv>/bin/python camicia/tavolo/produci.py ferme  <file .blend comprato> <cartella> [--campioni 96] [--volte 1]
         davanti.png e dietro.png (1800 x 1000 per `volte`): la camicia stesa, davanti in su e dietro in su; e
-        vuoto.png, il tavolo senza la camicia (il velo della guida).
+        vuoto.png, il tavolo senza la camicia (il velo della guida). Per la versione definitiva: prima `--volte 2`,
+        poi `--volte 1`, che allora calcola solo il tavolo vuoto (davanti.png e dietro.png li ricava `monta` da quelli
+        a grandezza doppia).
 
     <venv>/bin/python camicia/tavolo/produci.py stendi <blend> <cartella> [--fotogrammi 66] [--campioni 32] [--larga 1800 --alta 1000]
         stendi/0000.png …: dalla camicia appesa (com'è nell'immagine ferma del configuratore) alla camicia stesa.
@@ -63,8 +65,10 @@ def _calcola(bpy, file):
 def ferme(a):
     os.makedirs(a.cartella, exist_ok=True)
     # (il tavolo vuoto serve solo a grandezza semplice: è il velo steso sopra la camicia durante lo zoom)
+    # (e a grandezza semplice davanti e dietro non si calcolano se ci sono già a grandezza doppia: `monta` li ricava da lì)
+    c_e = lambda n, coda: os.path.exists(os.path.join(a.cartella, n + coda + '.png'))     # noqa: E731
     da_fare = [(n, d) for n, d in (('davanti', False), ('dietro', True)) + ((('vuoto', False),) if a.volte == 1 else ())
-               if not os.path.exists(os.path.join(a.cartella, n + ('' if a.volte == 1 else f'-{a.volte}x') + '.png'))]
+               if not c_e(n, '' if a.volte == 1 else f'-{a.volte}x') and not (a.volte == 1 and n != 'vuoto' and c_e(n, '-2x'))]
     if not da_fare:
         print('ferme: già fatte'); return
     tavolo, bpy, pezzi = _scena(a, LARGA * a.volte, ALTA * a.volte)
@@ -118,6 +122,9 @@ def monta(a):
     ferme_ = {}
     for nome in ('davanti', 'dietro'):
         f = os.path.join(lavoro, nome + '.png')
+        if not os.path.exists(f) and os.path.exists(os.path.join(lavoro, nome + '-2x.png')):
+            # l'immagine semplice è quella a grandezza doppia rimpicciolita: la stessa, più pulita, e un calcolo in meno
+            Image.open(os.path.join(lavoro, nome + '-2x.png')).resize((LARGA, ALTA), Image.LANCZOS).save(f, compress_level=3)
         if not os.path.exists(f):
             continue
         im = Image.open(f).convert('RGB')

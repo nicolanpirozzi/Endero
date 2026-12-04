@@ -716,6 +716,12 @@ export function guida(palco, camicia) {
     // la linea si disegna mentre lo zoom finisce (lo spessore è per l'ingrandimento finale, già calcolato)
     setTimeout(() => { if (mio === turno) disegnaLinea(svg, misura, 'palco', 1800 / (base().w * scala)); }, ridotto.matches ? 0 : DURATA * 0.55);
     await fine;
+    // la vista nitida che non era pronta (rete lenta, risparmio dati, un tablet appena girato) arriva a zoom finito, in
+    // dissolvenza: è la stessa camicia, più definita, e così non compare di colpo a metà del movimento
+    if (mio === turno && quella && quella.hidden && await scaricaNitida(verso) && mio === turno && quella.naturalWidth) {
+      quella.hidden = false;
+      compare(quella, 260);
+    }
   }
   async function chiudiPalco() {
     const mio = ++turno;
@@ -1004,6 +1010,8 @@ export function guida(palco, camicia) {
   // se la finestra cambia forma con una guida aperta, la guida si rifà nel modo giusto (palco o riquadro) e con le misure nuove
   let cambio = 0;
   addEventListener('resize', () => {
+    // (la camicia ora può stare accanto ai campi: le viste nitide per lo zoom servono, e prima non si erano scaricate)
+    if (sulTavolo && sulPalco()) scaricaNitida('davanti').then(() => (risparmio ? null : scaricaNitida('dietro')));
     if (!aperta) return;
     clearTimeout(cambio);
     cambio = setTimeout(() => {
