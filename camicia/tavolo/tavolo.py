@@ -7,9 +7,11 @@ tavolo: «Noce scuro»). Qui la camicia comprata, la stessa delle immagini appes
   - senza gruccia e senza nastro, non più girata di lato;
   - schiacciata verso il piano del tavolo: lo spessore di una camicia appesa (17 cm) diventa quello di una camicia
     appoggiata (2 cm e mezzo), le pieghe restano come pieghe basse. Il colletto, abbottonato, resta un po' in piedi;
-  - con le maniche stese dritte, a 26 gradi dal corpo, come le mette chi la stende per misurarla: ogni manica è una
-    striscia piatta dalla spalla al polsino, con i due bordi dritti e il polsino squadrato (proprietario, 2026-12-04,
-    sulla prima prova, dove le maniche erano quelle appese, solo girate: «devono essere dritte e pulite»);
+  - con le maniche stese dritte, a 26 gradi dal corpo, come le mette chi la stende per misurarla: ogni manica è il
+    suo cartamodello piegato a metà, una striscia piatta dalla spalla al polsino, con i due bordi dritti e il polsino
+    squadrato (proprietario, 2026-12-04, sulla prima prova, dove le maniche erano quelle appese, solo girate:
+    «devono essere dritte e pulite»). Della manica appesa, con le sue pieghe e la sua torsione, sul tavolo non
+    arriva niente;
   - di dietro: la stessa camicia girata sul tavolo.
 
 La camera guarda sempre nello stesso verso: una camicia appesa davanti a una parete, vista di fronte, e una camicia
@@ -119,7 +121,9 @@ class Camicia:
         """La manica appesa, letta come un tubo intorno alla sua linea di mezzo: per ogni punto quanto è lontano
         dalla spalla lungo il tubo (`lungo`), a che angolo sta intorno (`giro`: 0 il bordo esterno, pi quello verso il
         fianco, in mezzo il sopra e il sotto), di quanto esce dal tubo liscio (`piega`), quanto dista dalla cucitura
-        del giromanica (`cucitura`)."""
+        del giromanica (`dista`). Alla manica stesa serve per il polsino (dove si piega, quale capo sta sopra) e per
+        le strisce cucite sopra; la stoffa della manica si stende dal cartamodello (`_cartamodello`, che aggiunge i
+        suoi dati a questi)."""
         if lato in self._maniche:
             return self._maniche[lato]
         co = self.dritta
@@ -196,12 +200,9 @@ class Camicia:
 
         def liscia(l, g):
             return ndimage.map_coordinates(medio, [(l - da) / (a - da) * nl - 0.5, (g + math.pi) / (2 * math.pi) * ng + 0.5], order=1, mode='nearest')
-        polsino = self.etichetta[m] == POLSINO[lato]
         # i punti della manica cuciti al giromanica: stanno proprio sopra quelli della cucitura
         dista = cKDTree(seam).query(q)[0]
-        dati = dict(m=m, spalla=spalla, ascella=ascella, lungo=lungo, giro=giro, piega=raggio - liscia(lungo, giro),
-                    dista=dista, lungo_ascella=float(nel_tubo(ascella[None])[0][0]),
-                    polsino=(float(lungo[polsino].min()), float(lungo[polsino].max())))
+        dati = dict(m=m, spalla=spalla, ascella=ascella, lungo=lungo, giro=giro, piega=raggio - liscia(lungo, giro), dista=dista)
         dati.update(self._cartamodello(lato, dati))
         self._maniche[lato] = dati
         return dati
