@@ -123,14 +123,21 @@ def monta(a):
         im = Image.open(f).convert('RGB')
         ferme_[nome] = np.asarray(im, dtype=np.float32)
         im.save(os.path.join(uscita, nome + '.webp'), quality=95, method=6)
-        im.crop((x_tel, 0, x_tel + largo_tel, ALTA)).save(os.path.join(uscita, nome + '-telefono.webp'), quality=95, method=6)
-        file[nome], file[nome + '-telefono'] = nome + '.webp', nome + '-telefono.webp'
+        file[nome] = nome + '.webp'
+        # la fascia verticale del telefono solo per il davanti: sul telefono la camicia non si gira sul palco (da
+        # dietro la mostra il riquadro sopra il campo, che usa il fotogramma intero)
+        stretta = nome == 'davanti'
+        if stretta:
+            im.crop((x_tel, 0, x_tel + largo_tel, ALTA)).save(os.path.join(uscita, nome + '-telefono.webp'), quality=95, method=6)
+            file[nome + '-telefono'] = nome + '-telefono.webp'
         grande = os.path.join(lavoro, nome + '-2x.png')
         if os.path.exists(grande):
             g = Image.open(grande).convert('RGB')
             g.save(os.path.join(uscita, nome + '-2x.webp'), quality=90, method=6)
-            g.crop((x_tel * 2, 0, (x_tel + largo_tel) * 2, ALTA * 2)).save(os.path.join(uscita, nome + '-telefono-2x.webp'), quality=90, method=6)
-            file[nome + '-2x'], file[nome + '-telefono-2x'] = nome + '-2x.webp', nome + '-telefono-2x.webp'
+            file[nome + '-2x'] = nome + '-2x.webp'
+            if stretta:
+                g.crop((x_tel * 2, 0, (x_tel + largo_tel) * 2, ALTA * 2)).save(os.path.join(uscita, nome + '-telefono-2x.webp'), quality=90, method=6)
+                file[nome + '-telefono-2x'] = nome + '-telefono-2x.webp'
     # il tavolo senza la camicia, solo intorno a lei: il velo che la guida stende sopra la camicia durante lo zoom
     vuoto = None
     if os.path.exists(os.path.join(lavoro, 'vuoto.png')):
@@ -146,8 +153,9 @@ def monta(a):
             nitida[nome] = nome + '-nitida.webp'
             print(f'{nome}-nitida.webp: {im.size[0]} x {im.size[1]}, {os.path.getsize(os.path.join(uscita, nome + "-nitida.webp")) // 1024} KB')
 
-    def video(nome, fotogrammi, parte, arriva):
-        """`fotogrammi`: i file in ordine; `parte` e `arriva`: le immagini con cui il film si accorda ai due capi."""
+    def video(nome, fotogrammi, parte, arriva, stretto=False):
+        """`fotogrammi`: i file in ordine; `parte` e `arriva`: le immagini con cui il film si accorda ai due capi;
+        `stretto`: anche la fascia verticale del telefono (solo il film della camicia che si stende: lì il giro non c'è)."""
         montati = os.path.join(lavoro, 'montati-' + nome); os.makedirs(montati, exist_ok=True)
         n = len(fotogrammi)
         primo, ultimo = apri(fotogrammi[0]), apri(fotogrammi[-1])
@@ -160,7 +168,7 @@ def monta(a):
             if arriva is not None and u > 0:
                 im = im + (arriva - ultimo) * u
             Image.fromarray(np.clip(im + 0.5, 0, 255).astype(np.uint8)).save(os.path.join(montati, f'{k:04d}.png'), compress_level=1)
-        for suffisso, filtro in (('', None), ('-telefono', f'crop={largo_tel}:{ALTA}:{x_tel}:0')):
+        for suffisso, filtro in (('', None), ('-telefono', f'crop={largo_tel}:{ALTA}:{x_tel}:0'))[:2 if stretto else 1]:
             dest = os.path.join(uscita, nome + suffisso + '.mp4')
             comando = ['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(AL_SECONDO), '-i', os.path.join(montati, '%04d.png')]
             if filtro:
@@ -181,7 +189,7 @@ def monta(a):
     stendi, giro = lista('stendi'), lista('giro')
     if len(stendi) >= 2:
         appesa = apri(a.ferma) if a.ferma and os.path.exists(a.ferma) else None
-        durate['stendi'] = video('stendi', stendi, appesa, ferme_.get('davanti')) / AL_SECONDO
+        durate['stendi'] = video('stendi', stendi, appesa, ferme_.get('davanti'), stretto=True) / AL_SECONDO
     if len(giro) >= 2:
         durate['giro'] = video('giro', giro, ferme_.get('davanti'), ferme_.get('dietro')) / AL_SECONDO
         durate['ritorno'] = video('ritorno', giro[::-1], ferme_.get('dietro'), ferme_.get('davanti')) / AL_SECONDO

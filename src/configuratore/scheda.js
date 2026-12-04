@@ -936,8 +936,21 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (saluta) {
       misureViste = true;
       // prima il film, poi la finestra (proprietario: «Animazione, poi finestra»). Chi intanto ha cambiato passo la
-      // ritrova la prossima volta
-      salutare = Promise.resolve(stesa?.fine).then(() => { if (ancoraQui()) return apriPassi(); misureViste = false; return undefined; });
+      // ritrova la prossima volta. Chi entra in un campo mentre il film va la vede subito, prima di scrivere: aperta a
+      // film finito sopra chi stava già scrivendo gli toglieva il campo, e la cifra battuta dopo andava persa
+      // (revisione del 2026-12-04)
+      salutare = new Promise((fatto) => {
+        let deciso = false;
+        const apri = () => {
+          if (deciso) return;
+          deciso = true;
+          sezioni.misure.removeEventListener('focusin', presto);
+          if (ancoraQui()) fatto(apriPassi()); else { misureViste = false; fatto(); }
+        };
+        const presto = (e) => { if (e.target.matches?.('input, select, textarea')) apri(); };
+        sezioni.misure.addEventListener('focusin', presto);
+        Promise.resolve(stesa?.fine).then(apri);
+      });
       if (porta) salutare.then(() => { if (ancoraQui()) inCima(); });
     } else if (stesa?.palco && porta) stesa.fine.then(() => { if (ancoraQui()) inCima(); });
   }

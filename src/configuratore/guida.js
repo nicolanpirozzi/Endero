@@ -239,8 +239,11 @@ export function guida(palco, camicia) {
   if (T) (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => {
     // chi ha chiesto al browser di risparmiare dati non scarica niente in anticipo: tutto arriva quando serve, con la rotella
     if (risparmio) return;
+    // (qui, fermi sul passo Camicia, solo ciò che serve a «Continua»: le linee, la camicia stesa, il film. Ciò che
+    // serve dentro le Misure, viste nitide, camicia da dietro, video del giro, parte quando la camicia va sul tavolo:
+    // chi non ci arriva non lo scarica)
     linee();
-    scarica(stesaOra()).then(() => { if (!ridotto.matches) preparaFilm(); return scaricaNitida('davanti'); }).then(() => scaricaNitida('dietro')).then(() => anticipa());
+    scarica(stesaOra()).then(() => { if (!ridotto.matches) preparaFilm(); });
   });
   // la prova della rotella: la prima volta che si passa da `dove`, tre secondi di attesa finta
   const provate = new Set();
@@ -538,10 +541,12 @@ export function guida(palco, camicia) {
     }
   };
   /** Il film, dall'inizio. Vero se è andato fino in fondo; falso se non è partito in tempo (rete, risparmio energetico). */
+  let tagliaFilm = null;         // smette il film in corso: la camicia stesa compare in dissolvenza, come senza film
   const suonaFilm = (parte = () => {}) => new Promise((fatto) => {
     const v = preparaFilm();
     if (!v) { fatto(false); return; }
     let partito = false;
+    tagliaFilm = () => { partito = false; finito(); };
     let scaduto = setTimeout(() => finito(), 1800);
     const via = () => {
       if (partito) return;
@@ -552,7 +557,7 @@ export function guida(palco, camicia) {
       compare(v, 220);
       parte();
     };
-    const finito = () => { clearTimeout(scaduto); v.removeEventListener('ended', finito); v.removeEventListener('playing', via); fatto(partito); };
+    const finito = () => { clearTimeout(scaduto); tagliaFilm = null; v.removeEventListener('ended', finito); v.removeEventListener('playing', via); fatto(partito); };
     v.addEventListener('ended', finito);
     v.addEventListener('playing', via);
     try { v.currentTime = 0; } catch { /* non ancora pronto: parte dall'inizio comunque */ }
@@ -600,7 +605,10 @@ export function guida(palco, camicia) {
         }
         if (mio !== mossa) return false;
         segna(true);
-        scaricaNitida('davanti');                // serve al primo zoom (è già qui, se non con il risparmio dati)
+        // da qui servono le viste per lo zoom e la camicia da dietro: partono ora, mentre il film va e la finestra dei
+        // passi si legge. Prima la vista nitida davanti (il primo zoom), poi ciò che fa aspettare il primo giro, poi la
+        // nitida da dietro. Con il risparmio dati solo la prima: il resto quando un campo lo chiede
+        scaricaNitida('davanti').then(() => { if (risparmio) return null; anticipa(); return scaricaNitida('dietro'); });
         const visto = proietta && await suonaFilm(basta);
         if (mio !== mossa) return false;
         basta();
@@ -665,6 +673,14 @@ export function guida(palco, camicia) {
     const basta = bastaLinea = attesaPalco.da();
     const [misura, stesa] = await Promise.all([lineaDi(m).finally(basta), arrivo]);
     if (mio !== turno || !stesa) return;
+    if (!misura) {
+      // le linee non sono arrivate (rete: il campo dopo riprova). La camicia resta com'è: senza velo, senza giro e
+      // senza zoom, perché ingrigita e girata per non mostrare niente sembra un guasto (revisione del 2026-12-04)
+      delete palco.dataset.guidaAperta;
+      delete palco.dataset.guidaBianca;
+      await zoomVia();
+      return;
+    }
     palco.dataset.guidaAperta = chiave(m);
     palco.dataset.guidaBianca = '';            // sopra la camicia si stende il velo: i tratteggi si vedono meglio
     const verso = versoDi(m);
@@ -687,8 +703,6 @@ export function guida(palco, camicia) {
       delete palco.dataset.guidaBianca;
       return;
     }
-    // una misura senza linea: la camicia resta ferma, senza zoom
-    if (!misura) { await zoomVia(); return; }
     // la vista nitida (davanti o dietro): solo se è già pronta prima dello zoom, mai a metà, quando comparirebbe di
     // colpo già ingrandita
     const quella = verso === 'dietro' ? nitidaDietro : nitida;
@@ -995,12 +1009,25 @@ export function guida(palco, camicia) {
     cambio = setTimeout(() => {
       const m = aperta;
       if (!m) return;
-      if (sulPalco()) { if (carta && !carta.hidden) chiudiCarta(); apriPalco(m); }
+      if (sulPalco()) {
+        if (carta && !carta.hidden) chiudiCarta();
+        apriPalco(m);
+        // (la pagina è cambiata sotto il campo: che resti sullo schermo, fra la testata e la barra in fondo)
+        const { su, giu } = libero(), r = m.getBoundingClientRect();
+        const di = r.top < su ? r.top - su : r.bottom > giu ? r.bottom - giu : 0;
+        if (Math.abs(di) > 1) scorri(di, true);
+      }
       else { if (palcoInGuida()) azzeraPalco(); apriCarta(m); }
     }, 200);
   });
   // se il telefono si gira o la finestra cambia forma, il film (non ancora visto) è quello del formato nuovo
-  telefono.addEventListener?.('change', () => { if (film && film.hidden) preparaFilm(); });
+  // (a film in corso quello che sta andando è del formato di prima, e nel formato nuovo si vedrebbe ingrandito e
+  // tagliato: smette, e la camicia stesa compare in dissolvenza; revisione del 2026-12-04)
+  telefono.addEventListener?.('change', () => {
+    if (!film) return;
+    if (!film.hidden) tagliaFilm?.();
+    setTimeout(() => { if (film.hidden) preparaFilm(); }, 0);
+  });
   // per dettagli.js: lo zoom su una parte nel passo Camicia; per scheda.js: la camicia sul tavolo nel passo Misure
   return { sulPalco, area, inquadra, lascia, azzera: () => { if (dettaglio) azzeraPalco(); }, libero, stendi, appendi };
 }

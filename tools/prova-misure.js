@@ -689,6 +689,82 @@ const FORMATI = [
     controlla('computer, risparmio dati: nessun errore', a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
     await a.contesto.close();
   }
+  // ---- dalla revisione indipendente del 2026-12-04 (segnalazioni 7, 8, 9 e ciò che si scarica in anticipo)
+  {
+    // fermi sul passo Camicia si scarica solo ciò che serve a «Continua» (la camicia stesa, il film, le linee); viste
+    // nitide, camicia da dietro e video del giro partono quando la camicia va sul tavolo
+    const a = await nuovo(), { page } = a;
+    const chiesti = [];
+    page.on('request', (r) => { const u = r.url(); if (/\/camicia\/tavolo\//.test(u)) chiesti.push(u.split('/').pop().split('?')[0]); });
+    await page.goto(CONFIGURATORE + '?senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /tavolo\/stendi[^/]*\.mp4/.test(e.name)), null, { timeout: 12000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    const fermi = [...new Set(chiesti)];
+    controlla('computer, fermi sul passo Camicia: si scaricano la camicia stesa e il film, non ancora la camicia da dietro, i video del giro e le viste nitide',
+      fermi.some((x) => /^davanti(-2x)?\.webp$/.test(x)) && fermi.some((x) => /^stendi/.test(x)) && !fermi.some((x) => /^(dietro|giro|ritorno)|nitida/.test(x)), JSON.stringify(fermi));
+    await a.contesto.close();
+  }
+  {
+    // chi entra in un campo mentre il film va vede subito la finestra dei passi, prima di scrivere: non gli si apre
+    // sopra a metà di un numero. Chiusa, è nel suo campo, e a film finito la finestra non torna
+    const a = await nuovo(), { page } = a;
+    await page.goto(CONFIGURATORE, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await scegliTessuto(page);
+    await avanti(page);
+    const c = await segui(page, 60, (s) => s.film && s.tempo > 0.1);
+    const partito = c[c.length - 1];
+    await page.click('#campo-torace');
+    await page.waitForTimeout(250);
+    const subito = { ...(await palcoOra(page)), valore: await page.inputValue('#campo-torace') };
+    await page.click('#come-misurare button[value="inizia"]');
+    await page.waitForTimeout(300);
+    await page.keyboard.type('54');
+    // il film finisce dopo: la finestra non si riapre, il numero è intero, e il campo ha il suo zoom con la linea
+    await page.waitForFunction(() => document.querySelector('.configura__linee .linea__tratto'), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    const poi = { ...(await palcoOra(page)), valore: await page.inputValue('#campo-torace'), fuoco: await page.evaluate(() => document.activeElement?.id || ''), aperta: (await stato(page)).aperta || '' };
+    controlla('computer: chi entra in un campo mentre il film va vede subito la finestra dei passi (non gli si apre sopra mentre scrive)', partito.film && !partito.finestra && subito.finestra && subito.valore === '', JSON.stringify({ partito: corto([partito]), subito: corto([subito]), valore: subito.valore }));
+    controlla('computer: chiusa la finestra si è nel campo scelto, il numero si scrive intero, a film finito la finestra non torna e il campo ha la sua linea', !poi.finestra && poi.valore === '54' && poi.fuoco === 'campo-torace' && poi.aperta === 'torace' && poi.su, JSON.stringify({ finestra: poi.finestra, valore: poi.valore, fuoco: poi.fuoco, aperta: poi.aperta, su: poi.su }));
+    controlla('computer, campo durante il film: nessun errore', a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  {
+    // il telefono girato mentre il film va: il film del formato di prima smette, e resta la camicia stesa
+    const a = await nuovo(TELEFONO), { page } = a;
+    await page.goto(CONFIGURATORE + '?senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await scegliTessuto(page, true);
+    await avanti(page, true);
+    const c = await segui(page, 60, (s) => s.film && s.tempo > 0.15);
+    const partito = c[c.length - 1];
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(700);
+    const girato = await palcoOra(page);
+    const quale = await page.evaluate(() => { const f = document.querySelector('.configura__stendi'); return { film: f ? f.currentSrc.split('/').pop().split('?')[0] : '', nascosto: !f || f.hidden }; });
+    controlla('telefono girato mentre il film va: il film della fascia verticale smette subito, e sul tavolo resta la camicia stesa', partito.film && !girato.film && girato.su && girato.tavola && quale.nascosto, JSON.stringify({ partito: corto([partito]), girato: corto([girato]), ...quale }));
+    controlla('telefono girato mentre il film va: nessun errore', a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  {
+    // le linee che non arrivano affatto: la camicia resta com'è, senza velo e senza giro (ingrigita o girata per non
+    // mostrare niente sembrerebbe un guasto), e nei campi si scrive
+    const a = await nuovo(), { page } = a;
+    await page.route(/\/camicia\/tavolo\/guide[^/]*\.json/, (r) => r.abort());
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => !document.querySelector('.configura__tavola')?.hidden, null, { timeout: 15000 }).catch(() => {});
+    const visti = [];
+    for (const m of ['torace', 'spalla']) {
+      await page.click(`#campo-${m}`);
+      await page.waitForTimeout(1800);
+      await page.keyboard.type('44');
+      visti.push({ m, ...(await page.evaluate(() => { const d = document.querySelector('.configura__palco').dataset; return { velo: 'guidaBianca' in d, aperta: 'guidaAperta' in d, girata: 'girata' in d, zoom: !!document.querySelector('.configura__palco').style.getPropertyValue('--zoom') }; })), rotella: (await rotellaOra(page)).palco, valore: await page.inputValue(`#campo-${m}`) });
+    }
+    controlla('computer, linee che non arrivano affatto: nessun velo sulla camicia, nessun giro, nessuno zoom, nessuna rotella rimasta, e nei campi si scrive',
+      visti.every((v) => !v.velo && !v.aperta && !v.girata && !v.zoom && !v.rotella && v.valore === '44'), JSON.stringify(visti));
+    await a.contesto.close();
+  }
   // la prova della rotella (?rotella): per farla vedere a chi ha la rete buona, la prima volta si aspetta tre secondi
   {
     const a = await nuovo(), { page } = a;
