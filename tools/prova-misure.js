@@ -649,6 +649,8 @@ const FORMATI = [
     const intero = chiesti.includes('davanti.webp');
     controlla(`${nome}: senza toccare un campo, ${conVideo ? 'la camicia da dietro e i video del giro e del ritorno sono già stati chiesti' : 'le due immagini del riquadro (davanti e dietro) sono già state chieste, e i video del giro no (lì non servono)'}`,
       retro && (conVideo ? giro && ritorno : intero && !giro && !ritorno), JSON.stringify([...new Set(chiesti)]));
+    // (le viste nitide del palco: accanto ai campi sì, sul telefono no finché un riquadro non le chiede)
+    controlla(`${nome}: le viste nitide per lo zoom ${conVideo ? 'sono già state chieste' : 'non si scaricano prima che un riquadro le chieda'}`, chiesti.some((x) => /nitida/.test(x)) === conVideo, JSON.stringify([...new Set(chiesti)].filter((x) => /nitida/.test(x))));
     if (conVideo) {
       // e allora il primo giro parte subito: niente rotella, e la camicia è di spalle con la sua linea
       await page.click('#campo-spalla');
@@ -667,9 +669,24 @@ const FORMATI = [
     await page.addInitScript(() => { Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true }); });
     const chiesti = [];
     page.on('request', (r) => { const u = r.url(); if (/\/camicia\/tavolo\//.test(u)) chiesti.push(u.split('/').pop().split('?')[0]); });
+    // fermi sul passo Camicia: del tavolo non si scarica niente, né immagini né video (revisione del 2026-12-04: le
+    // viste nitide partivano lo stesso)
+    await page.goto(CONFIGURATORE + '?senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(4000);
+    const fermi = [...new Set(chiesti)];
+    controlla('computer, risparmio dati: fermi sul passo Camicia non si scarica niente del tavolo (né immagini né video)', fermi.every((x) => /\.json$/.test(x)), JSON.stringify(fermi));
+    // entrati nelle Misure arriva ciò che serve lì (la camicia stesa, la sua vista nitida), non ciò che servirà forse
+    chiesti.length = 0;
     await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
     await page.waitForTimeout(4000);
-    controlla('computer, risparmio dati: retro e video del giro non si scaricano prima che servano', !chiesti.some((x) => /^(dietro(-2x)?\.webp|giro|ritorno)/.test(x)), JSON.stringify([...new Set(chiesti)]));
+    controlla('computer, risparmio dati: retro e video del giro non si scaricano prima che servano', chiesti.some((x) => /^davanti/.test(x)) && !chiesti.some((x) => /^(dietro[^/]*\.webp|giro|ritorno)/.test(x)), JSON.stringify([...new Set(chiesti)]));
+    // e quando servono arrivano: la camicia si gira e la linea della spalla c'è
+    await page.click('#campo-spalla');
+    await page.waitForFunction(() => document.querySelector('.configura__linee .linea__tratto'), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const s = await stato(page);
+    controlla('computer, risparmio dati: il primo campo di spalle scarica allora ciò che serve, e la camicia è di spalle con la sua linea', s.aperta === 'spalla' && s.dietro && s.tratti >= 1 && chiesti.some((x) => /^dietro(-2x)?\.webp$/.test(x)) && chiesti.some((x) => /^dietro-nitida/.test(x)), JSON.stringify({ aperta: s.aperta, dietro: s.dietro, tratti: s.tratti, chiesti: [...new Set(chiesti)] }));
+    controlla('computer, risparmio dati: nessun errore', a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
     await a.contesto.close();
   }
   // la prova della rotella (?rotella): per farla vedere a chi ha la rete buona, la prima volta si aspetta tre secondi
@@ -751,7 +768,7 @@ const FORMATI = [
     // la camicia da dietro che tarda: il riquadro si apre subito con la rotella (vuoto, senza un pezzo di tavolo), e
     // quando l'immagine arriva la rotella lascia il posto alla camicia con la sua linea
     const a = await nuovo(TELEFONO), { page } = a;
-    await lento(page, /\/camicia\/tavolo\/dietro[^/]*\.webp/, 5000);
+    await lento(page, /\/camicia\/tavolo\/dietro[^/]*\.webp/, 12000);
     await page.goto(PAGINA + '&senza-passi', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(1200);
@@ -762,7 +779,15 @@ const FORMATI = [
     await foto(page, 'rotella-telefono-retro');
     controlla('telefono, retro che tarda: sopra il campo il riquadro è aperto con la rotella dentro e la sua frase, senza pezzi di immagine né linee a metà',
       prima.aperta && prima.lente && prima.dentroLente && prima.filo && prima.frase === FRASE && prima.inVista && prima.dipinte.length === 0 && prima.tratti === 0, JSON.stringify(prima));
-    await page.waitForFunction(() => document.querySelector('.misura-lente:not([hidden]) .linea__tratto'), null, { timeout: 12000 }).catch(() => {});
+    // la tastiera che si apre un attimo dopo il tocco (imitata accorciando la finestra): la rotella resta accesa, non si
+    // spegne per riaccendersi; e un lettore di schermo la sente (revisione del 2026-12-04)
+    await page.setViewportSize({ width: 390, height: 520 });
+    const lampi = [];
+    for (let k = 0; k < 14; k++) { await page.waitForTimeout(60); lampi.push(await page.evaluate(() => { const x = document.querySelector('.misura-lente__attesa'); return !!x && !x.hidden; })); }
+    controlla('telefono, retro che tarda: quando la tastiera si apre la rotella resta accesa (non lampeggia)', lampi.every(Boolean), lampi.map((x) => (x ? 'R' : '-')).join(''));
+    const voce = await page.evaluate(() => { const x = document.querySelector('.misura-lente__attesa'); return { ruolo: x.getAttribute('role'), nascosta: !!x.closest('[aria-hidden="true"]'), disegno: document.querySelector('.misura-lente__camicia').getAttribute('aria-hidden') }; });
+    controlla('telefono: la rotella del riquadro si sente con un lettore di schermo (role=status, non dentro una parte nascosta), il disegno no', voce.ruolo === 'status' && !voce.nascosta && voce.disegno === 'true', JSON.stringify(voce));
+    await page.waitForFunction(() => document.querySelector('.misura-lente:not([hidden]) .linea__tratto'), null, { timeout: 25000 }).catch(() => {});
     await page.waitForTimeout(300);
     const dopo = { ...(await rotellaOra(page)), ...(await lenteOra(page)) };
     controlla('telefono, retro che tarda: arrivata l\'immagine la rotella se ne va e nel riquadro c\'è la camicia da dietro con la sua linea',
