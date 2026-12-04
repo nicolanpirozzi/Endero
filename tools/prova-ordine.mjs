@@ -36,7 +36,7 @@ const BASE = {
   quantita: '1', tessuto: T1, collo: 'italiano', taschino: 'no', asola: 'no', bottone: 'tinta', filato_bottone: '', iniziali: 'no',
   interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard', fintone: 'standard',
   giro_collo: '41', spalla: '46', spallina: '15', torace: '54', pancia: '50', bacino: '52', lunghezza_manica: '65',
-  braccio: '18', avambraccio: '14', polso: '24', lunghezza_davanti: '76', lunghezza_dietro: '80',
+  braccio: '18', avambraccio: '14', polso: '11', lunghezza_davanti: '76', lunghezza_dietro: '80',
   nome: 'Mario Prova', telefono: '333 000 0001', email: 'mario@esempio.it',
   spedizione: 'ritiro', privacy: 'si',
 };

@@ -28,10 +28,10 @@ const finta = leggiConfigurazione(JSON.stringify({
 }));
 /**
  * Le misure che scrive chi ha in mano la camicia campione di una taglia, stesa su un tavolo: le lunghezze come sono,
- * e dove si misura una larghezza (torace, pancia, bacino, braccio, avambraccio) la metà del giro.
+ * e dove si misura una larghezza (torace, pancia, bacino, braccio, avambraccio) la metà del giro. Anche il polso è una larghezza (polsino chiuso, da bordo a bordo), ma non si confronta.
  */
 function corpo(taglia, configurazione = finta) {
-  const i = configurazione.taglie.indexOf(taglia), m = { polso: 17 };
+  const i = configurazione.taglie.indexOf(taglia), m = { polso: 11 };
   for (const v of VOCI) {
     if (v.confronto === false) continue;
     const campione = v.campo === 'giro_collo' ? configurazione.taglie : configurazione.misure[v.campo];
@@ -83,7 +83,7 @@ controlla('pancia e bacino più larghi non spostano collo, spalle e torace', r.t
 m = {}; for (const [k, v] of Object.entries(corpo(41))) m[k] = (v + corpo(42)[k]) / 2;
 r = scegliTaglia(m, finta);
 controlla('a metà tra due taglie ne sceglie una delle due', r.taglia === 41 || r.taglia === 42, r.riga);
-controlla('il polso non entra mai nella riga', !scegliTaglia({ ...corpo(41), polso: 40 }, finta).riga.includes('polso'));
+controlla('il polso non entra mai nella riga', !scegliTaglia({ ...corpo(41), polso: 17 }, finta).riga.includes('polso'));
 
 console.log('Da verificare con il cliente');
 m = {}; for (const [k, v] of Object.entries(corpo(38))) m[k] = k === 'polso' ? v : v - (corpo(39)[k] - v) * 2;

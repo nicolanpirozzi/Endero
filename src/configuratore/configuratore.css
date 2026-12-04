@@ -479,11 +479,14 @@
   width: 100%;
 }
 
-/* --- sul palco: lo zoom, le linee, la copia nitida, il giro, la camicia da dietro */
+/* --- sul palco: la camicia stesa sul tavolo (davanti e dietro in su), il film che ce la porta, il giro sul tavolo,
+   le viste nitide per lo zoom, le linee. Dal 2026-12-04 la guida lavora tutta sul tavolo (camicia/tavolo/). */
 .configura__linee,
 .configura__giro,
 .configura__retro,
-.configura__nitida {
+.configura__nitida,
+.configura__tavola,
+.configura__stendi {
   position: absolute;
   top: var(--su);
   left: min(0px, max(100vw - var(--largo), var(--posto) - var(--largo) * var(--camicia)));
@@ -495,7 +498,9 @@
 
 .configura__giro,
 .configura__retro,
-.configura__nitida {
+.configura__nitida,
+.configura__tavola,
+.configura__stendi {
   object-fit: cover;
   -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
   mask-image: linear-gradient(to right, #000 88%, transparent 100%);
@@ -503,7 +508,9 @@
 
 .configura__giro[hidden],
 .configura__retro[hidden],
-.configura__nitida[hidden] {
+.configura__nitida[hidden],
+.configura__tavola[hidden],
+.configura__stendi[hidden] {
   display: none;
 }
 
@@ -518,11 +525,13 @@
   mask-image: none;
 }
 
-/* Lo zoom: tutti i livelli della camicia con la stessa trasformazione, che guida.js scrive in --zoom sul palco */
+/* Lo zoom: tutti i livelli della camicia con la stessa trasformazione, che guida.js scrive in --zoom sul palco
+   (il film della camicia che si stende no: si guarda sempre intero) */
 .configura__ferma,
 .configura__nitida,
 .configura__retro,
 .configura__giro,
+.configura__tavola,
 .configura__linee {
   transform: var(--zoom, none);
   transform-origin: 0 0;
@@ -537,8 +546,84 @@
   .configura__nitida,
   .configura__retro,
   .configura__giro,
+  .configura__tavola,
   .configura__linee {
     transition: transform 1100ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+/* --- il tavolo (guida.js, `stendi` e `appendi`): nel passo Misure la camicia è stesa su un tavolo di noce, vista
+   dall'alto. Mentre è lì (data-sul-tavolo, dal primo fotogramma del film) la camicia appesa com'è stata scelta non si
+   vede: i pezzi di vesti.js si spengono sotto il film che compare. Sugli schermi larghi l'immagine sfuma a destra nel
+   colore della pagina, che lì diventa quello del legno in ombra (--tavolo-in-ombra, misurato sull'immagine: lo scrive
+   guida.js). Tornando appesa (data-via-dal-tavolo) i livelli del tavolo sfumano tutti insieme. */
+.configura {
+  transition: background-color 600ms ease;
+}
+
+.configura[data-sul-tavolo] {
+  background-color: var(--tavolo-in-ombra, #0c0908);
+}
+
+.configura__palco[data-sul-tavolo] .configura__vesti {
+  opacity: 0;
+}
+
+.configura__palco[data-sul-tavolo] .configura__invito {
+  opacity: 0;
+  transition-delay: 0ms;
+}
+
+.configura__palco[data-via-dal-tavolo] :is(.configura__tavola, .configura__stendi, .configura__nitida, .configura__retro, .configura__giro, .configura__velo, .configura__linee) {
+  opacity: 0;
+}
+
+/* … e la camicia com'è stata scelta ricompare insieme a loro anche se sul tavolo era di spalle (lì vesti.css la
+   terrebbe spenta finché il palco non è sparecchiato: per mezzo secondo si vedrebbe la camicia appesa bianca) */
+.configura__palco[data-via-dal-tavolo][data-girata] .configura__vesti {
+  opacity: 1;
+  transition: opacity 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .configura__palco[data-via-dal-tavolo] :is(.configura__tavola, .configura__stendi, .configura__nitida, .configura__retro, .configura__giro, .configura__velo, .configura__linee) {
+    transition: transform 1100ms cubic-bezier(0.22, 1, 0.36, 1), opacity 450ms ease-out;
+  }
+
+  .configura__palco[data-via-dal-tavolo][data-girata] .configura__vesti {
+    transition: transform 1100ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out;
+  }
+}
+
+/* dove la camicia sta sopra il riquadro (telefono, tablet, finestre strette) la pagina resta del suo blu, e la camicia
+   stesa prende il posto e la sfumatura in basso dell'immagine ferma */
+@media (max-width: 959px), (max-aspect-ratio: 1/1), (max-width: 1279px) and (max-aspect-ratio: 6/5) {
+  .configura[data-sul-tavolo] {
+    background-color: var(--parete-in-ombra);
+  }
+
+  .configura__tavola,
+  .configura__stendi {
+    -webkit-mask-image: linear-gradient(to bottom, #000 95%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 95%, transparent 100%);
+  }
+
+  /* (con i tre pezzi della camicia la sfumatura la fa il velo del palco, sopra tutto: vedi più su) */
+  .configura__palco--strati .configura__tavola,
+  .configura__palco--strati .configura__stendi {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media (max-width: 599px) {
+  .configura__tavola,
+  .configura__stendi {
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: calc(100% - 26px);
+    object-position: center 85%;
   }
 }
 

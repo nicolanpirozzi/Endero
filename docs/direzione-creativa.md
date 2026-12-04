@@ -700,3 +700,70 @@ La quinta dimensione, **la camicia che cambia con le scelte**, è stata rivista 
 Resta com'è, per scelta del proprietario (4 dicembre, sull'immagine dei bordi a 1440 × 900: «Lascia così»): sul computer le tre viste delle iniziali non coprono tutto lo spazio libero (ai lati restano strisce di 90-170 punti con la camicia intera ingrandita, sgranata); per toglierle serve uno zoom più stretto, che cambia l'inquadratura che ha approvato, o finestre calcolate più larghe con Blender (più peso). La tastiera a schermo con il riquadro aperto e lo scorrimento col dito, che qui non si potevano provare su un telefono vero, li ha provati lui il 4 dicembre con i dodici passi: «Funziona tutto».
 
 **Ciò che resta com'è, guardato a grandezza vera** (limiti noti, non errori nuovi): i fotogrammi del film sono la metà del primo piano fermo (più grandi peserebbero il quadruplo e sui telefoni lenti il film verrebbe saltato più spesso: `FILM.pronti`); dove la stoffa si vede quasi di taglio (dentro l'apertura del polsino risvoltato, sul giro della piega) un rigato fitto fa righe mosse o macchie di pochi punti, perché il campione si legge senza filtro: per toglierle servirebbe un filtro in `tinta.js` che sfuma il disegno dove è troppo compresso, lavoro a parte da provare su tutti i 483 tessuti; lungo il bordo alto del polsino, con un rigato nell'interno, resta un tratteggio di un punto di schermo.
+
+## 18. Le misure sul tavolo (dal 4 dicembre 2026)
+
+**Cosa ha chiesto il proprietario** (con cinque schermate su cui ha tracciato in rosso da dove parte e dove finisce la linea). «Ora ti do alcune modifiche che devi fare su come si vedono le misure da prendere… INFO IMPORTANTE: ci sono alcune misure come braccio, avambraccio e polso che tu le prendi come misure circolare ma in realtà è da prende come misura retta punto-punto. Considera che un utente quando deve prendere le misure mette la camicia su un tavolo e misura con un metro da sarto le misure. Non c'è nessun dentro la camicia quindi come puo prendere misure circolari. Per aiutare la visualizzazione crea un animazione che avviene quando passo da CAMICIA a MISURE: comprare un tavolo di legno (moderno ed elegante) la camicia si poggia sopra senza gruccia, vista dall'alto e da questa vista poi partono i zoom in misura per misura.» Supera la camicia appesa come fondo della guida alle misure (punto 12) e le linee che giravano intorno a braccio, avambraccio e polso.
+
+**Le sue scelte** (domande a risposta multipla, 4 dicembre):
+
+- *Collo e polso*: «Entrambi chiusi, colo linea rotonda come è oggi. polso chiuso linea dritta da bordo a bordo».
+- *Tavolo*: «Noce scuro» (scartati: rovere chiaro, legno nero).
+- *Finestra «Come prendere le misure»*: «Animazione, poi finestra».
+- *Pancia*: «Al 3° bottone dal fondo» (come sui fogli delle taglie).
+
+**Dove va ogni linea.** Dalle sue righe rosse (lunghezza davanti, pancia, torace, spallina, spalla) e dalle risposte; le altre le abbiamo portate noi alla stessa regola, da un punto all'altro, e le vede nella prova:
+
+| Misura | Linea |
+| --- | --- |
+| Giro collo | il giro del colletto abbottonato (l'unica che resta rotonda) |
+| Spalla (di dietro) | dritta, da una cucitura della manica all'altra |
+| Spallina | dal colletto alla cucitura della manica, lungo la spalla |
+| Torace | da un'ascella all'altra |
+| Pancia | da un fianco all'altro, al 3° bottone dal fondo |
+| Bacino | da un fianco all'altro, al 1° bottone dal fondo |
+| Lunghezza manica | dalla cucitura della spalla alla fine del polsino |
+| Braccio | di traverso alla manica, da bordo a bordo, 10 cm sotto l'ascella |
+| Avambraccio | di traverso alla manica, 15 cm sopra il polsino |
+| Polso | di traverso al polsino abbottonato, da bordo a bordo |
+| Lunghezza davanti | lungo i bottoni, dalla base del colletto al fondo |
+| Lunghezza dietro (di dietro) | al centro, dalla base del colletto al fondo |
+
+Il polso diventa così una larghezza, come torace e braccio: il cliente scrive la misura del polsino chiuso da un bordo all'altro (limiti 7–18 cm, nostri), a Endero arriva con il giro accanto («11 (giro 22)») e, come prima, non entra nel confronto con le taglie. Le frasi su dove misurare (le leggono solo i lettori di schermo) sono riscritte e restano in `[[ ]]` finché non le conferma il sarto.
+
+**Come si vede.**
+
+- *Da Camicia a Misure*: la camicia smette di dondolare, la gruccia si sfila verso l'alto, la parete sale e sparisce mentre da sotto arriva il tavolo di noce; la camicia apre un po' le maniche e si posa, vista dall'alto. Dura 2,2 secondi; poi si apre la finestra «Come prendere le misure» (solo la prima volta). Sugli schermi larghi la pagina accanto prende il colore del legno in ombra; dove la camicia sta sopra il riquadro (telefono, tablet) la pagina resta blu.
+- *Sul tavolo* la camicia è quella bianca di riferimento, senza il tessuto e i pezzi scelti: quelli tornano quando si torna a Camicia.
+- *Entrando in un campo*: lo zoom sulla zona e il tratteggio blu, come prima. Per spalla e lunghezza dietro la camicia si alza, si gira sul tavolo e si posa con il dietro in su (un secondo). Sul telefono resta il riquadro con lo zoom sopra il campo, ora con il tavolo dentro.
+- *Tornando a Camicia* (o andando avanti): il tavolo sfuma e la camicia è di nuovo appesa, com'era stata scelta. Niente film al contrario.
+- *Sul telefono* il film si vede solo la prima volta: la pagina sale fino alla camicia, il film va, si apre la finestra e, chiusa quella, la pagina torna al riquadro delle misure. Le volte dopo la camicia è già sul tavolo.
+- *Movimento ridotto, film che non arriva*: la camicia è subito stesa, senza film. *Tavolo che non arriva affatto*: la camicia resta appesa e i campi si usano lo stesso, senza linee.
+
+**Com'è fatto.**
+
+- *La scena* (`camicia/tavolo/tavolo.py`): la stessa camicia comprata delle immagini appese, senza gruccia, schiacciata verso il piano (lo spessore di 17 cm diventa 2,5; il colletto abbottonato resta un po' in piedi), con le maniche stese dritte a 26 gradi dal corpo (sotto: «Le maniche»). La camera guarda sempre nello stesso verso: a girare di un quarto di giro è la stanza (parete e tavolo), intorno a un asse sotto l'orlo, così camicia appesa e camicia stesa stanno nello stesso punto dell'immagine; intanto la camera si allontana e la camicia si vede al 92%, perché con le maniche aperte deve stare nella fascia che vede il telefono (da 336 a 1086 del fotogramma). Di dietro è la stessa camicia girata sul tavolo. Sole e finestra a sbarre restano dove sono: la luce continua sul legno.
+- *Le maniche* (`aperta` e `_cartamodello` in `tavolo.py`). Il proprietario, viste le prime immagini, dove le maniche erano quelle appese soltanto girate: «fanno cagare. devono essere dritte e pulite» (2026-12-04). Ora ogni manica stesa è il suo cartamodello (le UV del pezzo) piegato a metà: la riga di mezzo è il bordo esterno, che parte dritto dal punto spalla; i due lati lunghi, uno sull'altro, sono il bordo interno, che parte dritto dall'ascella; in fondo il polsino abbottonato, un rettangolo di 12 cm (le sue UV per l'altezza, il giro che aveva appeso per sapere dove si piega). Della manica appesa non arriva niente sul tavolo: né pieghe né torsione. Negli ultimi 20 cm la stoffa si raccoglie dove il polsino la cuce (nel modello due tratti del fondo non sono cuciti: sono le pieghe). Alla cucitura del giromanica la manica resta attaccata al corpo: lo scarto di ogni punto cucito si spegne in 10 cm. Il fessino si posa intero, con la forma del suo cartamodello. La manica è più stretta del vero (14 cm al braccio contro i 22 del cartamodello): a 26 gradi una manica vera farebbe una piega di sbieco dall'ascella, e così non la fa; anche il corpo, schiacciato e non aperto, è più stretto del vero, e le proporzioni tornano. Le linee indicano dove misurare, non quanto.
+- *Immagini e film* (`camicia/tavolo/produci.py`): `ferme` (davanti, dietro e il tavolo vuoto), `stendi` (66 fotogrammi), `giro` (30; il ritorno è lo stesso al contrario), `nitide` (solo il riquadro della camicia, più grande, per lo zoom), `monta` (WebP, MP4 e `tavolo.json` in `public/camicia/tavolo/`; i film partono e arrivano identici alle immagini ferme). `prova.py` fa un'immagine sola, per guardare la scena.
+- *Le linee* (`camicia/tavolo/linee.py`): i punti di partenza sono quelli che `camicia/guide/linee.py` trova sul cartamodello; qui si portano sulla camicia stesa e si proiettano con la camera della scena; fianchi, manica e polsino si trovano tagliando la stoffa stesa con un piano. Scrive `public/camicia/tavolo/guide.json`, nella stessa forma di prima. Con `--anteprime` disegna ogni linea sull'immagine: si guardano prima di mandarle sul sito.
+
+        <venv>/bin/python camicia/tavolo/produci.py ferme|stendi|giro|nitide <file .blend> <cartella di lavoro> [--campioni …] [--volte …] [--larga … --alta …]
+        python3 camicia/tavolo/produci.py monta <cartella di lavoro> public/camicia/ferma.webp public/camicia/tavolo
+        <venv>/bin/python camicia/tavolo/linee.py <file .blend> public/camicia/tavolo/guide.json [--anteprime <cartella di lavoro> <uscita>]
+
+- *La pagina*: il build legge `tavolo.json` e mette tutto in `data-tavolo` sul palco; `scheda.js`, quando cambia passo, chiama `stendi` o `appendi` di `guida.js` (la guida arriva dopo il riquadro: gliela si passa con `tavolo: () => G`); la finestra dei passi aspetta la fine del film. Sul palco i livelli del tavolo (immagine ferma, film, viste nitide, retro, giro, velo, linee) stanno sopra la camicia appesa, che si spegne (`data-sul-tavolo`) e si riaccende quando sfumano (`data-via-dal-tavolo`). Lo zoom è quello di prima con i numeri divisi per 0,92. Le vecchie linee e il vecchio retro della camicia appesa (`public/camicia/guide.json`, `retro/`, `nitide/dietro.webp`) non li usa più nessuno: si tolgono quando approva la versione definitiva.
+- *Controlli*: `tools/prova-misure.js` (il film su computer e telefono, la finestra dopo il film, la seconda volta, avanti e indietro in fretta, ricarica, movimento ridotto, film o tavolo che non arrivano, ogni campo su sei formati di schermo, il ritorno alla camicia appesa), `tools/prova-vesti.js` (sul tavolo la camicia scelta non si vede e poi torna).
+
+**Scelte nostre, da fargli vedere.** Le maniche a 26 gradi dal corpo; la camera che sale (camicia al 92%); la camicia bianca di riferimento sul tavolo; 2,2 secondi di film e 1 di giro; il ritorno in dissolvenza; sul telefono il film solo la prima volta; il polso scritto come larghezza e raddoppiato per Endero; lo zoom massimo; e il velo: sulla parete blu aveva scelto la camicia «molto trasparente» (60%) perché i tratteggi si vedessero meglio, ma sul noce quel velo ingrigisce la camicia bianca e il tratteggio si vede peggio. Nella prova non c'è velo; per confrontare, `?velo=b` (leggero, 25%) e `?velo=c` (60%, com'era). Decide lui.
+
+**Ciò che abbiamo sbagliato strada facendo** (per non rifarlo):
+
+- Di dietro, attraverso lo sprone, spuntavano le punte del colletto: lo schiacciamento dipendeva dalla distanza dal colletto nello spazio, quindi due strati di stoffa uno sopra l'altro si schiacciavano in modo diverso e si attraversavano. Deve dipendere solo dalla posizione sul tavolo (`schiaccia` in `tavolo.py`).
+- Il centro della camicia nel fotogramma è a 729 punti, non a 711 (il centro della fascia del telefono): la camicia appesa è girata un po' di lato.
+- Uscendo dalle misure da un campo di spalle la camicia appesa restava bianca per mezzo secondo (i pezzi scelti aspettavano che il palco fosse sparecchiato).
+- Avevamo scritto il passo in vista sul riquadro (`data-passo` sul form): tutti i `closest('[data-passo]')` del riquadro e i selettori dei controlli lo trovavano al posto della sezione. La guida guarda quale sezione non è nascosta.
+- Un campo che trovava la camicia non ancora stesa chiamava `stendi` dopo aver preso il proprio turno, e `stendi` ne apre uno: il campo si credeva superato e non disegnava niente.
+- Le maniche. Prima erano quelle appese girate di 22 gradi: storte, con le pieghe di quando pendono. Poi un tubo raddrizzato intorno alla linea di mezzo della manica appesa: dritte, ma dove la manica appesa fa una piega vera due strati di stoffa finivano nello stesso punto (una grinza a moiré sotto l'ascella), e la manica destra, che nel modello è torta di 55 gradi, arrivava al polsino girata. La manica appesa non è un tubo: ciò che è dritto e pulito è il cartamodello. Lungo la strada: la linea di mezzo, vicino alla spalla, passava dentro la stoffa e l'angolo intorno al tubo non aveva senso; il coseno dell'angolo stringeva dieci centimetri di stoffa in uno e mezzo sul bordo (di traverso la stoffa va distribuita uguale); le strisce cucite sopra, portate punto per punto dietro alla stoffa, uscivano frastagliate.
+- Nel file comprato c'è un pezzetto di filo (dieci punti) un centimetro dentro la camicia, dietro un bottone: stesa e girata spuntava dalla schiena come un puntino scuro. `Camicia` lo tiene sul suo punto di stoffa.
+
+**A che punto è.** Sull'anteprima c'è la versione di prova a qualità ridotta: film a 900 × 500 con 16 campioni, immagini ferme con 48, viste per lo zoom a grandezza doppia (venti minuti di calcolo in tutto). Su endero.men non c'è niente di tutto questo. Dopo il suo ok: calcolo definitivo (ferme a 96 campioni e grandezza doppia, film a 1800 × 1000 con 32 campioni, viste a grandezza quadrupla: qualche ora), un revisore indipendente, i controlli, e endero.men solo con il suo ok esplicito.

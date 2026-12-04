@@ -24,22 +24,40 @@
 // (`endero:lente`).
 // Dal 2026-12-03 (proprietario: interno collo, interno polso, asola, filato e iniziali si vedono da vicino mentre si
 // scelgono) lo zoom del palco serve anche al passo Camicia: lo comanda dettagli.js, con `inquadra` e `lascia`.
+// Dal 2026-12-04 nel passo Misure la camicia sta stesa su un tavolo, vista dall'alto, come la misura il cliente
+// (proprietario: «compare un tavolo di legno (moderno ed elegante) la camicia si poggia sopra senza gruccia, vista
+// dall'alto e da questa vista poi partono i zoom in misura per misura»; le misure sono «retta punto-punto»: «Non c'è
+// nessuno dentro la camicia quindi come può prendere misure circolari»). Entrando nel passo un film breve la porta dalla
+// gruccia al tavolo (`stendi`), uscendone torna appesa (`appendi`): li chiama scheda.js. Tutto ciò che la guida mostra
+// (immagini ferme davanti e dietro, il giro sul tavolo, le viste nitide, le linee) è calcolato su quella scena
+// (camicia/tavolo/) e arriva dal palco in `data-tavolo`. Sul tavolo la camicia è quella bianca di riferimento, senza i
+// pezzi scelti nel passo Camicia; il velo che la rende più trasparente durante lo zoom è il tavolo vuoto. Ciò che qui
+// sopra si dice della camicia appesa (il retro, la parete come velo, i pezzi di vesti.js dentro lo zoom) vale per com'era
+// fino al 3 dicembre.
 
 import { finestraAperta, finestraChiusa, voceFinestraTolta } from './cronologia.mjs';
 
 const ridotto = matchMedia('(prefers-reduced-motion: reduce)');
 /** I campi che aprono la guida: le misure. */
 const CAMPO = '.misura[data-guida]';
-// quanto la parete vela la camicia mentre la guida è aperta (0 niente, 1 la camicia sparisce)
-const VELO = 0.6;
+// Quanto il tavolo vuoto vela la camicia mentre la guida è aperta (0 niente, 1 la camicia sparisce). Sulla parete blu
+// il proprietario aveva scelto 0,6 («C · Molto trasparente», 2026-11-27); sul legno scuro quel velo ingrigisce la
+// camicia bianca e il tratteggio blu si vede peggio, non meglio: sul tavolo le misure da provare sono tre, ?velo=a
+// (niente), ?velo=b (leggero), ?velo=c (quello della parete), e decide lui. Senza niente nell'indirizzo: niente velo
+// (scelta nostra per la prova: la camicia bianca sul noce è il fondo su cui il tratteggio si legge meglio).
+const VELI = { a: 0, b: 0.25, c: 0.6 };
+const VELO = VELI[new URLSearchParams(location.search).get('velo')] ?? VELI.a;
 const SVG = 'http://www.w3.org/2000/svg';
 
 // quanto si ingrandisce al più sul computer, e quanto è grande al minimo la zona inquadrata (punti del fotogramma)
-const ZOOM = { a: { massimo: 1.6, minimo: 460 }, b: { massimo: 2.2, minimo: 340 }, c: { massimo: 3, minimo: 250 } };
+// (stesa sul tavolo la camicia si vede al 92% di quando è appesa, SCALA in camicia/tavolo/tavolo.py: i numeri del
+// 22 novembre, 1,6 e 465, 2,2 e 345, 3 e 250, divisi e moltiplicati per 0,92)
+const ZOOM = { a: { massimo: 1.75, minimo: 430 }, b: { massimo: 2.4, minimo: 315 }, c: { massimo: 3.25, minimo: 230 } };
 const zoom = ZOOM[new URLSearchParams(location.search).get('zoom')] || ZOOM.c;
 const ATTORNO = 1.3;           // intorno alla linea, un terzo di camicia in più: le maniche ai lati del torace, il colletto
 const DURATA = 1100;           // lo zoom sul palco, in millisecondi (la curva sta nel CSS)
 const SCIVOLA = 750;           // lo zoom nel riquadro del telefono
+const SFUMA = 450;             // la camicia torna appesa: il tavolo sfuma (lo stesso tempo sta nel CSS)
 // il tratteggio, in punti dello schermo qualunque sia lo zoom: fine come una linea di cartamodello, ma che si vede
 // (proprietario, 2026-11-22: «più visibile, leggermente luminosa e 1.5 più spessa»: da 1,5 a 2,25 punti), con un
 // alone di luce blu (LUCE: due ombre senza spostamento, una stretta e una larga)
@@ -170,72 +188,109 @@ export function guida(palco, camicia) {
   const scheda = () => document.querySelector('.configura__scheda') || document.querySelector(CAMPO)?.closest('form') || palco;
   const sulPalco = () => getComputedStyle(palco).position === 'sticky';
 
+  // la camicia stesa sul tavolo (camicia/tavolo/, gli indirizzi li mette il build): senza, la guida non c'è
+  let T = null;
+  try { T = JSON.parse(palco.dataset.tavolo || 'null'); } catch { T = null; }
+  if (!T?.davanti || !T.guide) T = null;
+  const sezione = palco.closest('.configura');
+  const telefono = matchMedia('(max-width: 599px)');     // dove il palco mostra la fascia verticale del fotogramma
+  const risparmio = !!navigator.connection?.saveData;
+
   // le linee: si scaricano quando la pagina è ferma, o al primo campo (se la rete cade, il campo dopo riprova)
   let dati = null;
-  const linee = () => (dati ||= palco.dataset.guide
-    ? fetch(palco.dataset.guide).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).catch(() => { dati = null; return null; })
+  const linee = () => (dati ||= T
+    ? fetch(T.guide).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).catch(() => { dati = null; return null; })
     : Promise.resolve(null));
   /** Che cosa mostra un campo: la sua chiave, la vista e la sua linea. */
   const chiave = (m) => m.dataset.guida;
   const versoDi = (m) => (m.dataset.vista === 'dietro' ? 'dietro' : 'davanti');
   const lineaDi = (m) => linee().then((d) => d?.misure?.[m.dataset.guida] || null);
-  // il velo: la parete senza la camicia (il pezzo di leggera.js), nei suoi punti del fotogramma
-  const PARETE = [80, 0, 993, 1000];
-  const parete = palco.dataset.leggera ? `${palco.dataset.leggera}parete-2.webp${palco.dataset.leggeraV ? '?v=' + palco.dataset.leggeraV : ''}` : '';
+  // il velo: il tavolo senza la camicia, nel suo riquadro del fotogramma ([x0, y0, x1, y1])
+  const VUOTO = T?.vuoto && T.vuotoRiquadro?.length === 4 ? T.vuotoRiquadro : null;
   palco.style.setProperty('--velo', VELO);
-  // e con loro la copia a grandezza doppia dell'immagine ferma, che lo zoom usa sul computer (così è già pronta)
+  if (T?.ombra) sezione?.style.setProperty('--tavolo-in-ombra', T.ombra);
+  // le immagini si scaricano prima che servano: quando la pagina è ferma la camicia stesa e il film che ce la porta,
+  // poi le viste nitide per lo zoom (queste solo dove la camicia sta accanto ai campi: sul telefono non servono. Un
+  // «no» per questo non si ricorda: se la finestra si allarga o il tablet si gira, le si scarica allora)
   const pronte = {};
-  // (solo dove la camicia sta accanto ai campi: sul telefono non serve. Un «no» per questo non si ricorda: se la
-  // finestra si allarga o il tablet si gira, la si scarica allora)
-  const scarica = (indirizzo) => (!indirizzo || !sulPalco() ? Promise.resolve(false)
-    : (pronte[indirizzo] ||= (() => { const im = new Image(); im.src = indirizzo; return im.decode().then(() => im.naturalWidth > 0, () => false); })()));
-  const scaricaNitida = (verso = 'davanti') => scarica(verso === 'dietro' ? palco.dataset.nitidaDietro : (palco.dataset.nitida || palco.dataset.ferma));
-  if (palco.dataset.guide) (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => { linee(); scaricaNitida('davanti').then(() => scaricaNitida('dietro')); });
+  const scarica = (indirizzo) => (!indirizzo ? Promise.resolve(false)
+    : (pronte[indirizzo] ||= (() => { const im = new Image(); im.src = indirizzo; return im.decode().then(() => im.naturalWidth > 0, () => { delete pronte[indirizzo]; return false; }); })()));
+  const scaricaNitida = (verso = 'davanti') => (sulPalco() ? scarica(verso === 'dietro' ? T?.nitidaDietro : T?.nitida) : Promise.resolve(false));
+  /** L'immagine della camicia stesa che il palco mostra adesso: la fascia verticale sul telefono, se no il fotogramma. */
+  const stesaOra = () => (telefono.matches && T.telefono ? (devicePixelRatio > 1.5 && T.telefono2x) || T.telefono : (devicePixelRatio > 1.2 && T.davanti2x) || T.davanti);
+  const filmOra = () => (telefono.matches && T.stendiTelefono ? T.stendiTelefono : T.stendi);
+  if (T) (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => {
+    linee();
+    scarica(stesaOra()).then(() => { if (!risparmio && !ridotto.matches) preparaFilm(); return scaricaNitida('davanti'); }).then(() => scaricaNitida('dietro'));
+  });
 
   // la camicia che si muove arriva quando i suoi pezzi sono scaricati: se intanto una guida è aperta, si ferma subito
   let controllo = null;
   let aperta = null;             // il campo (.misura) della guida in vista
-  camicia.then((c) => { controllo = c || null; if (controllo && aperta && sulPalco()) controllo.ferma(); }, () => {});
+  camicia.then((c) => { controllo = c || null; if (controllo && (sulTavolo || dettaglio || (aperta && sulPalco()))) controllo.ferma(); }, () => {});
   let turno = 0;                 // ogni guida nuova annulla i passi rimasti a quella di prima
 
   // ------------------------------------------------------------ sul palco (computer: la camicia resta accanto ai campi)
-  // Si ingrandiscono insieme, con la stessa trasformazione (--zoom, nel CSS), l'immagine ferma, la sua copia a
-  // grandezza doppia (zoomata resta definita), la camicia vista da dietro, il video del giro e le linee. I pezzi che
-  // si muovono (leggera.js) intanto si nascondono: la camicia è ferma, e l'immagine ferma è la stessa.
-  let svg = null, video = null, retro = null, nitida = null, nitidaDietro = null;
+  // Sopra la camicia appesa stanno i livelli del tavolo: la camicia stesa (davanti in su), il film che ce la porta, le
+  // sue viste nitide per lo zoom, la camicia girata (dietro in su), il video del giro sul tavolo, il velo e le linee.
+  // Si ingrandiscono insieme, con la stessa trasformazione (--zoom, nel CSS). I pezzi che si muovono (leggera.js) e
+  // quelli scelti nel passo Camicia (vesti.js) intanto non si vedono.
+  let svg = null, video = null, retro = null, nitida = null, nitidaDietro = null, tavola = null, film = null;
   let vista = 'davanti';
   const ferma = () => palco.querySelector('.configura__ferma');
+  const immagine = (classe, indirizzo = '') => {
+    const im = Object.assign(document.createElement('img'), { alt: '', className: classe, decoding: 'async', draggable: false });
+    im.setAttribute('aria-hidden', 'true');
+    im.hidden = true;
+    if (indirizzo) im.src = indirizzo;
+    return im;
+  };
   const preparaPalco = () => {
     if (svg) return;
     svg = crea('svg', { class: 'configura__linee', viewBox: '0 0 1800 1000', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    // la camicia a grandezza quadrupla nel suo riquadro (camicia/guide/nitide.py), davanti e dietro; se non c'è,
-    // davanti l'immagine ferma a grandezza doppia
-    const ritaglio = palco.dataset.nitidaRiquadro?.split(' ').map(Number);
-    if (ritaglio?.length === 4) {
-      const [x0, y0, x1, y1] = ritaglio;
+    // la camicia stesa: come l'immagine ferma, il fotogramma intero o, sul telefono, la sua fascia verticale
+    const quadro = document.createElement('picture');
+    if (T?.telefono) quadro.append(Object.assign(document.createElement('source'), { media: telefono.media, srcset: `${T.telefono} 750w` + (T.telefono2x ? `, ${T.telefono2x} 1500w` : ''), sizes: '100vw' }));
+    tavola = immagine('configura__tavola');
+    if (T) {
+      tavola.sizes = ferma()?.sizes || '100vw';
+      tavola.srcset = `${T.davanti} 1800w` + (T.davanti2x ? `, ${T.davanti2x} 3600w` : '');
+      tavola.src = T.davanti;
+    }
+    quadro.append(tavola);
+    // la camicia a grandezza quadrupla nel suo riquadro (camicia/tavolo/produci.py), davanti e dietro
+    if (T?.riquadro?.length === 4) {
+      const [x0, y0, x1, y1] = T.riquadro;
       palco.style.setProperty('--nx', x0 / 1800); palco.style.setProperty('--ny', y0 / 1000);
       palco.style.setProperty('--nw', (x1 - x0) / 1800); palco.style.setProperty('--nh', (y1 - y0) / 1000);
     }
-    const nuova = (indirizzo, ritagliata) => {
-      const im = Object.assign(document.createElement('img'), { alt: '', className: 'configura__nitida' + (ritagliata ? ' configura__nitida--ritaglio' : ''), decoding: 'async', draggable: false });
-      im.setAttribute('aria-hidden', 'true');
-      im.hidden = true;
-      if (indirizzo) im.src = indirizzo;
-      return im;
-    };
-    nitida = nuova(palco.dataset.nitida || palco.dataset.ferma, !!palco.dataset.nitida);
-    nitidaDietro = palco.dataset.nitidaDietro ? nuova(palco.dataset.nitidaDietro, true) : null;
-    // il velo sopra la camicia (e sopra i pezzi scelti), sotto le linee: stesso posto e stesso zoom dell'immagine ferma
+    nitida = immagine('configura__nitida configura__nitida--ritaglio', T?.riquadro ? T.nitida : '');
+    nitidaDietro = T?.riquadro && T.nitidaDietro ? immagine('configura__nitida configura__nitida--ritaglio', T.nitidaDietro) : null;
+    // il velo sopra la camicia, sotto le linee: il tavolo vuoto, stesso posto e stesso zoom della camicia stesa
     let velo = null;
-    if (parete) {
+    if (VUOTO) {
       velo = Object.assign(document.createElement('div'), { className: 'configura__velo' });
       velo.setAttribute('aria-hidden', 'true');
-      const im = Object.assign(document.createElement('img'), { alt: '', decoding: 'async', draggable: false, src: parete });
-      Object.assign(im.style, { left: `${PARETE[0] / 18}%`, top: `${PARETE[1] / 10}%`, width: `${PARETE[2] / 18}%`, height: `${PARETE[3] / 10}%` });
+      const im = Object.assign(document.createElement('img'), { alt: '', decoding: 'async', draggable: false, src: T.vuoto });
+      Object.assign(im.style, { left: `${VUOTO[0] / 18}%`, top: `${VUOTO[1] / 10}%`, width: `${(VUOTO[2] - VUOTO[0]) / 18}%`, height: `${(VUOTO[3] - VUOTO[1]) / 10}%` });
       velo.append(im);
     }
-    palco.querySelector('.configura__invito').before(...[nitida, nitidaDietro, velo, svg].filter(Boolean));
+    palco.querySelector('.configura__invito').before(...[quadro, nitida, nitidaDietro, velo, svg].filter(Boolean));
   };
+  /** Il film della camicia che si stende: l'elemento c'è prima che serva, così il browser lo scarica. */
+  function preparaFilm() {
+    if (!T?.stendi) return null;
+    preparaPalco();
+    if (!film) {
+      film = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', className: 'configura__stendi', hidden: true });
+      film.setAttribute('aria-hidden', 'true');
+      film.disablePictureInPicture = true;
+      tavola.closest('picture').after(film);
+    }
+    const indirizzo = filmOra();
+    if (!film.src.endsWith(indirizzo)) { film.src = indirizzo; film.load(); }
+    return film;
+  }
   /** Un video del giro, sopra la camicia, con le misure dell'immagine ferma: parte quando è pronto, finisce e basta.
    *  `parte` si chiama quando il primo fotogramma è sullo schermo (o quando si rinuncia al video). */
   const suona = (indirizzo, parte = () => {}) => new Promise((fatto) => {
@@ -263,10 +318,7 @@ export function guida(palco, camicia) {
   });
   const fotoRetro = () => {
     if (!retro) {
-      retro = Object.assign(document.createElement('img'), { alt: '', className: 'configura__retro', decoding: 'async', draggable: false });
-      retro.setAttribute('aria-hidden', 'true');
-      retro.hidden = true;
-      retro.src = palco.dataset.dietro;
+      retro = immagine('configura__retro', (devicePixelRatio > 1.2 && T.dietro2x) || T.dietro);
       nitida.after(retro);                     // sopra la camicia nitida davanti, sotto quella dietro
     }
     // vero se la camicia da dietro è pronta; se non arriva in tre secondi (rete lenta) o non c'è, la camicia non si gira
@@ -282,15 +334,15 @@ export function guida(palco, camicia) {
   async function ciclo() {
     while (vista !== desiderata) {
       if (desiderata === 'dietro') {
-        if (!palco.dataset.dietro) return;
+        if (!T?.dietro) return;
         const pronta = await fotoRetro();
         if (desiderata !== 'dietro') continue;
         if (!pronta) return;
         ruota = true;
-        palco.dataset.girata = '';               // da qui i pezzi scelti davanti (vesti.js) non si vedono
-        if (!ridotto.matches && palco.dataset.giro) await suona(palco.dataset.giro);
+        palco.dataset.girata = '';
+        if (!ridotto.matches && T.giro) await suona(T.giro);
         if (video) video.hidden = true;
-        if (!sulPalco()) { ruota = false; return; }                // nel frattempo la finestra è passata al riquadro
+        if (!sulPalco() || !sulTavolo) { ruota = false; return; }  // nel frattempo la finestra è passata al riquadro, o la camicia è tornata appesa
         // il giro è finito di spalle: il retro resta, e se intanto è stata chiesta la vista davanti il giro dopo la
         // riporta indietro con il video del ritorno (niente scatto)
         retro.hidden = false;
@@ -298,7 +350,7 @@ export function guida(palco, camicia) {
       } else {
         ruota = true;
         // la camicia di spalle resta finché il video del ritorno non è sullo schermo: niente lampo della camicia davanti
-        if (!ridotto.matches && palco.dataset.ritorno) await suona(palco.dataset.ritorno, () => { if (retro) retro.hidden = true; });
+        if (!ridotto.matches && T?.ritorno && sulTavolo) await suona(T.ritorno, () => { if (retro) retro.hidden = true; });
         if (retro) retro.hidden = true;
         if (video) video.hidden = true;
         vista = 'davanti';
@@ -350,8 +402,8 @@ export function guida(palco, camicia) {
     scala = s;
     const dopo = `translate(${r1(tx)}px, ${r1(ty)}px) scale(${Math.round(s * 1000) / 1000})`;
     if (palco.style.getPropertyValue('--zoom') === dopo) return;
-    // vesti.js prende i pezzi scelti nella grandezza giusta per lo zoom, prima che cominci
-    palco.dispatchEvent(new CustomEvent('endero:zoom', { detail: { scala: s } }));
+    // vesti.js prende i pezzi scelti nella grandezza giusta per lo zoom, prima che cominci (sul tavolo non si vedono)
+    if (!sulTavolo) palco.dispatchEvent(new CustomEvent('endero:zoom', { detail: { scala: s } }));
     palco.style.setProperty('--zoom', dopo);
     if (!ridotto.matches) await finoAllaFine(ferma(), DURATA + 150);
   }
@@ -363,27 +415,142 @@ export function guida(palco, camicia) {
     if (!ridotto.matches) await finoAllaFine(ferma(), DURATA + 150);
   }
 
-  // la tinta (vesti.js) si scioglie nella camicia bianca in 450 millisecondi (vesti.css): quanto si aspetta
-  const SCIOGLIE = 470;
   const pausa = (ms) => new Promise((fatto) => setTimeout(fatto, ms));
-  /** C'è una camicia tinta ancora in vista sull'immagine ferma? (con il movimento ridotto non c'è niente da aspettare) */
-  const tintaInVista = () => {
-    if (ridotto.matches) return false;
-    const posto = palco.querySelector('.configura__vesti .vesti__posto--stoffa');
-    return !!posto?.querySelector('canvas.vesti__tinta') && +getComputedStyle(posto).opacity > 0.05;
+  const dueFotogrammi = () => new Promise((fatto) => requestAnimationFrame(() => requestAnimationFrame(fatto)));
+
+  // ------------------------------------------------------------ il tavolo
+  // Entrando nel passo Misure la camicia lascia la gruccia e si stende sul tavolo (`stendi`, chiamata da scheda.js);
+  // uscendone torna appesa (`appendi`). Il film parte dall'immagine ferma della camicia appesa e finisce identico alla
+  // camicia stesa (camicia/tavolo/produci.py, `monta`): comparendo sfuma sopra la camicia com'è stata scelta, che
+  // intanto si spegne (CSS, data-sul-tavolo). Niente film con il movimento ridotto, con il risparmio dati, se non
+  // parte in tempo o dove il palco non è in vista: la camicia stesa prende il posto di quella appesa in dissolvenza.
+  let sulTavolo = false;         // la camicia è stesa sul tavolo, o ci sta andando
+  let mossa = 0;                 // ogni cambio (stendi, appendi) annulla i passi rimasti a quello di prima
+  let arrivo = Promise.resolve(false);     // si compie quando la camicia è stesa (vero), o se non può esserlo (falso)
+  const segna = (si) => { for (const el of [palco, sezione]) { if (!el) continue; if (si) el.dataset.sulTavolo = ''; else delete el.dataset.sulTavolo; } };
+  const compare = (el, ms) => { if (!ridotto.matches) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' }); };
+  /** Il palco in cima allo schermo (telefono: il film si guarda lì), con lo scorrimento morbido: si compie da fermo. */
+  const palcoInVista = async () => {
+    const su = () => palco.getBoundingClientRect().top;
+    if (Math.abs(su()) < 2) return;
+    scorri(su());
+    const fine = performance.now() + 1400;
+    let prima = su(), fermo = 0;
+    while (performance.now() < fine && fermo < 4) {
+      await pausa(50);
+      const ora = su();
+      fermo = Math.abs(ora - prima) < 0.5 ? fermo + 1 : 0;
+      prima = ora;
+    }
   };
+  /** Il film, dall'inizio. Vero se è andato fino in fondo; falso se non è partito in tempo (rete, risparmio energetico). */
+  const suonaFilm = () => new Promise((fatto) => {
+    const v = preparaFilm();
+    if (!v) { fatto(false); return; }
+    let partito = false;
+    let scaduto = setTimeout(() => finito(), 1800);
+    const via = () => {
+      if (partito) return;
+      partito = true;
+      clearTimeout(scaduto);
+      scaduto = setTimeout(() => finito(), ((v.duration || 2.2) - v.currentTime) * 1000 + 600);
+      v.style.opacity = '';
+      compare(v, 220);
+    };
+    const finito = () => { clearTimeout(scaduto); v.removeEventListener('ended', finito); v.removeEventListener('playing', via); fatto(partito); };
+    v.addEventListener('ended', finito);
+    v.addEventListener('playing', via);
+    try { v.currentTime = 0; } catch { /* non ancora pronto: parte dall'inizio comunque */ }
+    v.style.opacity = '0';                      // in pagina ma invisibile finché il primo fotogramma non c'è
+    v.hidden = false;
+    v.play().catch(finito);
+  });
+  /**
+   * La camicia va sul tavolo. `film`: con il film (se no compare già stesa); `mostra`: dove il palco non resta accanto
+   * ai campi (telefono) la pagina sale fino al palco per far vedere il film, se no lì non lo si mostra.
+   * @returns {{ fine: Promise<boolean>, palco: boolean }} `fine` si compie a camicia stesa; `palco`: la pagina è stata
+   *   portata sul palco (scheda.js riporta il riquadro in vista dopo)
+   */
+  function stendi({ film: conFilm = true, mostra = false } = {}) {
+    if (!T) return { fine: Promise.resolve(false), palco: false };
+    if (sulTavolo) return { fine: arrivo, palco: false };
+    sulTavolo = true;
+    const mio = ++mossa;
+    turno++;                                    // un dettaglio del passo Camicia che stava tornando indietro si ferma qui
+    dettaglio = false;
+    delete palco.dataset.dettaglio;
+    const accanto = sulPalco();
+    const proietta = conFilm && !ridotto.matches && !risparmio && !!T.stendi && !document.hidden && (accanto || mostra);
+    const guarda = proietta && !accanto;
+    arrivo = (async () => {
+      preparaPalco();
+      delete palco.dataset.viaDalTavolo;
+      const pronta = Promise.race([scarica(stesaOra()), pausa(4000).then(() => false)]);
+      await Promise.all([controllo ? controllo.ferma() : null, guarda ? palcoInVista() : null]);
+      if (mio !== mossa) return false;
+      palco.dataset.guidaFerma = '';             // via i pezzi che si muovono: resta l'immagine ferma, che è la stessa
+      if (!(await pronta)) {
+        // la camicia stesa non è arrivata (rete): resta appesa, e la guida non si apre
+        if (mio === mossa) { sulTavolo = false; delete palco.dataset.guidaFerma; controllo?.riparti(); }
+        return false;
+      }
+      if (mio !== mossa) return false;
+      segna(true);
+      const visto = proietta && await suonaFilm();
+      if (mio !== mossa) return false;
+      tavola.hidden = false;
+      if (visto) await dueFotogrammi(); else compare(tavola, SFUMA);
+      if (film) { film.pause(); film.hidden = true; }
+      return mio === mossa;
+    })();
+    return { fine: arrivo, palco: guarda };
+  }
+  /** I livelli del tavolo come prima che la camicia ci andasse (lo zoom lo toglie chi chiama). */
+  function sparecchia() {
+    if (svg) svg.replaceChildren();
+    for (const el of [tavola, nitida, nitidaDietro, retro]) if (el) el.hidden = true;
+    for (const v of [video, film]) if (v) { v.pause(); v.hidden = true; }
+    vista = desiderata = 'davanti';
+    ruota = false;
+    delete palco.dataset.girata;
+    delete palco.dataset.viaDalTavolo;
+  }
+  /** La camicia torna appesa: il tavolo sfuma, sotto c'è già lei com'è stata scelta, e riprende a rispondere alla mano. */
+  async function appendi() {
+    if (!sulTavolo) return;
+    sulTavolo = false;
+    const mio = ++mossa;
+    turno++;
+    aperta = null;
+    if (carta && !carta.hidden) chiudiCarta();
+    delete palco.dataset.guidaAperta;
+    delete palco.dataset.guidaBianca;
+    segna(false);
+    if (!svg) return;
+    palco.dataset.viaDalTavolo = '';             // i livelli del tavolo sfumano (CSS), e intanto lo zoom torna indietro
+    await Promise.all([zoomVia(), ridotto.matches ? null : pausa(SFUMA + 30)]);
+    if (mio !== mossa) return;
+    sparecchia();
+    if (dettaglio || aperta) return;             // intanto il palco è di un dettaglio del passo Camicia
+    delete palco.dataset.guidaFerma;
+    controllo?.riparti();
+  }
+
   async function apriPalco(m) {
     preparaPalco();
+    // la camicia si misura stesa: se non è ancora sul tavolo (un campo raggiunto senza passare dal passo, o l'immagine
+    // del tavolo che la prima volta non è arrivata) ci va ora. Prima di prendere il turno: `stendi` ne apre uno suo
+    if (!sulTavolo) stendi({ film: false });
     const mio = ++turno;
     aperta = m;
     dettaglio = false;
     delete palco.dataset.dettaglio;
-    palco.dataset.guidaAperta = chiave(m);
     svg.replaceChildren();
-    const [misura] = await Promise.all([lineaDi(m), controllo ? controllo.ferma() : null]);
-    if (mio !== turno) return;
-    palco.dataset.guidaFerma = '';             // via i pezzi che si muovono: resta l'immagine ferma, che è la stessa
-    palco.dataset.guidaBianca = '';            // la camicia di riferimento: la tinta si scioglie, sopra si stende il velo
+    // (se il film della camicia che si stende sta ancora andando, lo zoom lo aspetta)
+    const [misura, stesa] = await Promise.all([lineaDi(m), arrivo]);
+    if (mio !== turno || !stesa) return;
+    palco.dataset.guidaAperta = chiave(m);
+    palco.dataset.guidaBianca = '';            // sopra la camicia si stende il velo: i tratteggi si vedono meglio
     const verso = versoDi(m);
     // la camicia si gira senza zoom: prima si torna indietro, poi si gira, poi lo zoom sulla zona nuova. La vista si
     // chiede sempre, anche quando la camicia è già da quel lato: un giro che stava ancora scaricando il retro per la
@@ -394,15 +561,12 @@ export function guida(palco, camicia) {
       nitida.hidden = true;
       if (nitidaDietro) nitidaDietro.hidden = true;
     }
-    // prima di girarsi la camicia tinta finisce di sciogliersi nella bianca: il giro è un filmato della camicia bianca,
-    // e partendo subito la tinta spariva di colpo (revisione del 2026-11-26)
-    if (verso !== vista && tintaInVista()) { await pausa(SCIOGLIE); if (mio !== turno) return; }
     const girata = await gira(verso);
     if (mio !== turno || !girata) return;
     // una misura senza linea: la camicia resta ferma, senza zoom
     if (!misura) { await zoomVia(); return; }
-    // la copia a grandezza doppia dell'immagine ferma (davanti; da dietro c'è la camicia girata): solo se è già pronta
-    // prima dello zoom, mai a metà, quando comparirebbe di colpo già ingrandita
+    // la vista nitida (davanti o dietro): solo se è già pronta prima dello zoom, mai a metà, quando comparirebbe di
+    // colpo già ingrandita
     const quella = verso === 'dietro' ? nitidaDietro : nitida;
     const pronta = (quella?.complete && quella.naturalWidth > 0) || await Promise.race([scaricaNitida(verso), new Promise((f) => setTimeout(() => f(false), 60))]);
     if (mio !== turno) return;
@@ -419,29 +583,18 @@ export function guida(palco, camicia) {
     const mio = ++turno;
     aperta = null;
     delete palco.dataset.guidaAperta;
-    // Da davanti la tinta torna subito, mentre lo zoom se ne va. Di spalle no: la camicia deve prima rigirarsi (il
-    // filmato è della camicia bianca), quindi resta quella di riferimento, velata, finché non è di nuovo di fronte;
-    // solo allora il velo si toglie e la tinta torna, in dissolvenza. Prima restavano due secondi di camicia bianca
-    // piena fra due camicie tinte, e la tinta tornava di colpo (revisione del 2026-11-26).
-    const daDietro = vista !== 'davanti' || ruota || desiderata !== 'davanti';
-    if (!daDietro) delete palco.dataset.guidaBianca;
+    delete palco.dataset.guidaBianca;
     if (svg) svg.replaceChildren();
     await zoomVia();
     if (mio !== turno) return;
     if (nitida) nitida.hidden = true;
     if (nitidaDietro) nitidaDietro.hidden = true;
-    await gira('davanti');
-    if (mio !== turno) return;
-    if (daDietro) {
-      const cera = 'guidaBianca' in palco.dataset && !!palco.querySelector('.configura__vesti canvas.vesti__tinta');
-      delete palco.dataset.guidaBianca;
-      if (cera && !ridotto.matches) { await pausa(SCIOGLIE); if (mio !== turno) return; }
-    }
-    delete palco.dataset.guidaFerma;
-    controllo?.riparti();
+    // la camicia resta sul tavolo, davanti in su (se intanto è tornata appesa ci ha già pensato `appendi`)
+    if (sulTavolo) await gira('davanti');
   }
 
-  /** Il palco come senza guida, subito (la finestra è passata al riquadro sopra il campo). */
+  /** Il palco come senza guida, subito (la finestra è passata al riquadro sopra il campo). Sul tavolo la camicia
+   *  resta stesa, davanti in su. */
   function azzeraPalco() {
     turno++;
     scala = 1;
@@ -449,7 +602,6 @@ export function guida(palco, camicia) {
     delete palco.dataset.dettaglio;
     palco.style.removeProperty('--zoom');
     delete palco.dataset.guidaAperta;
-    delete palco.dataset.guidaFerma;
     delete palco.dataset.guidaBianca;
     if (svg) svg.replaceChildren();
     if (nitida) nitida.hidden = true;
@@ -459,6 +611,8 @@ export function guida(palco, camicia) {
     vista = desiderata = 'davanti';
     delete palco.dataset.girata;
     ruota = false;
+    if (sulTavolo) return;
+    delete palco.dataset.guidaFerma;
     controllo?.riparti();
   }
 
@@ -469,7 +623,7 @@ export function guida(palco, camicia) {
   let dettaglio = false;
   /** Inquadra `r` ([x0, y0, x1, y1] nel fotogramma). Vero quando lo zoom è arrivato ed è ancora quello chiesto. */
   async function inquadra(r, massimo = 24) {
-    if (!sulPalco() || !ferma()) return false;
+    if (!sulPalco() || !ferma() || sulTavolo) return false;
     preparaPalco();
     const mio = ++turno;
     dettaglio = true;
@@ -492,10 +646,10 @@ export function guida(palco, camicia) {
     if (!dettaglio) return;
     dettaglio = false;
     delete palco.dataset.dettaglio;
-    if (aperta) return;                        // intanto si è aperta una guida alle misure: il palco è suo
+    if (aperta || sulTavolo) return;           // intanto si è aperta una guida alle misure, o la camicia va sul tavolo: il palco è loro
     const mio = ++turno;
     await zoomVia();
-    if (mio !== turno) return;
+    if (mio !== turno || sulTavolo) return;
     delete palco.dataset.guidaFerma;
     controllo?.riparti();
   }
@@ -503,7 +657,7 @@ export function guida(palco, camicia) {
   // ------------------------------------------------------------ sopra il campo (telefono, tablet, finestre strette)
   // Un riquadro con la camicia: si apre sull'insieme e scivola con uno zoom sulla zona della misura, poi si disegna il
   // tratteggio. Sta sopra il campo, sulle righe di prima, senza spostare niente nel modulo.
-  let carta = null, svgC = null, foto = null, vestiti = null, sopra = null;
+  let carta = null, svgC = null, foto = null, fotoNitida = null, sopra = null;
   let quadro = null;             // la zona inquadrata adesso (viewBox)
   let scivola = 0;
   const preparaCarta = () => {
@@ -517,12 +671,13 @@ export function guida(palco, camicia) {
     carta.addEventListener('click', () => chiudiCarta());
     svgC = crea('svg', { class: 'misura-lente__camicia', preserveAspectRatio: 'xMidYMid slice' });
     foto = crea('image', { x: 0, y: 0, width: 1800, height: 1000, preserveAspectRatio: 'none' });
-    // i pezzi scelti nel riquadro (vesti.js), nelle stesse coordinate della camicia
-    vestiti = crea('g', { class: 'misura-lente__vesti' });
+    // sopra, nel suo riquadro, la camicia a grandezza quadrupla: arriva dopo, e lo zoom resta definito
+    const [nx0, ny0, nx1, ny1] = T?.riquadro?.length === 4 ? T.riquadro : [0, 0, 0, 0];
+    fotoNitida = crea('image', { x: nx0, y: ny0, width: nx1 - nx0, height: ny1 - ny0, preserveAspectRatio: 'none' });
     sopra = crea('svg', { viewBox: '0 0 1800 1000', x: 0, y: 0, width: 1800, height: 1000, overflow: 'visible' });
-    // il velo: la parete sopra la camicia e i suoi pezzi, sotto la linea
-    const velo = parete ? crea('image', { href: parete, x: PARETE[0], y: PARETE[1], width: PARETE[2], height: PARETE[3], preserveAspectRatio: 'none', opacity: VELO }) : null;
-    svgC.append(...[foto, vestiti, velo, sopra].filter(Boolean));
+    // il velo: il tavolo vuoto sopra la camicia, sotto la linea
+    const velo = VUOTO && VELO > 0 ? crea('image', { href: T.vuoto, x: VUOTO[0], y: VUOTO[1], width: VUOTO[2] - VUOTO[0], height: VUOTO[3] - VUOTO[1], preserveAspectRatio: 'none', opacity: VELO }) : null;
+    svgC.append(...[foto, fotoNitida, velo, sopra].filter(Boolean));
     carta.append(svgC);
   };
   const mettiQuadro = (q) => { quadro = q; svgC.setAttribute('viewBox', q.map(r1).join(' ')); };
@@ -603,28 +758,28 @@ export function guida(palco, camicia) {
     if (compare) { void carta.offsetHeight; carta.style.transition = ''; }
     sopra.replaceChildren();
     inVista(m);
+    // anche sul palco, più su nella pagina, la camicia è stesa (se un campo è stato raggiunto senza passare dal passo)
+    if (!sulTavolo) stendi({ film: false });
     const [d, misura] = await Promise.all([linee(), lineaDi(m)]);
     if (mio !== turno) return;
     const dietro = versoDi(m) === 'dietro';
-    // i pezzi scelti nel riquadro si vedono solo davanti
-    vestiti.style.display = dietro ? 'none' : '';
-    const indirizzo = dietro ? palco.dataset.dietro : palco.dataset.ferma;
+    const indirizzo = dietro ? T?.dietro : T?.davanti;
     if (!misura || !indirizzo) { chiudiCarta(); return; }
     const aspetto = largo / alto;
     // l'immagine (davanti o dietro): se cambia, il riquadro riparte dall'insieme della camicia
     if (foto.getAttribute('href') !== indirizzo) {
-      const im = new Image();
-      im.src = indirizzo;
-      const caricata = await im.decode().then(() => im.naturalWidth > 0, () => false);
+      const caricata = await scarica(indirizzo);
       if (mio !== turno) return;
       if (!caricata) { chiudiCarta(); return; }
       foto.setAttribute('href', indirizzo);
+      fotoNitida.removeAttribute('href');
       quadro = null;
+      // la vista nitida arriva quando arriva: stessa camicia, più definita
+      const fine = dietro ? T.nitidaDietro : T.nitida;
+      if (fine && T.riquadro) scarica(fine).then((si) => { if (si && foto.getAttribute('href') === indirizzo) fotoNitida.setAttribute('href', fine); });
     }
-    if (!quadro) mettiQuadro(zona(d?.viste?.[dietro ? 'dietro' : 'davanti']?.sagoma || [420, 120, 1040, 960], aspetto));
+    if (!quadro) mettiQuadro(zona(d?.viste?.[dietro ? 'dietro' : 'davanti']?.sagoma || [350, 280, 1075, 865], aspetto));
     const z = zona(misura.riquadro, aspetto);
-    // vesti.js mette i pezzi scelti nella grandezza che serve a questo zoom (punti fisici dello schermo per punto del fotogramma)
-    if (!dietro) document.dispatchEvent(new CustomEvent('endero:lente', { detail: { gruppo: vestiti, scala: (largo / z[2]) * (window.devicePixelRatio || 1) } }));
     await scivolaSu(z);
     if (mio !== turno) return;
     disegnaLinea(sopra, misura, 'carta', z[2] / largo);
@@ -638,7 +793,8 @@ export function guida(palco, camicia) {
 
   // ------------------------------------------------------------ i campi
   const apri = (m) => (sulPalco() ? apriPalco(m) : apriCarta(m));
-  const palcoInGuida = () => !!(palco.dataset.guidaAperta || 'guidaFerma' in palco.dataset || palco.style.getPropertyValue('--zoom'));
+  // (sul tavolo la camicia è sempre ferma: lì una guida è aperta solo se c'è il suo zoom)
+  const palcoInGuida = () => !!(palco.dataset.guidaAperta || palco.style.getPropertyValue('--zoom') || (!sulTavolo && 'guidaFerma' in palco.dataset));
   function chiudi() {
     if (carta && !carta.hidden) chiudiCarta();
     if (palcoInGuida() && !dettaglio) chiudiPalco();   // (un dettaglio del passo Camicia lo chiude dettagli.js)
@@ -692,6 +848,8 @@ export function guida(palco, camicia) {
       else { if (palcoInGuida()) azzeraPalco(); apriCarta(m); }
     }, 200);
   });
-  // per dettagli.js: lo zoom su una parte nel passo Camicia
-  return { sulPalco, area, inquadra, lascia, azzera: () => { if (dettaglio) azzeraPalco(); }, libero };
+  // se il telefono si gira o la finestra cambia forma, il film (non ancora visto) è quello del formato nuovo
+  telefono.addEventListener?.('change', () => { if (film && film.hidden) preparaFilm(); });
+  // per dettagli.js: lo zoom su una parte nel passo Camicia; per scheda.js: la camicia sul tavolo nel passo Misure
+  return { sulPalco, area, inquadra, lascia, azzera: () => { if (dettaglio) azzeraPalco(); }, libero, stendi, appendi };
 }

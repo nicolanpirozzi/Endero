@@ -426,7 +426,7 @@
           "min": 30,
           "max": 55,
           "vista": "davanti",
-          "guida": "[[Colletto aperto e steso: dal centro del bottone alla fine dell'asola.]]"
+          "guida": "[[Colletto abbottonato: il giro tutto intorno al colletto.]]"
         },
         {
           "nome": "spalla",
@@ -435,7 +435,7 @@
           "min": 30,
           "max": 70,
           "vista": "dietro",
-          "guida": "[[Sul retro: da una cucitura della spalla all'altra.]]"
+          "guida": "[[Sul retro: dalla cucitura di una manica all'altra, in linea retta.]]"
         },
         {
           "nome": "spallina",
@@ -454,7 +454,7 @@
           "max": 90,
           "giro": true,
           "vista": "davanti",
-          "guida": "[[Appena sotto le ascelle, da un fianco all'altro.]]"
+          "guida": "[[Da un'ascella all'altra, in linea retta.]]"
         },
         {
           "nome": "pancia",
@@ -493,7 +493,7 @@
           "max": 40,
           "giro": true,
           "vista": "davanti",
-          "guida": "[[La larghezza della manica, 10 cm sotto l'ascella.]]"
+          "guida": "[[La larghezza della manica, da un bordo all'altro, 10 cm sotto l'ascella.]]"
         },
         {
           "nome": "avambraccio",
@@ -503,16 +503,17 @@
           "max": 30,
           "giro": true,
           "vista": "davanti",
-          "guida": "[[La larghezza della manica, 15 cm sopra il polsino.]]"
+          "guida": "[[La larghezza della manica, da un bordo all'altro, 15 cm sopra il polsino.]]"
         },
         {
           "nome": "polso",
           "etichetta": "Polso",
           "unita": "cm",
-          "min": 15,
-          "max": 35,
+          "min": 7,
+          "max": 18,
+          "giro": true,
           "vista": "davanti",
-          "guida": "[[Polsino aperto e steso: dal centro del bottone alla fine dell'asola.]]"
+          "guida": "[[Polsino abbottonato e steso: da un bordo all'altro.]]"
         },
         {
           "nome": "lunghezza_davanti",
@@ -521,7 +522,7 @@
           "min": 50,
           "max": 120,
           "vista": "davanti",
-          "guida": "[[Dal punto più alto della spalla, accanto al colletto, al fondo della camicia.]]"
+          "guida": "[[Al centro, lungo i bottoni: dalla base del colletto al fondo della camicia.]]"
         },
         {
           "nome": "lunghezza_dietro",

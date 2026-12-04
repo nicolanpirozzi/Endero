@@ -51,7 +51,7 @@ const tabella = leggiConfigurazione({ taglie: TAGLIE, regole: { verifica: 4 }, m
   spalla: cresce(44, 1), spallina: cresce(15, 0.5), torace: cresce(100, 4), pancia: cresce(90, 4), bacino: cresce(96, 4),
   lunghezza_manica: cresce(64, 1), braccio: cresce(34, 1.5), avambraccio: cresce(28, 1), lunghezza_davanti: cresce(66, 1), lunghezza_dietro: cresce(76, 1.5) } });
 const MISURE = { giro_collo: '43', spalla: '47', spallina: '16,5', torace: '56', pancia: '51', bacino: '54', lunghezza_manica: '61',
-  braccio: '19,5', avambraccio: '15,5', polso: '24', lunghezza_davanti: '69', lunghezza_dietro: '80,5' };
+  braccio: '19,5', avambraccio: '15,5', polso: '11', lunghezza_davanti: '69', lunghezza_dietro: '80,5' };
 const BASE = { quantita: '1', tessuto: 't0501', collo: 'italiano', taschino: 'no', asola: 'no', bottone: 'tinta', filato_bottone: '', iniziali: 'no',
   interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard', fintone: 'standard', ...MISURE, spedizione: 'ritiro', privacy: 'si' };
 const ORDINI = {

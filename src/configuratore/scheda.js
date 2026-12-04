@@ -57,7 +57,7 @@ function blocca(si) {
  * @returns {Promise} si compie quando la camicia può salutare: subito, o alla chiusura della finestra delle misure se
  *                    la pagina si apre proprio sul passo Misure
  */
-export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}) {
+export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavolo = () => null } = {}) {
   const cerca = new URLSearchParams(location.search);
   const sezioni = Object.fromEntries([...form.querySelectorAll('[data-passo]')].map((s) => [s.dataset.passo, s]));
   const tappe = [...form.querySelectorAll('[data-vai]')];
@@ -918,14 +918,28 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve() } = {}
     scoperti = [];
     // la finestra «Come prendere le misure» si apre la prima volta che si entra nel passo
     const saluta = id === 'misure' && !misureViste;
+    // Nel passo Misure la camicia sta stesa su un tavolo, come la misura il cliente: entrandoci lascia la gruccia e ci
+    // si posa (un film breve), uscendone torna appesa (guida.js; proprietario, 2026-12-04). Se la guida non c'è ancora
+    // (si avvia dopo questo script), quando arriva guarda da sé quale passo è in vista (configuratore.js).
+    const G = tavolo();
+    let stesa = null;
+    if (G) { if (id === 'misure') stesa = G.stendi({ film: porta && prima !== id, mostra: saluta }); else G.appendi(); }
+    const ancoraQui = () => attivo === 'misure' && !form.dataset.fatto;
     if (porta) {
       // Con la finestra che sta per aprirsi la pagina si sposta in un colpo: la finestra ferma lo scorrimento morbido
-      // appena partito, e chiusa la finestra il riquadro restava fuori dallo schermo (revisione del 2026-11-26)
-      inCima(saluta);
+      // appena partito, e chiusa la finestra il riquadro restava fuori dallo schermo (revisione del 2026-11-26).
+      // Sul telefono il film si guarda sul palco, in cima alla pagina (ci porta guida.js): il riquadro torna in vista dopo
+      if (!stesa?.palco) inCima(saluta);
       sezioni[id].querySelector('.passo__titolo')?.focus({ preventScroll: true });
     }
     if (storia && prima !== id) voce({ passo: id });
-    if (saluta) { misureViste = true; salutare = apriPassi(); if (porta) salutare.then(() => inCima()); }
+    if (saluta) {
+      misureViste = true;
+      // prima il film, poi la finestra (proprietario: «Animazione, poi finestra»). Chi intanto ha cambiato passo la
+      // ritrova la prossima volta
+      salutare = Promise.resolve(stesa?.fine).then(() => { if (ancoraQui()) return apriPassi(); misureViste = false; return undefined; });
+      if (porta) salutare.then(() => { if (ancoraQui()) inCima(); });
+    } else if (stesa?.palco && porta) stesa.fine.then(() => { if (ancoraQui()) inCima(); });
   }
   addEventListener('popstate', (e) => {
     if (form.dataset.fatto) return;

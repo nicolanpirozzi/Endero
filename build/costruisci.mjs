@@ -167,14 +167,32 @@ if (existsSync(join(RADICE, 'public/camicia/leggera/leggera.json'))) {
   for (const nome of readdirSync(join(RADICE, 'public/camicia/leggera')).sort()) impronta.update(nome).update(readFileSync(join(RADICE, 'public/camicia/leggera', nome)));
   camicia.leggeraV = impronta.digest('hex').slice(0, 10);
 }
-// la guida alle misure (src/configuratore/guida.js): le linee tratteggiate (camicia/guide/linee.py) e la camicia vista
-// da dietro con il giro per arrivarci (camicia/guide/retro.py). Se mancano, entrando in un campo si legge solo la frase.
-camicia.guide = conVersione('guide.json');
-camicia.retro = { dietro: conVersione('retro/dietro.webp'), dietro2x: conVersione('retro/dietro-2x.webp'), giro: conVersione('retro/giro.mp4'), ritorno: conVersione('retro/ritorno.mp4') };
-// la camicia a grandezza quadrupla, solo nel suo riquadro, per lo zoom forte (camicia/guide/nitide.py)
+// La guida alle misure (src/configuratore/guida.js). Dal 2026-12-04 lavora sulla camicia stesa su un tavolo
+// (camicia/tavolo/: `produci.py monta` scrive tavolo.json con i nomi dei file, `linee.py` le linee tratteggiate):
+// immagini ferme davanti e dietro in su, il film che la porta dalla gruccia al tavolo, il giro sul tavolo, le viste
+// nitide per lo zoom, il tavolo vuoto che fa da velo. Se manca, entrando in un campo di misura non succede niente.
+if (existsSync(join(RADICE, 'public/camicia/tavolo/tavolo.json')) && existsSync(join(RADICE, 'public/camicia/tavolo/guide.json'))) {
+  const T = JSON.parse(readFileSync(join(RADICE, 'public/camicia/tavolo/tavolo.json'), 'utf8'));
+  const v = (nome) => (nome ? conVersione('tavolo/' + nome) : '');
+  const F = T.file || {}, N = T.nitide || {};
+  const tavolo = {
+    guide: conVersione('tavolo/guide.json'),
+    davanti: v(F.davanti), davanti2x: v(F['davanti-2x']), telefono: v(F['davanti-telefono']), telefono2x: v(F['davanti-telefono-2x']),
+    dietro: v(F.dietro), dietro2x: v(F['dietro-2x']),
+    stendi: v(F.stendi), stendiTelefono: v(F['stendi-telefono']), giro: v(F.giro), ritorno: v(F.ritorno),
+    nitida: v(N.davanti), nitidaDietro: v(N.dietro), riquadro: T.riquadro,
+    vuoto: v(T.vuoto?.file), vuotoRiquadro: T.vuoto?.riquadro, ombra: T.ombra,
+  };
+  // (solo ciò che c'è: una voce vuota la pagina la prenderebbe per un indirizzo)
+  camicia.tavolo = Object.fromEntries(Object.entries(tavolo).filter(([, x]) => x));
+  if (!camicia.tavolo.davanti || !camicia.tavolo.guide) delete camicia.tavolo;
+}
+if (!camicia.tavolo) console.warn('  attenzione: manca public/camicia/tavolo/ (camicia/tavolo/produci.py e linee.py): il passo Misure resta senza guida');
+// la camicia appesa a grandezza quadrupla, solo nel suo riquadro (camicia/guide/nitide.py): per i dettagli da vicino
+// del passo Camicia (vesti.js)
 if (existsSync(join(RADICE, 'public/camicia/nitide/nitide.json'))) {
   const n = JSON.parse(readFileSync(join(RADICE, 'public/camicia/nitide/nitide.json'), 'utf8'));
-  camicia.nitide = { davanti: conVersione('nitide/davanti.webp'), dietro: conVersione('nitide/dietro.webp'), riquadro: n.riquadro, fotogramma: n.fotogramma };
+  camicia.nitide = { davanti: conVersione('nitide/davanti.webp'), riquadro: n.riquadro, fotogramma: n.fotogramma };
 }
 // ciò che cambia sulla camicia mentre si configura (src/configuratore/vesti.js): colli, taschino, iniziali e le parti
 // da evidenziare con lo zoom, calcolati da camicia/opzioni/

@@ -12,7 +12,9 @@
 // - nella riga compaiono solo le voci che cambiano;
 // - se le misure sono fuori dalle otto taglie, o una variazione è molto grande, si parte comunque dalla taglia più
 //   vicina e l'ordine arriva segnato «da verificare con il cliente»;
-// - il polso non si confronta (sui fogli c'è l'altezza del polsino, non il giro): arriva così com'è.
+// - il polso non si confronta (sui fogli c'è l'altezza del polsino, non il giro): arriva così com'è. Dal 2026-12-04
+//   il cliente lo misura come le altre larghezze, a polsino abbottonato e steso, da un bordo all'altro (proprietario:
+//   «polso chiuso linea dritta da bordo a bordo»): nell'ordine arriva la larghezza e, tra parentesi, il doppio.
 //
 // Qui non c'è nessuna misura di Endero. La tabella delle camicie campione e i numeri del sarto stanno nella
 // configurazione riservata del Worker (un JSON, vedi `leggiConfigurazione`), mai nel repository.
@@ -32,7 +34,7 @@ export const VOCI = [
   { campo: 'lunghezza_manica', nome: 'Lunghezza manica', riga: 'manica', peso: 1 },
   { campo: 'braccio', nome: 'Braccio', riga: 'braccio', peso: 1, giro: true },
   { campo: 'avambraccio', nome: 'Avambraccio', riga: 'avambraccio', peso: 1, giro: true },
-  { campo: 'polso', nome: 'Polso', riga: 'polso', confronto: false },
+  { campo: 'polso', nome: 'Polso', riga: 'polso', confronto: false, giro: true },
   { campo: 'lunghezza_davanti', nome: 'Lunghezza davanti', riga: 'lunghezza davanti', peso: 1 },
   { campo: 'lunghezza_dietro', nome: 'Lunghezza dietro', riga: 'lunghezza dietro', peso: 1 },
 ];

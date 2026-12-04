@@ -1,7 +1,8 @@
 // Controlla la camicia che cambia con le scelte del riquadro (src/configuratore/vesti.js e tinta.js, punto 16 della
 // direzione creativa): il collo scelto, il taschino e le iniziali sovrapposti alla camicia su ogni livello (immagine
 // ferma, camicia che dondola, tessuto che ondeggia, camicia nitida dello zoom, riquadro del telefono), sempre al loro
-// punto; la guida alle misure con i pezzi scelti e il velo; il movimento ridotto, un file che manca, nessun file
+// punto; nel passo Misure la camicia scelta che lascia il posto a quella stesa sul tavolo e poi torna (dal 2026-12-04:
+// la guida alle misure la controlla tools/prova-misure.js); il movimento ridotto, un file che manca, nessun file
 // scaricato finché non si sceglie nulla; e, dal 2026-11-26, il tessuto che colora la camicia (anche taschino e polsini
 // con un tessuto loro), la rotella «filo che cuce», la camicia che resta bianca senza scheda grafica, i caratteri
 // delle iniziali.
@@ -9,15 +10,16 @@
 //   node tools/prova-vesti.js [indirizzo del sito, senza barra finale] [cartella per le schermate]
 //
 // In locale: node build/costruisci.mjs && node build/servi.mjs 8781. Gli avvisi `endero:camicia` li manda questo
-// controllo, sul passo Misure (lì ci sono i campi che aprono la guida).
+// controllo, sul passo Camicia (la camicia appesa); la parte sul tavolo apre la pagina sul passo Misure.
 const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
 
 const base = (process.argv[2] || 'http://127.0.0.1:8781').replace(/\/$/, '');
 const schermate = process.argv[3] || '';
-// sul passo Misure: ci sono i campi di misura (il giro sul retro con «spalla»), e i campi finti vanno in cima a quel passo
-const PAGINA = base + '/camicie-su-misura/configuratore/?passo=misure&senza-passi&manuale';
+// sul passo Camicia, dove la camicia è appesa e porta le scelte; MISURE apre il passo Misure (la camicia sul tavolo)
+const PAGINA = base + '/camicie-su-misura/configuratore/?senza-passi&manuale';
+const MISURE = base + '/camicie-su-misura/configuratore/?passo=misure&senza-passi&manuale';
 let passati = 0;
 const falliti = [];
 function controlla(nome, vero, dettaglio = '') {
@@ -229,39 +231,6 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
       }
       await page.evaluate(() => { let n = 0; while (window.__camicia.passo(16.67) && n++ < 3000); });
 
-      // la guida alle misure (dal 2026-11-26 lo zoom c'è solo lì): i pezzi restano sulla camicia nitida, e la camicia è velata
-      // (il giro collo: lo zoom più forte, quello che vuole i pezzi nella grandezza quadrupla)
-      await page.focus('.misura[data-guida="giro_collo"] input');
-      await page.waitForTimeout(1700);
-      const z = await page.evaluate(() => {
-        const p = document.querySelector('.configura__palco'), velo = document.querySelector('.configura__velo');
-        return { aperta: p.dataset.guidaAperta, zoom: p.style.getPropertyValue('--zoom'), linee: document.querySelectorAll('.configura__linee .linea__tratto').length, file: document.querySelector('.configura__vesti img')?.getAttribute('src') || '', velo: velo ? +getComputedStyle(velo).opacity : -1, veloZoom: velo ? getComputedStyle(velo).transform !== 'none' : false };
-      });
-      controlla('entrando in una misura: zoom sulla zona e tratteggio', z.aperta === 'giro_collo' && z.zoom.includes('scale') && z.linee > 0, `${z.zoom}, ${z.linee} tratti`);
-      controlla('la camicia è velata (più trasparente), con lo stesso zoom', Math.abs(z.velo - 0.6) < 0.03 && z.veloZoom, JSON.stringify(z));
-      const fz = await scartoFerma(page, { collo: 'francese', taschino: true, iniziali: TUTTO.iniziali });
-      controlla('nello zoom i pezzi sono in vista e allineati sopra la camicia nitida', fz.s.visibile && fz.max <= 0.5 && fz.lettere <= 0.5, `${fz.max.toFixed(3)} punti, lettere ${fz.lettere.toFixed(2)}`);
-      controlla('nello zoom il collo è nel file grande', /-4\.webp/.test(z.file), z.file.split('/').pop());
-      await foto(page, `${sigla}-zoom-collo`);
-      // uscita
-      await page.evaluate(() => document.activeElement?.blur());
-      await page.waitForTimeout(1600);
-      const via = await page.evaluate(() => { const p = document.querySelector('.configura__palco'); return { aperta: p.dataset.guidaAperta, zoom: p.style.getPropertyValue('--zoom'), ferma: 'guidaFerma' in p.dataset, velo: +getComputedStyle(document.querySelector('.configura__velo')).opacity }; });
-      controlla('uscendo, lo zoom torna indietro, il velo va via e la camicia riparte', !via.aperta && !via.zoom && !via.ferma && via.velo < 0.02, JSON.stringify(via));
-      // una misura che gira la camicia: i pezzi davanti non si vedono
-      // (sull'anteprima vera il retro e i video del giro arrivano dalla rete: si aspetta il giro, non un tempo fisso)
-      await page.focus('.misura[data-guida="spalla"] input');
-      await page.waitForFunction(() => 'girata' in document.querySelector('.configura__palco').dataset, null, { timeout: 15000 }).catch(() => {});
-      await page.waitForTimeout(2600);
-      const dietro = await page.evaluate(() => ({ girata: 'girata' in document.querySelector('.configura__palco').dataset, opacita: getComputedStyle(document.querySelector('.configura__vesti')).opacity }));
-      controlla('girata di spalle, i pezzi davanti non si vedono', dietro.girata && dietro.opacita === '0', JSON.stringify(dietro));
-      await page.focus('.misura[data-guida="torace"] input');
-      await page.waitForFunction(() => !('girata' in document.querySelector('.configura__palco').dataset), null, { timeout: 15000 }).catch(() => {});
-      await page.waitForTimeout(600);
-      const davanti = await page.evaluate(() => ({ girata: 'girata' in document.querySelector('.configura__palco').dataset, opacita: getComputedStyle(document.querySelector('.configura__vesti')).opacity }));
-      controlla('di nuovo davanti, tornano', !davanti.girata && davanti.opacita === '1', JSON.stringify(davanti));
-      await page.evaluate(() => document.activeElement?.blur());
-      await page.waitForTimeout(1500);
       // il cambio: il collo nuovo compare sopra il vecchio, che resta finché l'altro non è comparso
       await page.evaluate(() => { let n = 0; while (window.__camicia.passo(16.67) && n++ < 3000); });
       await manda(page, { ...TUTTO, collo: 'coreano' });
@@ -294,25 +263,6 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     controlla('anche mentre dondola', r1.uguale && !!r1.mossa && r1.scarto <= 0.5, `${r1.scarto?.toFixed(3)} punti`);
     await page.evaluate(() => { let n = 0; while (window.__camicia.passo(16.67) && n++ < 3000); });
     await foto(page, `${sigla}-ferma`);
-    // il riquadro con lo zoom sopra un campo di misura: dentro ci sono i pezzi scelti, e il velo
-    await page.evaluate(() => document.querySelector('.misura[data-guida="giro_collo"]').scrollIntoView({ block: 'center' }));
-    await page.waitForTimeout(300);
-    await page.tap('.misura[data-guida="giro_collo"] input').catch(() => page.focus('.misura[data-guida="giro_collo"] input'));
-    await page.waitForTimeout(1500);
-    const l = await page.evaluate(() => {
-      const c = document.querySelector('.misura-lente');
-      if (!c || c.hidden) return { manca: true };
-      const g = c.querySelector('.misura-lente__vesti'), im = g?.querySelector('image');
-      const velo = [...c.querySelectorAll('svg > image')].find((x) => /parete/.test(x.getAttribute('href') || ''));
-      return { immagine: im ? [im.getAttribute('href').split('/').pop().split('?')[0], +im.getAttribute('x'), +im.getAttribute('y'), +im.getAttribute('width'), +im.getAttribute('height')] : null, lettere: g?.querySelector('text:last-child')?.textContent, tratti: c.querySelectorAll('.linea__tratto').length, velo: velo ? +velo.getAttribute('opacity') : -1, tinta: c.querySelectorAll('canvas').length };
-    });
-    const [x0, y0, x1, y1] = D.colli.francese.riquadro;
-    controlla('sul telefono il riquadro con lo zoom ha il tratteggio e il velo', !l.manca && l.tratti > 0 && Math.abs(l.velo - 0.6) < 0.01, JSON.stringify({ tratti: l.tratti, velo: l.velo }));
-    controlla('nel riquadro ci sono il collo scelto, al suo punto, e le iniziali', !!l.immagine && l.immagine[0].startsWith('collo-francese-') && l.immagine[1] === x0 && l.immagine[2] === y0 && l.immagine[3] === x1 - x0 && l.immagine[4] === y1 - y0 && l.lettere === 'NP', JSON.stringify(l.immagine));
-    await foto(page, `${sigla}-riquadro-collo`);
-    await page.evaluate(() => document.activeElement?.blur());
-    await page.waitForTimeout(400);
-    controlla('uscendo il riquadro sparisce', await page.evaluate(() => !document.querySelector('.misura-lente') || document.querySelector('.misura-lente').hidden));
     controlla('la pagina non si allarga', (await larga(page)) === opzioni.viewport.width, `${await larga(page)}`);
     controlla('nessun errore', a.errori.length === 0, a.errori.join(' | '));
     await a.contesto.close();
@@ -333,13 +283,6 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     await page.waitForTimeout(80);
     const subito = await page.evaluate(() => [...document.querySelectorAll('.configura__vesti .vesti__posto--collo img')].map((im) => im.getAttribute('src').split('/').pop().split('?')[0]));
     controlla(`${nome}: un collo nuovo prende subito il posto del vecchio`, subito.length === 1 && subito[0].startsWith('collo-coreano'), JSON.stringify(subito));
-    if (nome.startsWith('computer')) {
-      await page.focus('.misura[data-guida="torace"] input');
-      await page.waitForTimeout(300);
-      const z = await page.evaluate(() => document.querySelector('.configura__palco').style.getPropertyValue('--zoom'));
-      controlla(`${nome}: lo zoom sulla misura c'è lo stesso`, z.includes('scale'), z);
-      await foto(page, 'ridotto-zoom-torace');
-    }
     controlla(`${nome}: nessun errore`, a.errori.length === 0, a.errori.join(' | '));
     await a.contesto.close();
   }
@@ -434,16 +377,6 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     s = await page.evaluate(() => ({ tele: document.querySelectorAll('canvas.vesti__tinta').length, chiave: window.__vesti.stato.stoffa?.chiave }));
     controlla(`${modo}: una tela per livello, senza tele rimaste appese (con il collo francese nella chiave)`, s.tele === 2 && /collo:francese/.test(s.chiave), JSON.stringify(s));
     await foto(page, `tinta-${modo.split(' ')[0]}-tasca-polsini`);
-    // la guida alle misure: la tinta si toglie (camicia bianca di riferimento, velata) e poi torna
-    await page.focus('.misura[data-guida="torace"] input');
-    await page.waitForTimeout(2200);
-    const inGuida = await page.evaluate(() => ({ tinta: +getComputedStyle(document.querySelector('.configura__vesti .vesti__posto--stoffa')).opacity, velo: +getComputedStyle(document.querySelector('.configura__velo')).opacity, pezzi: document.querySelectorAll('.configura__vesti img.vesti__pezzo').length }));
-    controlla(`${modo}: nella guida alle misure la tinta si toglie e restano i pezzi bianchi, velati`, inGuida.tinta < 0.02 && inGuida.velo > 0.4 && inGuida.pezzi >= 2, JSON.stringify(inGuida));
-    await foto(page, `tinta-${modo.split(' ')[0]}-guida`);
-    await page.evaluate(() => document.activeElement?.blur());
-    await page.waitForTimeout(2200);
-    const dopo = await page.evaluate(() => +getComputedStyle(document.querySelector('.configura__vesti .vesti__posto--stoffa')).opacity);
-    controlla(`${modo}: chiusa la guida la tinta torna`, dopo > 0.98, String(dopo));
     // un tessuto che non c'è: la camicia torna bianca, con il suo collo e il suo taschino
     await manda(page, { tessuto: 'zzz', taschino: true, collo: 'francese' });
     controlla(`${modo}: con un tessuto senza campione la camicia torna bianca`, await tinta(page, 0), JSON.stringify(await page.evaluate(() => window.__vesti.stato.stoffa?.chiave)));
@@ -684,48 +617,57 @@ function proietta({ telefono, ferma: [L, T, W, H] }) {
     controlla('colli del 28 tinti: nessun errore', a.errori.length === 0, a.errori.join(' | '));
     await a.contesto.close();
   }
-  {
-    // Dalla seconda revisione del 26: nei campi di spalle (spalla, lunghezza dietro) la camicia tinta si scioglie PRIMA
-    // del giro (il filmato è della camicia bianca: partendo subito la tinta spariva di colpo), e uscendo il velo resta
-    // finché la camicia non è di nuovo di fronte; solo allora velo e tinta si scambiano, in dissolvenza (prima: due
-    // secondi di camicia bianca piena e la tinta che tornava di colpo). In un browser senza la scheda grafica finta:
-    // con quella, dopo lo zoom, le dissolvenze non avanzano e i numeri non dicono nulla.
-    const altro = await chromium.launch();
-    const contesto = await altro.newContext({ viewport: { width: 1440, height: 900 } });
+  // Il passo Misure (dal 2026-12-04): lì la camicia è stesa su un tavolo, quella bianca di riferimento vista dall'alto.
+  // Collo, taschino, iniziali e tessuto scelti non si vedono, e tornano quando si torna a Camicia. (Zoom, linee, giro
+  // sul tavolo e film li controlla tools/prova-misure.js.)
+  console.log('Nel passo Misure la camicia scelta lascia il posto a quella stesa sul tavolo');
+  for (const [nome, opzioni] of [COMPUTER[0], TELEFONO[0]]) {
+    const contesto = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opzioni });
     const page = await contesto.newPage();
-    await page.addInitScript(() => {
-      window.__log = []; let ultimo = '';
-      window.__azzera = () => { window.__log.length = 0; ultimo = ''; };       // (lo stato di adesso si riscrive subito)
-      setInterval(() => {
-        const q = document.querySelector('.configura__palco'); if (!q) return;
-        const op = (s) => { const e = q.querySelector(s); return e ? +(+getComputedStyle(e).opacity).toFixed(2) : -1; };
-        const v = { girata: 'girata' in q.dataset, ferma: 'guidaFerma' in q.dataset, tinta: op('.configura__vesti .vesti__posto--stoffa'), velo: op('.configura__velo') };
-        const s = JSON.stringify(v);
-        if (s !== ultimo) { ultimo = s; window.__log.push(v); }
-      }, 30);
-    });
-    await page.goto(PAGINA + '&rigida', { waitUntil: 'networkidle' });
+    const errori = [];
+    page.on('console', (m) => { if (m.type() === 'error') errori.push(m.text()); });
+    page.on('pageerror', (e) => errori.push(String(e)));
+    await page.goto(MISURE + '&rigida', { waitUntil: 'networkidle' });
     await pronta(page);
-    await manda(page, { tessuto: SCURO });
+    await manda(page, { ...TUTTO, tessuto: SCURO });
     const tinta_ok = await tinta(page);
-    await posata(page); await page.waitForTimeout(800);
-    await page.evaluate(() => window.__azzera());
-    await page.focus('.misura[data-guida="spalla"] input');
-    await page.waitForFunction(() => 'girata' in document.querySelector('.configura__palco').dataset, null, { timeout: 15000 }).catch(() => {});
-    await page.waitForTimeout(3500);
-    const entrata = await page.evaluate(() => window.__log.slice());
-    const alGiro = entrata.find((v) => v.girata);
-    controlla('campo di spalle: la tinta si scioglie prima che la camicia si giri', tinta_ok && !!alGiro && entrata.filter((v) => !v.girata).some((v) => v.tinta > 0.2 && v.tinta < 0.8) && entrata.filter((v) => !v.girata).at(-1).tinta <= 0.12, JSON.stringify(entrata.filter((v) => !v.girata).slice(-3)));
-    await page.evaluate(() => window.__azzera());
-    await page.waitForTimeout(80);
-    await page.evaluate(() => document.activeElement.blur());
-    await page.waitForFunction(() => !('guidaFerma' in document.querySelector('.configura__palco').dataset), null, { timeout: 20000 }).catch(() => {});
-    await page.waitForTimeout(600);
-    const uscita = await page.evaluate(() => window.__log.slice());
-    const diSpalle = uscita.filter((v) => v.girata), poi = uscita.filter((v) => !v.girata && v.ferma), ripresa = uscita.find((v) => !v.girata && !v.ferma);
-    controlla('uscendo da un campo di spalle il velo resta finché la camicia non si è rigirata', diSpalle.length > 0 && diSpalle.every((v) => v.velo >= 0.4 && v.tinta <= 0.05), JSON.stringify(diSpalle.slice(-2)));
-    controlla('poi velo e tinta si scambiano in dissolvenza, e solo dopo la camicia riparte', poi.some((v) => v.tinta > 0.15 && v.tinta < 0.9) && !!ripresa && ripresa.tinta >= 0.9 && ripresa.velo <= 0.1, JSON.stringify({ poi: poi.slice(0, 3), ripresa }));
-    await altro.close();
+    await posata(page); await page.waitForTimeout(700);
+    const palco = () => page.evaluate(() => {
+      const p = document.querySelector('.configura__palco'), tavola = p.querySelector('.configura__tavola'), lente = document.querySelector('.misura-lente:not([hidden])');
+      const op = (q) => { const e = p.querySelector(q); return e ? +(+getComputedStyle(e).opacity).toFixed(2) : -1; };
+      return { su: 'sulTavolo' in p.dataset, tavola: !!tavola && !tavola.hidden, vesti: op('.configura__vesti'), stoffa: op('.configura__vesti .vesti__posto--stoffa'), posa: getComputedStyle(p.querySelector('.configura__posa') || document.body).visibility,
+        aperta: p.dataset.guidaAperta || '', zoom: p.style.getPropertyValue('--zoom'), linee: p.querySelectorAll('.configura__linee .linea__tratto').length,
+        lente: lente ? { tratti: lente.querySelectorAll('.linea__tratto').length, vestiti: !!lente.querySelector('.misura-lente__vesti, canvas'), foto: lente.querySelector('svg > image')?.getAttribute('href') || '' } : null };
+    });
+    const sul = await palco();
+    controlla(`${nome}: nel passo Misure c'è la camicia stesa sul tavolo; quella scelta (pezzi e tessuto) non si vede e non dondola`, tinta_ok && sul.su && sul.tavola && sul.vesti === 0 && sul.posa === 'hidden', JSON.stringify(sul));
+    await foto(page, `tavolo-${nome.split(' ')[0]}`);
+    if (nome.startsWith('computer')) {
+      await page.focus('.misura[data-guida="torace"] input');
+      await page.waitForTimeout(2200);
+      const z = await palco();
+      controlla(`${nome}: entrando in una misura zoom e tratteggio sono sulla camicia stesa, sempre senza i pezzi scelti`, z.aperta === 'torace' && z.zoom.includes('scale') && z.linee > 0 && z.vesti === 0, JSON.stringify(z));
+    } else {
+      await page.evaluate(() => document.querySelector('.misura[data-guida="giro_collo"]').scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(300);
+      await page.tap('.misura[data-guida="giro_collo"] input').catch(() => page.focus('.misura[data-guida="giro_collo"] input'));
+      await page.waitForTimeout(1600);
+      const l = (await palco()).lente;
+      controlla(`${nome}: il riquadro con lo zoom mostra la camicia sul tavolo con il tratteggio, senza i pezzi scelti`, !!l && l.tratti > 0 && !l.vestiti && /\/tavolo\//.test(l.foto), JSON.stringify(l));
+      await foto(page, `tavolo-${nome.split(' ')[0]}-riquadro`);
+    }
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(500);
+    // via dalle misure
+    await page.evaluate(() => document.querySelector('[data-indietro]').click());
+    await page.waitForFunction(() => { const d = document.querySelector('.configura__palco').dataset; return !('sulTavolo' in d) && !('viaDalTavolo' in d) && !('guidaFerma' in d); }, null, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(800);
+    const poi = await palco();
+    const f = await scartoFerma(page, { collo: 'francese', taschino: true, iniziali: TUTTO.iniziali });
+    controlla(`${nome}: tornando a Camicia il tavolo sparisce e la camicia scelta è di nuovo lì, tinta, con i pezzi al loro punto`, !poi.su && !poi.tavola && poi.vesti === 1 && poi.stoffa > 0.98 && poi.posa === 'visible' && !poi.zoom && !poi.lente && f.max <= 0.5 && f.lettere <= 0.5, JSON.stringify({ ...poi, scarto: f.max, lettere: f.lettere }));
+    controlla(`${nome}: la pagina non si allarga`, (await larga(page)) === opzioni.viewport.width);
+    controlla(`${nome}: nessun errore`, errori.length === 0, errori.join(' | '));
+    await contesto.close();
   }
   // le iniziali: il corsivo inglese (proprietario, 2026-11-27) e il filo del colore scelto dal cliente
   {

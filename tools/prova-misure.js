@@ -1,8 +1,9 @@
-// Controlla la guida alle misure del configuratore (src/configuratore/guida.js, proprietario 2026-11-21 e 22): la
-// finestra dei passi che si apre a ogni visita; entrando in un campo di misura la camicia che si ferma, lo zoom sulla
-// zona e il tratteggio blu sottile (public/camicia/guide.json), il giro sul retro per spalla e lunghezza dietro, la
-// frase sotto il campo; sul telefono e sul tablet il riquadro con lo zoom sopra il campo; le tre misure dello zoom
-// (?zoom=a|b|c), la rete lenta, il movimento ridotto e la pagina senza JavaScript.
+// Controlla la guida alle misure del configuratore (src/configuratore/guida.js, proprietario 2026-11-21 e 22, e dal
+// 2026-12-04 sul tavolo): passando da Camicia a Misure la camicia lascia la gruccia e si stende su un tavolo, vista
+// dall'alto (un film; poi la finestra dei passi); entrando in un campo di misura lo zoom sulla zona e il tratteggio blu
+// da punto a punto (public/camicia/tavolo/guide.json), la camicia che si gira sul tavolo per spalla e lunghezza dietro;
+// sul telefono e sul tablet il riquadro con lo zoom sopra il campo; tornando a Camicia la camicia è di nuovo appesa; le
+// tre misure dello zoom (?zoom=a|b|c), la rete lenta, il movimento ridotto e la pagina senza JavaScript.
 //
 //   node tools/prova-misure.js [indirizzo del sito, senza barra finale] [cartella per le schermate]
 //
@@ -47,10 +48,170 @@ const FORMATI = [
   // ci sono le linee e il retro? (se il build non li ha trovati, le «i» mostrano solo la frase)
   const sonda = await nuovo();
   await sonda.page.goto(PAGINA + '&senza-passi', { waitUntil: 'domcontentloaded' });
-  const dati = await sonda.page.evaluate(() => { const p = document.querySelector('.configura__palco').dataset; return { guide: !!p.guide, dietro: !!p.dietro, giro: !!p.giro }; });
+  const dati = await sonda.page.evaluate(() => { let t = {}; try { t = JSON.parse(document.querySelector('.configura__palco').dataset.tavolo || '{}'); } catch { /* resta vuoto */ } return { guide: !!t.guide, davanti: !!t.davanti, dietro: !!t.dietro, giro: !!t.giro, stendi: !!t.stendi, nitida: !!t.nitida, vuoto: !!t.vuoto, ombra: t.ombra || '' }; });
   await sonda.contesto.close();
-  console.log(`linee ${dati.guide ? 'presenti' : 'ASSENTI'}, retro ${dati.dietro ? 'presente' : 'ASSENTE'}, giro ${dati.giro ? 'presente' : 'ASSENTE'}`);
-  controlla('il build ha trovato le linee, la camicia da dietro e il giro', dati.guide && dati.dietro && dati.giro, JSON.stringify(dati));
+  console.log(`tavolo ${dati.davanti ? 'presente' : 'ASSENTE'}, linee ${dati.guide ? 'presenti' : 'ASSENTI'}, retro ${dati.dietro ? 'presente' : 'ASSENTE'}, giro ${dati.giro ? 'presente' : 'ASSENTE'}, film ${dati.stendi ? 'presente' : 'ASSENTE'}`);
+  controlla('il build ha trovato la camicia sul tavolo (davanti, dietro, da vicino, tavolo vuoto), le linee, il giro e il film', dati.davanti && dati.guide && dati.dietro && dati.giro && dati.stendi && dati.nitida && dati.vuoto, JSON.stringify(dati));
+
+  // ---------------------------------------------------------------- 0. da Camicia a Misure: la camicia sul tavolo
+  // (proprietario, 2026-12-04: «crea un animazione che avviene quando passo da CAMICIA a MISURE: compare un tavolo di
+  // legno… la camicia si poggia sopra senza gruccia, vista dall'alto»; «Animazione, poi finestra»)
+  console.log('Da Camicia a Misure: la camicia si stende sul tavolo');
+  const CONFIGURATORE = base + '/camicie-su-misura/configuratore/';
+  const TELEFONO = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
+  const scegliTessuto = async (page, dito = false) => {
+    await page.locator('#campo-tessuto').scrollIntoViewIfNeeded();
+    if (dito) await page.locator('#campo-tessuto').tap(); else await page.click('#campo-tessuto');
+    await page.waitForSelector('#finestra-tessuti[open]');
+    await page.waitForTimeout(400);   // (per un attimo dopo l'apertura i clic non contano)
+    await page.locator('#finestra-tessuti .campione:not([hidden])').nth(3).click();
+    await page.click('#finestra-tessuti [data-conferma]');
+    await page.waitForTimeout(500);
+  };
+  const avanti = (page, dito = false) => (dito ? page.locator('[data-avanti]').tap() : page.click('[data-avanti]'));
+  const indietro = (page, dito = false) => (dito ? page.locator('[data-indietro]').tap() : page.click('[data-indietro]'));
+  // che cosa c'è sul palco, come lo vede chi guarda
+  const palcoOra = (page) => page.evaluate(() => {
+    const pal = document.querySelector('.configura__palco'), vis = (x) => !!x && !x.hidden && getComputedStyle(x).visibility !== 'hidden' && Number(getComputedStyle(x).opacity) > 0.01;
+    const film = document.querySelector('.configura__stendi'), tavola = document.querySelector('.configura__tavola'), vesti = document.querySelector('.configura__vesti');
+    const r = pal.getBoundingClientRect(), titolo = document.querySelector('#passo-misure .passo__titolo')?.getBoundingClientRect();
+    return { su: 'sulTavolo' in pal.dataset, film: vis(film), tempo: film ? Math.round(film.currentTime * 100) / 100 : -1, tavola: vis(tavola), vesti: vesti ? Math.round(Number(getComputedStyle(vesti).opacity) * 100) / 100 : -1,
+      pezzi: getComputedStyle(document.querySelector('.configura__posa') || document.body).visibility !== 'hidden', finestra: document.getElementById('come-misurare').open, passo: document.querySelector('.passo:not([hidden])')?.dataset.passo,
+      palcoInCima: r.top > -30 && r.top < innerHeight * 0.4, titolo: titolo ? Math.round(titolo.top) : null, fondo: getComputedStyle(document.querySelector('.configura')).backgroundColor, largo: document.documentElement.scrollWidth <= innerWidth };
+  });
+  // un campione ogni 150 ms, finché `basta` non dice di sì (o per `quanti` campioni)
+  const segui = async (page, quanti, basta = () => false) => { const c = []; for (let k = 0; k < quanti; k++) { await page.waitForTimeout(150); const s = await palcoOra(page); c.push(s); if (basta(s)) break; } return c; };
+  const corto = (c) => JSON.stringify(c.map((s) => `${s.su ? 'T' : '-'}${s.film ? 'F' + s.tempo : ''}${s.tavola ? 'I' : ''}${s.finestra ? 'W' : ''}`).join(' '));
+  const mossa = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.configura__posa') || document.body).visibility !== 'hidden' && ([...document.querySelectorAll('.configura__posa img')].some((x) => x.style.transform && x.style.transform !== 'none') || !!document.querySelector('canvas.configura__onda')));
+  {
+    const a = await nuovo(), { page } = a;
+    await page.goto(CONFIGURATORE, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await scegliTessuto(page);
+    const appesa = await palcoOra(page);
+    await avanti(page);
+    const c = await segui(page, 45, (s) => s.finestra);
+    const durante = c.filter((s) => s.film), ultimo = c[c.length - 1];
+    controlla('computer: «Continua» porta alle misure e parte il film (la camicia lascia la gruccia e si stende sul tavolo), senza la finestra sopra', c[0].passo === 'misure' && durante.length >= 3 && durante.every((s) => s.su && !s.finestra) && durante[durante.length - 1].tempo > durante[0].tempo, corto(c));
+    controlla('computer: finito il film resta la camicia stesa (immagine ferma), quella appesa non si vede, e solo allora si apre la finestra dei passi', ultimo.finestra && ultimo.su && ultimo.tavola && !ultimo.film && ultimo.vesti < 0.01 && !ultimo.pezzi, JSON.stringify(ultimo));
+    await foto(page, 'tavolo-computer-finestra');
+    await page.click('#come-misurare button[value="inizia"]');
+    await page.waitForTimeout(900);
+    const dopo = await palcoOra(page);
+    controlla('computer: chiusa la finestra la camicia è sul tavolo, e la pagina accanto ha preso il colore del legno in ombra', dopo.su && dopo.tavola && !dopo.finestra && dopo.fondo !== appesa.fondo && dopo.largo, JSON.stringify({ prima: appesa.fondo, dopo }));
+    await foto(page, 'tavolo-computer');
+    // indietro: di nuovo appesa. E avanti un'altra volta: il film sì, la finestra no
+    await indietro(page);
+    await page.waitForTimeout(1900);
+    const tornata = await palcoOra(page);
+    controlla('computer: «Indietro» riappende la camicia: niente tavolo, la camicia scelta di nuovo in vista, la pagina torna blu', tornata.passo === 'camicia' && !tornata.su && !tornata.tavola && !tornata.film && tornata.vesti > 0.99 && tornata.pezzi && tornata.fondo === appesa.fondo, JSON.stringify(tornata));
+    await avanti(page);
+    const c2 = await segui(page, 30);
+    controlla('computer: la seconda volta il film si rivede e la finestra non si riapre', c2.some((s) => s.film) && c2.every((s) => !s.finestra) && c2[c2.length - 1].tavola && !c2[c2.length - 1].film, corto(c2));
+    // in fretta: «Continua» e subito «Indietro», a film appena partito
+    await indietro(page);
+    await page.waitForTimeout(1900);
+    await avanti(page);
+    await page.waitForTimeout(350);
+    await indietro(page);
+    await page.waitForTimeout(3600);
+    const fretta = await palcoOra(page);
+    await page.mouse.move(420, 450); await page.mouse.move(600, 470, { steps: 8 });
+    await page.waitForTimeout(400);
+    controlla('computer: «Continua» e subito «Indietro», a film appena partito: la camicia resta appesa (niente tavolo, niente finestra) e risponde alla mano', fretta.passo === 'camicia' && !fretta.su && !fretta.tavola && !fretta.film && !fretta.finestra && fretta.pezzi && await mossa(page), JSON.stringify(fretta));
+    // ricaricando sul passo Misure la camicia è già sul tavolo: nessun film
+    await avanti(page);
+    await page.waitForTimeout(3600);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const c3 = await segui(page, 16);
+    controlla('computer: ricaricando sul passo Misure la camicia è già sul tavolo, senza film', c3.every((s) => !s.film) && c3[c3.length - 1].su && c3[c3.length - 1].tavola && c3[c3.length - 1].passo === 'misure', corto(c3));
+    controlla('computer, tavolo: nessun errore, nessun file mancante', a.errori.length === 0 && a.rotte.length === 0, [...a.errori, ...a.rotte].join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  {
+    // chi torna indietro prima che il film finisca non ha visto la finestra dei passi: la trova la volta dopo
+    const a = await nuovo(), { page } = a;
+    await page.goto(CONFIGURATORE, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await scegliTessuto(page);
+    await avanti(page);
+    await page.waitForTimeout(400);
+    await indietro(page);
+    await page.waitForTimeout(3600);
+    const saltata = await palcoOra(page);
+    await avanti(page);
+    const c = await segui(page, 45, (s) => s.finestra);
+    controlla('computer: tornando indietro a film in corso la finestra dei passi non si apre sulla camicia appesa; si apre la volta dopo, a film finito', !saltata.finestra && !saltata.su && saltata.passo === 'camicia' && c[c.length - 1].finestra && c[c.length - 1].tavola, JSON.stringify(saltata) + ' ' + corto(c));
+    await a.contesto.close();
+  }
+  {
+    // telefono: il film si guarda sulla camicia, in cima alla pagina; poi la finestra, poi di nuovo il riquadro
+    const a = await nuovo(TELEFONO), { page } = a;
+    await page.goto(CONFIGURATORE, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(800);
+    await scegliTessuto(page, true);
+    const blu = (await palcoOra(page)).fondo;
+    await avanti(page, true);
+    const c = await segui(page, 55, (s) => s.finestra);
+    const durante = c.filter((s) => s.film && s.tempo > 0.15), ultimo = c[c.length - 1];
+    controlla('telefono: «Continua» porta la pagina sulla camicia e lì si vede il film; poi la finestra dei passi', durante.length >= 3 && durante.every((s) => s.palcoInCima && !s.finestra) && ultimo.finestra && ultimo.tavola && !ultimo.film, corto(c) + ' ' + JSON.stringify(durante.map((s) => s.palcoInCima)));
+    await foto(page, 'tavolo-telefono-finestra');
+    await page.locator('#come-misurare button[value="inizia"]').tap();
+    await page.waitForTimeout(1600);
+    const dopo = await palcoOra(page);
+    controlla('telefono: chiusa la finestra la pagina torna al riquadro, sul titolo delle misure; la pagina resta blu e non si allarga', dopo.titolo > 0 && dopo.titolo < 844 * 0.6 && dopo.su && dopo.fondo === blu && dopo.largo, JSON.stringify(dopo));
+    await foto(page, 'tavolo-telefono');
+    await indietro(page, true);
+    await page.waitForTimeout(1700);
+    await avanti(page, true);
+    const c2 = await segui(page, 16);
+    const fine = c2[c2.length - 1];
+    controlla('telefono: la seconda volta niente film né finestra: la camicia è già sul tavolo e la pagina resta sul riquadro', c2.every((s) => !s.film && !s.finestra) && fine.su && fine.tavola && fine.titolo > 0 && fine.titolo < 844 * 0.6, corto(c2) + ' ' + fine.titolo);
+    controlla('telefono, tavolo: nessun errore, nessun file mancante', a.errori.length === 0 && a.rotte.length === 0, [...a.errori, ...a.rotte].join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  {
+    // movimento ridotto: nessun film
+    const a = await nuovo({ reducedMotion: 'reduce' }), { page } = a;
+    await page.goto(CONFIGURATORE, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await scegliTessuto(page);
+    await avanti(page);
+    const c = await segui(page, 10);
+    const fine = c[c.length - 1];
+    controlla('movimento ridotto: da Camicia a Misure nessun film: la camicia è subito sul tavolo e la finestra si apre', c.every((s) => !s.film) && fine.su && fine.tavola && fine.finestra, corto(c));
+    await a.contesto.close();
+  }
+  {
+    // il film che non arriva (rete lenta): dopo un attimo c'è la camicia già stesa, e la finestra si apre lo stesso
+    const a = await nuovo(), { page } = a;
+    await page.route(/\/camicia\/tavolo\/stendi.*\.mp4/, async (r) => { await new Promise((f) => setTimeout(f, 12000)); await r.continue().catch(() => {}); });
+    await page.goto(CONFIGURATORE, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await scegliTessuto(page);
+    await avanti(page);
+    const c = await segui(page, 30, (s) => s.finestra);
+    const fine = c[c.length - 1];
+    controlla('computer, film che non arriva: entro tre secondi c\'è la camicia già stesa e la finestra si apre', fine.finestra && fine.su && fine.tavola && c.length <= 22, corto(c));
+    await a.contesto.close();
+  }
+  {
+    // il tavolo che non arriva affatto: la camicia resta appesa, il passo Misure si usa lo stesso (senza linee)
+    const a = await nuovo(), { page } = a;
+    await page.route(/\/camicia\/tavolo\/davanti.*\.webp/, (r) => r.abort());
+    await page.goto(CONFIGURATORE + '?senza-passi', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await scegliTessuto(page);
+    await avanti(page);
+    await page.waitForTimeout(5200);
+    const s = await palcoOra(page);
+    await page.click('#campo-torace');
+    await page.keyboard.type('54');
+    await page.waitForTimeout(1500);
+    const scritto = await page.evaluate(() => ({ valore: document.getElementById('campo-torace').value, tratti: document.querySelectorAll('.configura__linee .linea__tratto').length, zoom: document.querySelector('.configura__palco').style.getPropertyValue('--zoom') }));
+    controlla('computer, tavolo che non arriva: la camicia resta appesa com\'è stata scelta, e nei campi si scrive lo stesso (senza linee né zoom a vuoto)', s.passo === 'misure' && !s.su && !s.tavola && !s.film && s.vesti > 0.99 && scritto.valore === '54' && scritto.tratti === 0 && !scritto.zoom, JSON.stringify({ ...s, ...scritto }));
+    await a.contesto.close();
+  }
 
   // ---------------------------------------------------------------- 1. la finestra dei passi
   console.log('La finestra dei passi');
@@ -60,9 +221,9 @@ const FORMATI = [
     await page.waitForTimeout(700);
     const s = await page.evaluate(() => {
       const d = document.getElementById('come-misurare'), r = d.querySelector('.finestra__corpo').getBoundingClientRect();
-      return { aperta: d.open, passi: [...d.querySelectorAll('li')].map((x) => x.textContent.trim()), fuoco: document.activeElement?.textContent.trim(), dentro: r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1, h1: document.querySelectorAll('h1').length, largo: document.documentElement.scrollWidth <= innerWidth, viva: 'viva' in document.querySelector('.configura__palco').dataset };
+      return { aperta: d.open, passi: [...d.querySelectorAll('li')].map((x) => x.textContent.trim()), fuoco: document.activeElement?.textContent.trim(), dentro: r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1, h1: document.querySelectorAll('h1').length, largo: document.documentElement.scrollWidth <= innerWidth, tavolo: 'sulTavolo' in document.querySelector('.configura__palco').dataset && document.querySelector('.configura__tavola')?.hidden === false };
     });
-    controlla(`${nome}: entrando si apre la finestra con i quattro passi, «Inizia» ha il fuoco, sta tutta nello schermo`, s.aperta && s.passi.length === 4 && /camicia che ti sta meglio/.test(s.passi[0]) && /metro/.test(s.passi[2]) && /Inizia/i.test(s.fuoco || '') && s.dentro && s.h1 === 1 && s.largo, JSON.stringify(s));
+    controlla(`${nome}: aprendo la pagina sulle misure la camicia è già sul tavolo e si apre la finestra con i quattro passi, «Inizia» ha il fuoco, sta tutta nello schermo`, s.aperta && s.passi.length === 4 && /camicia che ti sta meglio/.test(s.passi[0]) && /metro/.test(s.passi[2]) && /Inizia/i.test(s.fuoco || '') && s.dentro && s.h1 === 1 && s.largo && (!dati.davanti || s.tavolo), JSON.stringify(s));
     await foto(page, `passi-${nome.replaceAll(' ', '-')}`);
     // sotto la finestra la camicia non saluta: il saluto parte quando la si chiude
     const prima = await page.evaluate(() => [...document.querySelectorAll('.configura__strati img')].map((x) => x.style.transform).join('|') + (document.querySelector('canvas.configura__onda') ? 'onda' : ''));
@@ -83,16 +244,17 @@ const FORMATI = [
     await a.contesto.close();
   }
   {
-    // il saluto della camicia aspetta la finestra (solo dove la camicia si muove: computer, tempo vero)
+    // sul tavolo la camicia è ferma: non saluta né sotto la finestra né quando si chiude, e non segue la mano
     const a = await nuovo(), { page } = a;
     await page.goto(PAGINA, { waitUntil: 'networkidle' });
-    const mossa = () => page.evaluate(() => [...document.querySelectorAll('.configura__posa img')].some((x) => x.style.transform && x.style.transform !== 'none'));
+    const mossa = () => page.evaluate(() => getComputedStyle(document.querySelector('.configura__posa') || document.body).visibility !== 'hidden' && [...document.querySelectorAll('.configura__posa img')].some((x) => x.style.transform && x.style.transform !== 'none'));
     await page.waitForTimeout(2500);
     const sotto = await mossa();
     await page.click('#come-misurare button[value="inizia"]');
     let poi = false;
-    for (let k = 0; k < 20 && !poi; k++) { await page.waitForTimeout(150); poi = await mossa(); }
-    controlla('computer: la camicia saluta quando la finestra si chiude, non sotto la finestra', !sotto && poi, JSON.stringify({ sotto, poi }));
+    await page.mouse.move(420, 450); await page.mouse.move(640, 470, { steps: 8 });
+    for (let k = 0; k < 10 && !poi; k++) { await page.waitForTimeout(150); poi = await mossa(); }
+    controlla('computer: sul tavolo la camicia è ferma, sotto la finestra e dopo, anche con il mouse sopra', !sotto && !poi, JSON.stringify({ sotto, poi }));
     await a.contesto.close();
   }
 
@@ -108,11 +270,13 @@ const FORMATI = [
     const unione = box.length ? { l: Math.min(...box.map((r) => r.left)), r: Math.max(...box.map((r) => r.right)), t: Math.min(...box.map((r) => r.top)), b: Math.max(...box.map((r) => r.bottom)) } : null;
     const k = svg ? svg.getBoundingClientRect().width / 1800 : 0;          // punti dello schermo per punto del fotogramma (zoom compreso)
     const spessore = visibili[0] ? Number(visibili[0].getAttribute('stroke-width')) * k : 0;
-    const ferma = document.querySelector('.configura__ferma'), retro = document.querySelector('.configura__retro');
+    const ferma = document.querySelector('.configura__tavola'), retro = document.querySelector('.configura__retro');
+    const velo = document.querySelector('.configura__velo');
     const dove = [...document.querySelectorAll('.misura__dove')].filter((x) => { const r = x.getBoundingClientRect(); return getComputedStyle(x).display !== 'none' && r.width > 2 && r.height > 2; }).map((x) => x.closest('.misura').dataset.guida);
     return {
       aperta: pal.dataset.guidaAperta, zoom: pal.style.getPropertyValue('--zoom'),
-      stessoZoom: !!svg && getComputedStyle(svg).transform === getComputedStyle(ferma).transform,
+      tavolo: 'sulTavolo' in pal.dataset && !!ferma && !ferma.hidden, velo: velo ? Math.round(Number(getComputedStyle(velo).opacity) * 100) / 100 : -1,
+      stessoZoom: !!svg && !!ferma && getComputedStyle(svg).transform === getComputedStyle(ferma).transform,
       tratti: tratti.length, lunghezza: Math.round(tratti.reduce((s, t) => s + t.getTotalLength(), 0)), spessore: Math.round(spessore * 100) / 100,
       inVista: !!unione && unione.l >= -1 && unione.t >= -1 && unione.b <= innerHeight + 1 && unione.r <= scheda.left + 2, unione: unione && Object.fromEntries(Object.entries(unione).map(([a, b]) => [a, Math.round(b)])),
       pezziNascosti: getComputedStyle(document.querySelector('.configura__posa') || document.body).visibility === 'hidden' || !document.querySelector('.configura__posa'),
@@ -136,8 +300,8 @@ const FORMATI = [
       prima = misura;
       const s = await stato(page, misura);
       const vuoleDietro = DIETRO.includes(misura);
-      controlla(`${nome}: campo ${misura}: zoom sulla camicia, tratteggio (2,25 punti) tutto in vista accanto al riquadro, nessuna frase sotto il campo${vuoleDietro ? ', camicia girata' : ''}`,
-        s.aperta === misura && s.zoom && s.stessoZoom && s.pezziNascosti && s.dove.length === 0 && (!dati.guide || (s.tratti >= 1 && s.lunghezza > 40 && s.inVista && s.spessore > 1.9 && s.spessore < 2.7)) && (!dati.dietro || s.dietro === vuoleDietro), JSON.stringify(s));
+      controlla(`${nome}: campo ${misura}: sul tavolo, zoom sulla camicia, tratteggio (2,25 punti) tutto in vista accanto al riquadro, nessuna frase sotto il campo${vuoleDietro ? ', camicia girata' : ''}`,
+        s.aperta === misura && s.zoom && s.stessoZoom && s.tavolo && s.pezziNascosti && s.dove.length === 0 && (!dati.guide || (s.tratti >= 1 && s.lunghezza > 40 && s.inVista && s.spessore > 1.9 && s.spessore < 2.7)) && (!dati.dietro || s.dietro === vuoleDietro), JSON.stringify(s));
       if (['torace', 'spalla', 'polso', 'lunghezza_manica'].includes(misura)) await foto(page, `palco-${nome.replaceAll(' ', '-')}-${misura}`);
     }
     // Tab: da una misura alla successiva, dello stesso lato, lo zoom scivola senza tornare indietro
@@ -151,15 +315,11 @@ const FORMATI = [
     await page.waitForTimeout(1500);
     const dopoTab = await stato(page);
     controlla(`${nome}: con Tab da torace alla misura dopo lo zoom scivola sulla zona nuova, senza tornare indietro`, campioni.every(Boolean) && dopoTab.aperta && dopoTab.aperta !== 'torace' && dopoTab.zoom && dopoTab.zoom !== zoomPrima && dopoTab.tratti >= 1, JSON.stringify({ aperta: dopoTab.aperta, vuoti: campioni.filter((x) => !x).length }));
-    // uscendo dalle misure: niente zoom, niente linea, di fronte; la camicia risponde di nuovo alla mano
-    await page.click('[data-passo="misure"] .passo__titolo');   // fuori dalle misure (i dati stanno in un altro passo)
+    // uscendo da un campo: niente zoom, niente linea, niente velo, di fronte; la camicia resta sul tavolo
+    await page.click('[data-passo="misure"] .passo__titolo');   // fuori dai campi delle misure
     await page.waitForTimeout(3600);
     const fuori = await stato(page);
-    controlla(`${nome}: uscendo dalle misure lo zoom torna indietro, la linea sparisce, la camicia è di fronte`, !fuori.aperta && !fuori.zoom && fuori.tratti === 0 && !fuori.dietro && !fuori.pezziNascosti && fuori.dove.length === 0, JSON.stringify(fuori));
-    await page.mouse.move(420, 450); await page.mouse.move(600, 470, { steps: 8 });
-    await page.waitForTimeout(400);
-    const risponde = await page.evaluate(() => [...document.querySelectorAll('.configura__posa img')].some((x) => x.style.transform && x.style.transform !== 'none') || !!document.querySelector('canvas.configura__onda'));
-    controlla(`${nome}: dopo la guida la camicia risponde di nuovo alla mano`, risponde);
+    controlla(`${nome}: uscendo da un campo lo zoom torna indietro, la linea e il velo spariscono, la camicia è di fronte, ancora sul tavolo`, !fuori.aperta && !fuori.zoom && fuori.tratti === 0 && !fuori.dietro && fuori.tavolo && fuori.pezziNascosti && fuori.velo <= 0.01 && fuori.dove.length === 0, JSON.stringify(fuori));
     // Esc nel campo chiude la guida; un clic sul campo la riapre
     await page.click('#campo-pancia');
     await page.waitForTimeout(2300);
@@ -176,6 +336,23 @@ const FORMATI = [
     const fretta = await stato(page);
     const gruppi = await page.evaluate(() => document.querySelectorAll('.configura__linee .linea').length);
     controlla(`${nome}: quattro campi di fila in fretta: resta l'ultimo, una linea sola, di fronte, con lo zoom`, fretta.aperta === 'polso' && (!dati.guide || gruppi === 1) && !fretta.dietro && !!fretta.zoom, JSON.stringify({ ...fretta, gruppi }));
+    // via dal passo Misure con un campo aperto, di spalle: la camicia torna appesa e risponde di nuovo alla mano
+    await page.click('#campo-spalla');
+    await page.waitForTimeout(3200);
+    await page.click('[data-indietro]');
+    await page.waitForTimeout(2600);
+    const appesa = await page.evaluate(() => {
+      const pal = document.querySelector('.configura__palco'), vis = (x) => !!x && !x.hidden && getComputedStyle(x).visibility !== 'hidden' && Number(getComputedStyle(x).opacity) > 0.01;
+      return { tavolo: 'sulTavolo' in pal.dataset, via: 'viaDalTavolo' in pal.dataset, ferma: 'guidaFerma' in pal.dataset, girata: 'girata' in pal.dataset, zoom: pal.style.getPropertyValue('--zoom'),
+        livelli: ['tavola', 'stendi', 'nitida', 'retro', 'giro'].filter((n) => [...document.querySelectorAll(`.configura__${n}`)].some((x) => vis(x) && !(n === 'nitida' && !x.classList.contains('configura__nitida--ritaglio')))),
+        linee: document.querySelectorAll('.configura__linee .linea__tratto').length, pezzi: getComputedStyle(document.querySelector('.configura__posa') || document.body).visibility !== 'hidden',
+        fondo: getComputedStyle(document.querySelector('.configura')).backgroundColor };
+    });
+    await page.mouse.move(420, 450); await page.mouse.move(600, 470, { steps: 8 });
+    await page.waitForTimeout(400);
+    const risponde = await page.evaluate(() => [...document.querySelectorAll('.configura__posa img')].some((x) => x.style.transform && x.style.transform !== 'none') || !!document.querySelector('canvas.configura__onda'));
+    controlla(`${nome}: tornando a Camicia da un campo di spalle il tavolo sparisce e la camicia è di nuovo appesa, di fronte`, !appesa.tavolo && !appesa.via && !appesa.ferma && !appesa.girata && !appesa.zoom && appesa.livelli.length === 0 && appesa.linee === 0 && appesa.pezzi, JSON.stringify(appesa));
+    controlla(`${nome}: tornata appesa, la camicia risponde di nuovo alla mano`, risponde);
     controlla(`${nome}: nessun errore, nessun file mancante`, a.errori.length === 0 && a.rotte.length === 0, [...a.errori, ...a.rotte].join(' | ').slice(0, 300));
     await a.contesto.close();
   }
@@ -193,7 +370,20 @@ const FORMATI = [
       scale[v || 'normale'] = Number((z.match(/scale\(([\d.]+)\)/) || [])[1] || 0);
       await a.contesto.close();
     }
-    controlla('?zoom=a, b, c: tre ingrandimenti diversi, dal più leggero al più forte (polso); senza niente, il forte', scale.a > 1 && scale.a <= 1.6 && scale.b > scale.a && scale.c > scale.b && scale.normale === scale.c, JSON.stringify(scale));
+    controlla('?zoom=a, b, c: tre ingrandimenti diversi, dal più leggero al più forte (polso); senza niente, il forte', scale.a > 1 && scale.a <= 1.9 && scale.b > scale.a && scale.c > scale.b && scale.normale === scale.c, JSON.stringify(scale));
+  }
+  {
+    // il velo sul tavolo: tre misure da provare (?velo=a niente, b leggero, c come sulla parete); senza niente, nessun velo
+    const veli = {};
+    for (const v of ['a', 'b', 'c', '']) {
+      const a = await nuovo(), { page } = a;
+      await page.goto(PAGINA + `&senza-passi${v ? '&velo=' + v : ''}`, { waitUntil: 'networkidle' });
+      await page.click('#campo-torace');
+      await page.waitForTimeout(2600);
+      veli[v || 'normale'] = (await stato(page)).velo;
+      await a.contesto.close();
+    }
+    controlla('?velo=a, b, c: niente, leggero (0,25), come sulla parete (0,6); senza niente, nessun velo', !dati.vuoto || (veli.a < 0.01 && Math.abs(veli.b - 0.25) < 0.03 && Math.abs(veli.c - 0.6) < 0.03 && veli.normale < 0.01), JSON.stringify(veli));
   }
   {
     // il campo aperto prima che arrivino i pezzi della camicia: quando arrivano, la camicia non saluta né segue la mano
@@ -213,7 +403,7 @@ const FORMATI = [
   {
     // la camicia da dietro che non arriva: il campo dopo fa il suo zoom lo stesso, uscendo la camicia risponde
     const a = await nuovo(), { page } = a;
-    await page.route(/\/camicia\/retro\/dietro.*\.webp/, async (r) => { await new Promise((f) => setTimeout(f, 15000)); await r.continue().catch(() => {}); });
+    await page.route(/\/camicia\/tavolo\/dietro.*\.webp/, async (r) => { await new Promise((f) => setTimeout(f, 15000)); await r.continue().catch(() => {}); });
     await page.goto(PAGINA + '&senza-passi', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
     await page.click('#campo-spalla');
@@ -222,19 +412,19 @@ const FORMATI = [
     await page.waitForTimeout(2500);
     const torace = await stato(page);
     controlla('computer, retro che non arriva: il campo del torace fa lo zoom e disegna la sua linea', torace.aperta === 'torace' && !!torace.zoom && torace.tratti >= 1, JSON.stringify(torace));
-    await page.click('[data-passo="misure"] .passo__titolo');   // fuori dalle misure (i dati stanno in un altro passo)
+    await page.click('[data-indietro]');                        // via dal passo Misure: la camicia torna appesa
     await page.waitForTimeout(2500);
     await page.mouse.move(420, 450); await page.mouse.move(640, 470, { steps: 8 });
     await page.waitForTimeout(300);
-    const risponde = await page.evaluate(() => [...document.querySelectorAll('.configura__posa img')].some((x) => x.style.transform && x.style.transform !== 'none') || !!document.querySelector('canvas.configura__onda'));
-    controlla('computer, retro che non arriva: uscendo dalle misure la camicia risponde alla mano', risponde);
+    const risponde = await page.evaluate(() => getComputedStyle(document.querySelector('.configura__posa') || document.body).visibility !== 'hidden' && ([...document.querySelectorAll('.configura__posa img')].some((x) => x.style.transform && x.style.transform !== 'none') || !!document.querySelector('canvas.configura__onda')));
+    controlla('computer, retro che non arriva: tornando a Camicia la camicia è appesa e risponde alla mano', risponde);
     await a.contesto.close();
   }
 
   {
     // da Spalla a una misura davanti mentre il retro si sta ancora scaricando: la camicia non deve girarsi dopo
     const a = await nuovo(), { page } = a;
-    await page.route(/\/camicia\/retro\/dietro.*\.webp/, async (r) => { await new Promise((f) => setTimeout(f, 2000)); await r.continue().catch(() => {}); });
+    await page.route(/\/camicia\/tavolo\/dietro.*\.webp/, async (r) => { await new Promise((f) => setTimeout(f, 2000)); await r.continue().catch(() => {}); });
     await page.goto(PAGINA + '&senza-passi', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
     await page.click('#campo-spalla');
@@ -343,7 +533,7 @@ const FORMATI = [
     await page.keyboard.press('Enter');
     await page.click('#campo-spalla');
     await page.waitForTimeout(900);
-    const s = await page.evaluate(() => ({ video: !!document.querySelector('.configura__giro:not([hidden])'), retro: !(document.querySelector('.configura__retro')?.hidden !== false), si: !!document.querySelector('.linea--si-disegna'), tratti: document.querySelectorAll('.configura__linee .linea__tratto').length, transizione: getComputedStyle(document.querySelector('.configura__ferma')).transitionDuration, zoom: document.querySelector('.configura__palco').style.getPropertyValue('--zoom') }));
+    const s = await page.evaluate(() => ({ video: !!document.querySelector('.configura__giro:not([hidden]), .configura__stendi:not([hidden])'), retro: !(document.querySelector('.configura__retro')?.hidden !== false), si: !!document.querySelector('.linea--si-disegna'), tratti: document.querySelectorAll('.configura__linee .linea__tratto').length, transizione: getComputedStyle(document.querySelector('.configura__tavola')).transitionDuration, zoom: document.querySelector('.configura__palco').style.getPropertyValue('--zoom') }));
     controlla('movimento ridotto: la finestra si apre lo stesso; il retro compare senza giro, lo zoom senza scivolare, la linea senza disegnarsi', aperta && !s.video && (!dati.dietro || s.retro) && !s.si && (!dati.guide || (s.tratti >= 1 && !!s.zoom)) && parseFloat(s.transizione) < 0.01, JSON.stringify(s));
     controlla('movimento ridotto: nessun errore', a.errori.length === 0, a.errori.join(' | '));
     await a.contesto.close();

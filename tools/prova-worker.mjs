@@ -203,7 +203,7 @@ console.log('L\'ordine del configuratore');
     quantita: '1', tessuto: T1, collo: 'francese', taschino: 'no', asola: 'no', bottone: 'tinta', filato_bottone: '', iniziali: 'no',
     interno_collo: 'standard', interno_polso: 'standard', polsino: 'standard', fintone: 'standard',
     giro_collo: '41', spalla: '47', spallina: '16,5', torace: '56', pancia: '51', bacino: '54', lunghezza_manica: '61',
-    braccio: '19,25', avambraccio: '15,5', polso: '24', lunghezza_davanti: '69', lunghezza_dietro: '80,5',
+    braccio: '19,25', avambraccio: '15,5', polso: '11', lunghezza_davanti: '69', lunghezza_dietro: '80,5',
     nome: 'Mario Prova', telefono: '333 000 0001', email: 'mario@esempio.it', spedizione: 'ritiro', privacy: 'si',
   };
   const SPEDIRE = { spedizione: 'cinque', destinatario: 'Mario Prova', indirizzo: 'Via Inventata 1', cap: '80100', citta: 'Napoli', provincia: 'NA', note_consegna: 'Citofono Prova' };

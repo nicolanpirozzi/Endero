@@ -113,7 +113,7 @@ console.log('Ordine del configuratore (dati inventati)');
   const o = {
     quantita: 2, tessuto: 't0501', collo: 'francese', taschino: { tessuto: 't0502' }, asola: { colore: 'rosso' }, bottone: 'contrasto', filato_bottone: 'blu',
     iniziali: { posizione: 'cuore', lettere: 'MP', colore: 'bianco' }, interno_collo: null, interno_polso: { tessuto: 't0201' }, polsino: null,
-    misure: { giro_collo: 41, spalla: 47, spallina: 16.5, torace: 56, pancia: 51, bacino: 54, lunghezza_manica: 61, braccio: 19.25, avambraccio: 15.5, polso: 24, lunghezza_davanti: 69, lunghezza_dietro: 80.5 },
+    misure: { giro_collo: 41, spalla: 47, spallina: 16.5, torace: 56, pancia: 51, bacino: 54, lunghezza_manica: 61, braccio: 19.25, avambraccio: 15.5, polso: 11, lunghezza_davanti: 69, lunghezza_dietro: 80.5 },
     cliente: { nome: 'Mario <b>Rossi</b>', telefono: '333 1234567', email: 'mario@esempio.it' },
     spedizione: { modo: 'cinque', indirizzo: { destinatario: 'Mario Rossi', indirizzo: 'Via Inventata 1', cap: '80100', citta: 'Napoli', provincia: 'NA', note: 'Citofono <i>Prova</i>' } },
     conti: { personalizzazioni: ['taschino', 'asola', 'bottone', 'filato_bottone', 'iniziali', 'interno_polso'], camicia: 120, quantita: 2, capi: 240, spedizione: 0, gratis: true, totale: 240 },
@@ -264,9 +264,13 @@ console.log('Ordine del configuratore (dati inventati)');
       // l'email al cliente)
       ['pagamento di prova', { ...dati, ordine: oggi, pagatoCentesimi: 10000, totaleCentesimi: 10000, prova: true }, { soloCliente: true }],
     ];
-    // (l'unica differenza ammessa: la riga «Fintone · Standard», voce nuova del 2026-12-03 approvata dal
-    // proprietario, che il commit di riferimento non ha)
-    const senzaFintone = (x) => ({ ...x, html: x.html.replace(/\n<tr>\n\s*<td[^>]*>Fintone<\/td>\n\s*<td[^>]*>Standard<\/td>\n\s*<\/tr>/g, ''), testo: x.testo.replace(/\nFintone: Standard(?=\n)/g, '') });
+    // (le sole differenze ammesse: la riga «Fintone · Standard», voce nuova del 2026-12-03 approvata dal proprietario,
+    // che il commit di riferimento non ha; e, a Endero, il giro accanto al polso, che dal 2026-12-04 è una larghezza
+    // come torace e braccio: «il polso chiuso, linea dritta da bordo a bordo», parole sue)
+    const POLSO = String(o.misure.polso).replace('.', ','), GIRO_POLSO = ` (giro ${String(o.misure.polso * 2).replace('.', ',')})`;
+    const senzaFintone = (x) => ({ ...x,
+      html: x.html.replace(/\n<tr>\n\s*<td[^>]*>Fintone<\/td>\n\s*<td[^>]*>Standard<\/td>\n\s*<\/tr>/g, '').replace(new RegExp(`(>Polso</td>\\s*<td[^>]*>${POLSO})${GIRO_POLSO.replace(/[()]/g, '\\$&')}(?=</td>)`), '$1'),
+      testo: x.testo.replace(/\nFintone: Standard(?=\n)/g, '').replace(`\nPolso: ${POLSO}${GIRO_POLSO}\n`, `\nPolso: ${POLSO}\n`) });
     const uguali = (a, y) => { const x = senzaFintone(a); return x.oggetto === y.oggetto && x.testo === y.testo && x.html === y.html && JSON.stringify(x.allegati) === JSON.stringify(y.allegati); };
     // (dove cominciano a differire, per capire che cosa è cambiato)
     const dove = (a, y) => { const x = senzaFintone(a); let k = 0; while (k < x.html.length && x.html[k] === y.html[k]) k++; const pezzo = (h) => h.slice(k, k + 70).replace(/\s+/g, ' '); return `oggi «${pezzo(x.html)}» · ${RIFERIMENTO} «${pezzo(y.html)}»`; };

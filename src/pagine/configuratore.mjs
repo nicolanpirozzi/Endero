@@ -368,14 +368,11 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
   const p = c.palco;
   const S = c.scheda;
   const totale = S.passi.length;
-  // dove la guida trova le linee, la camicia da dietro e il giro per arrivarci (se il build li ha trovati)
-  const r = camicia.retro || {};
-  // per lo zoom sul computer: la camicia a grandezza quadrupla, davanti e dietro, e il suo riquadro nel fotogramma
+  // per i dettagli da vicino del passo Camicia (vesti.js): la camicia appesa a grandezza quadrupla e il suo riquadro
   const n = camicia.nitide;
-  const nitide = n && n.davanti ? ` data-nitida="${esc(n.davanti)}"${n.dietro ? ` data-nitida-dietro="${esc(n.dietro)}"` : ''} data-nitida-riquadro="${esc(n.riquadro.join(' '))}"` : '';
-  const datiGuida = camicia.guide
-    ? ` data-guide="${esc(camicia.guide)}" data-ferma="${esc(camicia.ferma.computer2x || camicia.ferma.computer)}"${r.dietro ? ` data-dietro="${esc(r.dietro2x || r.dietro)}"` : ''}${r.giro && r.ritorno ? ` data-giro="${esc(r.giro)}" data-ritorno="${esc(r.ritorno)}"` : ''}${nitide}`
-    : '';
+  const nitide = n && n.davanti ? ` data-nitida="${esc(n.davanti)}" data-nitida-riquadro="${esc(n.riquadro.join(' '))}"` : '';
+  // per la guida alle misure (guida.js): la camicia stesa sul tavolo, il film che ce la porta, le linee, lo zoom
+  const datiGuida = `${nitide}${camicia.tavolo ? ` data-tavolo="${esc(JSON.stringify(camicia.tavolo))}"` : ''}`;
   // l'immagine ferma c'è sempre, e per gli schermi fitti anche a grandezza doppia, se il file c'è
   const serie = (file, largo, doppio) => `${file} ${largo}w` + (doppio ? `, ${doppio} ${largo * 2}w` : '');
   const pr = S.prezzi;
