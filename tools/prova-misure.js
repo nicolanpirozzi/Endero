@@ -642,11 +642,13 @@ const FORMATI = [
     const chiesti = [];
     page.on('request', (r) => { const u = r.url(); if (/\/camicia\/tavolo\//.test(u)) chiesti.push(u.split('/').pop().split('?')[0]); });
     await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
-    await page.waitForFunction((v) => { const n = performance.getEntriesByType('resource').map((e) => e.name); return n.some((x) => /tavolo\/dietro[^/]*\.webp/.test(x)) && (!v || (n.some((x) => /tavolo\/giro[^/]*\.mp4/.test(x)) && n.some((x) => /tavolo\/ritorno[^/]*\.mp4/.test(x)))); }, conVideo, { timeout: 12000 }).catch(() => {});
+    await page.waitForFunction((v) => { const n = performance.getEntriesByType('resource').map((e) => e.name); return n.some((x) => /tavolo\/dietro[^/]*\.webp/.test(x)) && (v ? n.some((x) => /tavolo\/giro[^/]*\.mp4/.test(x)) && n.some((x) => /tavolo\/ritorno[^/]*\.mp4/.test(x)) : n.some((x) => /tavolo\/davanti\.webp/.test(x))); }, conVideo, { timeout: 12000 }).catch(() => {});
     await page.waitForTimeout(400);
     const retro = chiesti.some((x) => /^dietro(-2x)?\.webp$/.test(x)), giro = chiesti.some((x) => /^giro/.test(x)), ritorno = chiesti.some((x) => /^ritorno/.test(x));
-    controlla(`${nome}: senza toccare un campo di spalle, ${conVideo ? 'la camicia da dietro e i video del giro e del ritorno sono già stati chiesti' : 'la camicia da dietro per il riquadro è già stata chiesta, e i video del giro no (lì non servono)'}`,
-      retro && (conVideo ? giro && ritorno : !giro && !ritorno), JSON.stringify([...new Set(chiesti)]));
+    // (sul telefono il riquadro mostra il fotogramma intero, davanti.webp, non la fascia verticale del palco)
+    const intero = chiesti.includes('davanti.webp');
+    controlla(`${nome}: senza toccare un campo, ${conVideo ? 'la camicia da dietro e i video del giro e del ritorno sono già stati chiesti' : 'le due immagini del riquadro (davanti e dietro) sono già state chieste, e i video del giro no (lì non servono)'}`,
+      retro && (conVideo ? giro && ritorno : intero && !giro && !ritorno), JSON.stringify([...new Set(chiesti)]));
     if (conVideo) {
       // e allora il primo giro parte subito: niente rotella, e la camicia è di spalle con la sua linea
       await page.click('#campo-spalla');
@@ -766,6 +768,43 @@ const FORMATI = [
     controlla('telefono, retro che tarda: arrivata l\'immagine la rotella se ne va e nel riquadro c\'è la camicia da dietro con la sua linea',
       dopo.aperta && !dopo.lente && dopo.tratti >= 1 && dopo.dipinte.some((x) => /^dietro/.test(x)), JSON.stringify(dopo));
     controlla('telefono, retro che tarda: nessun errore', a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  {
+    // la camicia che non è ancora sul tavolo quando si tocca un campo (la sua immagine è arrivata tardi): il riquadro
+    // non resta vuoto, mostra la camicia con la linea; e sul palco, in cima, non spunta mezza rotella (revisione del
+    // 2026-12-04: il campo si credeva superato dalla stesa che lui stesso aveva chiesto)
+    const a = await nuovo(TELEFONO), { page } = a;
+    await lento(page, /\/camicia\/tavolo\/davanti-telefono[^/]*\.webp/, 6500);
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(8500);            // la stesa ha rinunciato dopo 4 secondi; l'immagine intanto è arrivata
+    const prima = await palcoOra(page);
+    await tocca(page, '#campo-torace');
+    await page.waitForFunction(() => document.querySelector('.misura-lente:not([hidden]) .linea__tratto'), null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const s = { ...(await rotellaOra(page)), ...(await lenteOra(page)), su: (await palcoOra(page)).su };
+    controlla('telefono, camicia arrivata tardi sul tavolo: il primo campo toccato apre il riquadro con la camicia e la sua linea (non vuoto), senza rotelle rimaste',
+      !prima.su && s.aperta && s.tratti >= 1 && s.dipinte.some((x) => /^davanti/.test(x)) && !s.lente && !s.palco && s.su, JSON.stringify({ primaSulTavolo: prima.su, aperta: s.aperta, tratti: s.tratti, dipinte: s.dipinte, rotellaRiquadro: s.lente, rotellaPalco: s.palco, sulTavolo: s.su }));
+    controlla('telefono, camicia arrivata tardi sul tavolo: nessun errore', a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  {
+    // il tavolo che non arriva affatto, sul telefono: nessun riquadro vuoto sopra i campi, e si scrive lo stesso
+    const a = await nuovo(TELEFONO), { page } = a;
+    await page.route(/\/camicia\/tavolo\//, (r) => r.abort());
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => 'viva' in (document.querySelector('.configura__palco')?.dataset || {}), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    const visti = [];
+    for (const m of ['torace', 'polso', 'spalla']) {
+      await page.locator(`#campo-${m}`).scrollIntoViewIfNeeded();
+      await page.locator(`#campo-${m}`).tap();
+      await page.waitForTimeout(1200);
+      await page.keyboard.type('30');
+      visti.push({ m, ...(await lenteOra(page)), rotella: (await rotellaOra(page)).lente, valore: await page.inputValue(`#campo-${m}`) });
+    }
+    controlla('telefono, tavolo che non arriva: toccando i campi non resta nessun riquadro vuoto sopra, e nei campi si scrive', visti.every((v) => !v.aperta && !v.rotella && v.valore === '30'), JSON.stringify(visti.map((v) => ({ m: v.m, aperta: v.aperta, rotella: v.rotella, valore: v.valore }))));
     await a.contesto.close();
   }
   {

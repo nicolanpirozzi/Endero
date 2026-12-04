@@ -319,7 +319,9 @@ export function guida(palco, camicia) {
    *  da aspettare (proprietario, 2026-12-04: aspettava proprio lì). Con il risparmio dati no: c'è la rotella. */
   function anticipa() {
     if (!T?.dietro || risparmio) return;
-    if (!sulPalco()) { scarica(T.dietro); return; }        // sul telefono serve solo l'immagine del riquadro
+    // sul telefono servono solo le due immagini del riquadro sopra il campo (quella davanti è il fotogramma intero,
+    // non la fascia verticale che il palco ha già scaricato: senza questo il primo campo toccato aspettava)
+    if (!sulPalco()) { scarica(T.davanti).then(() => scarica(T.dietro)); return; }
     scarica(retroOra());
     if (!ridotto.matches) for (const f of [T.giro, T.ritorno]) if (f) filmato(f);
   }
@@ -545,12 +547,13 @@ export function guida(palco, camicia) {
     v.play().catch(finito);
   });
   /**
-   * La camicia va sul tavolo. `film`: con il film (se no compare già stesa); `mostra`: dove il palco non resta accanto
+   * La camicia va sul tavolo. `film`: con il film (se no compare già stesa); `zitta`: senza rotella sul palco (la chiede
+   * un campo del telefono, che ha la sua nel riquadro); `mostra`: dove il palco non resta accanto
    * ai campi (telefono) la pagina sale fino al palco per far vedere il film, se no lì non lo si mostra.
    * @returns {{ fine: Promise<boolean>, palco: boolean }} `fine` si compie a camicia stesa; `palco`: la pagina è stata
    *   portata sul palco (scheda.js riporta il riquadro in vista dopo)
    */
-  function stendi({ film: conFilm = true, mostra = false } = {}) {
+  function stendi({ film: conFilm = true, mostra = false, zitta = false } = {}) {
     if (!T) return { fine: Promise.resolve(false), palco: false };
     if (sulTavolo) return { fine: arrivo, palco: false };
     sulTavolo = true;
@@ -573,9 +576,9 @@ export function guida(palco, camicia) {
       palco.dataset.guidaFerma = '';             // via i pezzi che si muovono: resta l'immagine ferma, che è la stessa
       // da qui la camicia è ferma e si aspetta la rete (l'immagine della camicia stesa, il film): oltre un attimo c'è
       // la rotella, che se ne va al primo fotogramma del film o quando la camicia stesa compare
-      const basta = attesaPalco.da();
+      const basta = zitta ? () => {} : attesaPalco.da();
       try {
-        const [arrivata] = await Promise.all([pronta, attesaFinta('stendi')]);
+        const [arrivata] = await Promise.all([pronta, zitta ? null : attesaFinta('stendi')]);
         if (!arrivata) {
           // la camicia stesa non è arrivata (rete): resta appesa, e la guida non si apre
           if (mio === mossa) { sulTavolo = false; delete palco.dataset.guidaFerma; controllo?.riparti(); }
@@ -850,6 +853,11 @@ export function guida(palco, camicia) {
   }
   async function apriCarta(m) {
     preparaCarta();
+    // anche sul palco, più su nella pagina, la camicia è stesa (se un campo è stato raggiunto senza passare dal passo,
+    // o se l'immagine del tavolo la prima volta non è arrivata). Prima di prendere il turno, come in `apriPalco`:
+    // `stendi` ne apre uno suo, e il campo si crederebbe superato lasciando il riquadro vuoto (revisione del
+    // 2026-12-04). Senza rotella sul palco: lì non sta guardando nessuno, quella che conta è nel riquadro
+    if (!sulTavolo) stendi({ film: false, zitta: true });
     const mio = ++turno;
     aperta = m;
     const contenitore = m.parentElement;
@@ -872,8 +880,6 @@ export function guida(palco, camicia) {
     if (compare) { void carta.offsetHeight; carta.style.transition = ''; }
     sopra.replaceChildren();
     inVista(m);
-    // anche sul palco, più su nella pagina, la camicia è stesa (se un campo è stato raggiunto senza passare dal passo)
-    if (!sulTavolo) stendi({ film: false });
     // finché le linee e l'immagine da mostrare non ci sono, nel riquadro c'è la rotella (quella del campo di prima non
     // conta più)
     attesaCarta.via();
