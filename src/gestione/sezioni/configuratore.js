@@ -59,6 +59,8 @@ async function prezzi(corpo, segnale) {
     salva: async () => {
       // le caselle come sono scritte: i controlli li fa il Worker, con le stesse frasi per tutti
       const valori = Object.fromEntries([...m.caselle].map(([nome, { casella }]) => [nome, casella.value.trim()]));
+      // (gli errori di prima vanno via: un controllo nuovo li rimette dove servono)
+      for (const nome of m.caselle.keys()) m.segna(nome, '');
       const prova = await api('configuratore/prezzi', { metodo: 'PUT', corpo: { ...valori, prova: true } });
       if (!prova.cambi.length) { avviso('Non hai cambiato niente.'); throw annulla(); }
       if (!(await confermaCambi('Salvare questi prezzi?', prova.cambi))) throw annulla();

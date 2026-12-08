@@ -72,6 +72,7 @@ export default {
       scritta: 'Salva',
       salva: async () => {
         const v = m.valori();
+        for (const nome of m.caselle.keys()) m.segna(nome, '');
         // i numeri come sono scritti: i controlli li fa il Worker
         const corpoPut = { ...v, da: m.caselle.get('da').casella.value.trim(), sconto: m.caselle.get('sconto').casella.value.trim() };
         const prova = await api('configuratore/promo', { metodo: 'PUT', corpo: { ...corpoPut, prova: true } });

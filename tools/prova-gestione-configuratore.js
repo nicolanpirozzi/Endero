@@ -168,7 +168,10 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     await scrivi(page, 'Prezzo di partenza', nuovo, tel);
     await premi(salva(page), tel);
     await finestra(page).waitFor();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(CARTELLA, `configuratore-conferma-${formato}.png`) });
     const cambi = await finestra(page).locator('.gc-cambi__elenco li').allTextContents();
+    controlla('alla conferma nessun errore vecchio sotto le caselle', !(await page.$$eval('.g-schermata .g-campo__errore', (e) => e.filter((x) => !x.hidden).length)));
     controlla(`conferma con prima e dopo: «${cambi.join(' | ')}»`, cambi.length === 1 && cambi[0] === `Prezzo di partenza: 80 € → ${nuovo} €`);
     await premi(finestra(page).getByRole('button', { name: 'Annulla' }), tel);
     await page.waitForTimeout(300);
