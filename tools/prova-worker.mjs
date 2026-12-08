@@ -165,7 +165,7 @@ console.log('L\'ordine del configuratore');
   const [T1, T2, T3] = catalogo.tessuti.map((t) => t.id);
   // Stripe finta: ricorda le richieste e risponde come Checkout
   const aStripe = [];
-  let stripeRisponde = 200, stripeChiude = true;
+  let stripeRisponde = 200, stripeChiude = true, stripeStato = 'complete';
   const server = createServer((req, res) => {
     let corpo = '';
     req.on('data', (x) => { corpo += x; });
@@ -177,6 +177,13 @@ console.log('L\'ordine del configuratore');
       if (chiusa) {
         res.writeHead(stripeChiude ? 200 : 400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(stripeChiude ? { id: chiusa[1], object: 'checkout.session', status: 'expired' } : { error: { message: 'già completata' } }));
+        return;
+      }
+      // com'è una pagina di pagamento (GET /v1/checkout/sessions/<id>)
+      const letta = req.method === 'GET' && req.url.match(/^\/v1\/checkout\/sessions\/(cs_[A-Za-z0-9_]+)$/);
+      if (letta) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ id: letta[1], object: 'checkout.session', status: stripeStato }));
         return;
       }
       res.writeHead(stripeRisponde, { 'Content-Type': 'application/json' });
@@ -902,6 +909,12 @@ console.log('L\'ordine del configuratore');
     controlla('la 21ª prova in dieci minuti dallo stesso indirizzo: 429 «troppi»', ultimo.status === 429 && (await ultimo.json()).errore === 'troppi');
     j = await (await prova({ codice: 'PROVA10' }, { ip: '198.51.100.8' })).json();
     controlla('… un altro indirizzo no', j.ok === true);
+    // con IPv6 si conta la rete /64: cambiare indirizzo dentro la propria rete non basta (verifica del 2026-12-08)
+    for (let i = 0; i < 21; i++) ultimo = await prova({ codice: `PROVA-${i}` }, { ip: `2001:db8:1:2::${(i + 1).toString(16)}` });
+    controlla('IPv6: la 21ª prova dalla stessa rete /64, con indirizzi diversi: 429 «troppi»', ultimo.status === 429);
+    j = await (await prova({ codice: 'PROVA10' }, { ip: '2001:db8:1:3::1' })).json();
+    controlla('… un\'altra rete /64 no', j.ok === true);
+    controlla('reteDi: IPv6 alla rete /64, IPv4 com\'è', codici.reteDi('2001:0DB8:0001:0002:aaaa::1') === '2001:db8:1:2::/64' && codici.reteDi('2001:db8::') === '2001:db8:0:0::/64' && codici.reteDi('198.51.100.7') === '198.51.100.7');
     controlla('l\'indirizzo di rete non è scritto in chiaro', !dbC.prepare('SELECT chiave FROM tentativi').all().some((x) => /198|203/.test(x.chiave) && x.chiave.includes('.')));
 
     // il codice nell'ordine: il Worker lo rilegge e rifà i conti
@@ -965,6 +978,13 @@ console.log('L\'ordine del configuratore');
     j = await (await prova({ codice: 'DOPOPROVA' }, { ip: '192.0.2.3' })).json();
     const jp = await (await prova({ codice: 'DOPOPROVA' }, { ip: '192.0.2.3', env: { ...envC, STRIPE_SECRET_KEY: '', PAGAMENTO_PROVA: '1' } })).json();
     controlla('un ordine pagato con il pagamento di prova: con Stripe vero non conta, in prova sì', j.ok === true && jp.ok === false && jp.errore === 'esaurito', JSON.stringify({ j, jp }));
+    // … e uno pagato con le chiavi di prova di Stripe (cs_test_) non conta con le chiavi vere (verifica del 2026-12-08)
+    metti('CHIAVIPROVA', 'percento', 5, { usi: 1 });
+    await ordina({ codice: 'CHIAVIPROVA', email: 'prova2@esempio.it' });
+    dbC.prepare("UPDATE ordini SET stato = 'pagato', pagamento = 'stripe', sessione = 'cs_test_vecchia' WHERE codice = 'CHIAVIPROVA'").run();
+    j = await (await prova({ codice: 'CHIAVIPROVA' }, { ip: '192.0.2.3' })).json();
+    const jv = await (await prova({ codice: 'CHIAVIPROVA' }, { ip: '192.0.2.3', env: { ...envC, STRIPE_SECRET_KEY: 'sk_live_finta' } })).json();
+    controlla('un ordine pagato con le chiavi di prova di Stripe: conta con le chiavi di prova, non con quelle vere', j.ok === false && j.errore === 'esaurito' && jv.ok === true, JSON.stringify({ j, jv }));
     // tornando indietro dal pagamento il codice resta suo: l'ordine lasciato si annulla e la sua pagina di Stripe si chiude
     metti('TORNO', 'percento', 10, { usi: 1, uno: 1 });
     j = await (await ordina({ codice: 'TORNO', email: 'torno@esempio.it' })).json();
@@ -982,6 +1002,12 @@ console.log('L\'ordine del configuratore');
     j2 = await (await ordina({ codice: 'TORNO', email: 'torno@esempio.it' })).json();
     stripeChiude = true;
     controlla('… se Stripe non chiude la pagina (già pagata), l\'ordine resta e il codice non si usa una seconda volta', j2.ok === false && !!j2.errori?.codice && dbC.prepare('SELECT stato FROM ordini WHERE id = ?').get(lasciato2.id).stato === 'da_pagare', JSON.stringify(j2));
+    // … se invece la pagina è già scaduta da sé (Stripe non la chiude, ma dice «expired»), l'ordine lasciato si annulla
+    stripeChiude = false; stripeStato = 'expired';
+    j2 = await (await ordina({ codice: 'TORNO', email: 'torno@esempio.it' })).json();
+    stripeChiude = true; stripeStato = 'complete';
+    controlla('… se la pagina di Stripe è già scaduta da sé, l\'ordine lasciato si annulla e il codice torna suo', j2.ok === true && dbC.prepare('SELECT stato FROM ordini WHERE id = ?').get(lasciato2.id).stato === 'annullato'
+      && aStripe.some((x) => x.percorso === `/v1/checkout/sessions/${lasciato2.sessione}`), JSON.stringify(j2));
     // un ordine annullato che arriva pagato da Stripe (non dovrebbe succedere) si prende lo stesso: il cliente ha pagato
     {
       const ann = dbC.prepare("SELECT * FROM ordini WHERE stato = 'annullato' AND sessione <> '' ORDER BY n DESC").get();

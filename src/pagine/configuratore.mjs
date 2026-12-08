@@ -218,7 +218,7 @@ function codice(K) {
       <div class="codice__box" id="codice-box" data-codice-box>
         <label class="voce__nome codice__nome" for="${id('codice')}">${esc(K.etichetta)}</label>
         <div class="codice__riga">
-          <span class="casella-scura codice__casella"><input id="${id('codice')}" name="codice" data-campo="codice" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"${descritto('codice')}></span>
+          <span class="casella-scura codice__casella"><input id="${id('codice')}" name="codice" data-campo="codice" type="text" maxlength="40" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"${descritto('codice')}></span>
           <button class="pillola pillola--vetro codice__applica" type="button" data-codice-applica hidden>${esc(K.applica)}</button>
         </div>
         ${riga('codice')}

@@ -1580,6 +1580,7 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     // il codice sconto: chiuso dietro «Hai un codice sconto?»
     const cod = () => page.evaluate(() => ({
       apri: !document.querySelector('[data-codice-apri]').hidden, box: !document.querySelector('[data-codice-box]').hidden,
+      casella: document.querySelector('#campo-codice').value,
       fatto: document.querySelector('[data-codice-fatto]').hidden ? '' : document.querySelector('[data-codice-frase]').textContent,
       no: document.querySelector('[data-codice-fatto]').classList.contains('codice__fatto--no'),
       errore: document.getElementById('campo-codice-errore').textContent, fuoco: document.activeElement?.id || document.activeElement?.className || '',
@@ -1655,7 +1656,15 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.waitForTimeout(300);
     k = await cod();
     const esito = await page.evaluate(() => document.querySelector('[data-esito]').textContent);
-    controlla(`${formato}: codice rifiutato dal Worker: tolto, avviso «${k.errore}», totale di nuovo 110 € detto nell'avviso`, /scaduto/.test(k.errore) && k.box && k.nascosto === '' && k.totale === euro(110) && esito.includes('110'), JSON.stringify({ k, esito }));
+    controlla(`${formato}: codice rifiutato dal Worker: tolto, casella vuota, avviso «${k.errore}», totale di nuovo 110 € detto nell'avviso`, /scaduto/.test(k.errore) && k.box && k.casella === '' && k.nascosto === '' && k.totale === euro(110) && esito.includes('110'), JSON.stringify({ k, esito }));
+    // premendo di nuovo, come dice l'avviso, l'ordine parte senza codice (prima la pagina riprovava il codice rimasto
+    // nella casella, il Worker lo rifiutava ancora: un giro senza uscita, verifica del 2026-12-08)
+    rispostaOrdine = null;
+    corpo = null;
+    const provatiPrima = provati.length;
+    await avanti(page);
+    for (let i = 0; i < 30 && !corpo; i++) await page.waitForTimeout(100);
+    controlla(`${formato}: … e premendo di nuovo l'ordine parte senza codice, senza riprovarlo`, !!corpo && !corpo.codice && provati.length === provatiPrima, JSON.stringify({ codice: corpo?.codice, provati: provati.length - provatiPrima }));
     // ricaricando, il codice non si ricorda (si riprova, così il Worker lo ricontrolla); il Paese sì
     await page.reload({ waitUntil: 'networkidle' });
     k = await cod();
@@ -1668,6 +1677,13 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.waitForTimeout(250);
     k = await cod();
     controlla(`${formato}: «Applica» a casella vuota → «${k.errore}», e l'avviso resta toccando altrove`, !!k.errore && k.box && !k.fatto, JSON.stringify(k));
+    // … ma non ferma l'ordine: la casella vuota si chiude e si paga senza codice (verifica del 2026-12-08)
+    corpo = null;
+    await avanti(page);
+    for (let i = 0; i < 30 && !corpo; i++) await page.waitForTimeout(100);
+    k = await cod();
+    controlla(`${formato}: … e «Vai al pagamento» con la casella vuota manda l'ordine senza codice e chiude la casella`, !!corpo && !corpo.codice && k.apri && !k.box, JSON.stringify({ k, codice: corpo?.codice }));
+    await page.click('[data-codice-apri]');
     // il codice applicato si ricorda: ricaricando, o tornando dal pagamento senza pagare, si riprova da solo e non
     // sposta il fuoco (revisione del 2026-12-08: tornando indietro il codice era sparito)
     await page.fill('#campo-codice', 'PROVA10');
@@ -1705,6 +1721,10 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.waitForTimeout(250);
     k = await cod();
     controlla(`${formato}: spedizione gratuita con il ritiro: «${k.fatto}», in rosa, non parte`, /non fa risparmiare/.test(k.fatto) && k.no && k.nascosto === '' && k.totale === euro(80), JSON.stringify(k));
+    // accanto a ogni modo il prezzo che si pagherebbe scegliendolo: con il codice di spedizione gratuita, «Gratis»
+    // anche con il ritiro scelto (prima 15 € e 30 €: verifica del 2026-12-08)
+    m = await modi();
+    controlla(`${formato}: con il codice di spedizione gratuita e il ritiro, accanto a 7 e 5 giorni «Gratis»`, m.prezzi.sette === 'Gratis' && m.prezzi.cinque === 'Gratis', JSON.stringify(m.prezzi));
     await page.click('[data-codice-togli]');
     // «Vai al pagamento» mentre il Worker sta ancora provando il codice: si aspetta la risposta e ci si ferma sul totale
     // nuovo (prima il clic andava perso senza dire niente)

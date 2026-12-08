@@ -125,6 +125,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   const visibile = (el) => !!el && !el.closest('[hidden]');
   /** Scrive (o toglie) l'avviso sotto un campo. */
   function segna(nome, frase = '') {
+    // (l'avviso del codice sconto resta finché lo decide il codice, anche quando i controlli del passo, che con la
+    // casella vuota non lo contano più, ripuliscono i campi: verifica del 2026-12-08)
+    if (nome === 'codice' && !frase && avvisoCodice) frase = avvisoCodice;
     const riga = rigaDi(nome), el = campoDi(nome);
     if (riga && riga.textContent !== frase) riga.textContent = frase;
     if (!el) return;
@@ -141,7 +144,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   function errori(passo) {
     if (passo !== 'camicia') {
       const e = controllaOrdine(dati(), { passo });
-      if (passo === 'pagamento' && avvisoCodice && !e.codice) e.codice = avvisoCodice;
+      // (con la casella vuota l'avviso resta in vista ma non ferma l'ordine: si paga senza codice. Prima «Scrivi il
+      // codice.» bloccava chi aveva aperto la casella per sbaglio: verifica del 2026-12-08)
+      if (passo === 'pagamento' && avvisoCodice && !e.codice && cod && normaleCodice(cod.casella.value)) e.codice = avvisoCodice;
       return e;
     }
     const d = dati();
@@ -318,6 +323,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   // la casella è un campo del modulo e il codice parte con l'ordine.
   const KC = S.pagamento.codice || null;
   let codiceAttivo = null;       // il codice letto dal Worker, o null
+  // il codice ricordato (ricaricando la pagina) finché il Worker non ha detto se vale: si ricorda ancora, così una
+  // ricarica durante la prova, o dopo una prova finita male per la rete, non lo perde (verifica del 2026-12-08)
+  let codiceRicordato = '';
   const conti = (d, { adesso: ora = adesso() } = {}) => contiDi(d, { adesso: ora, codice: codiceAttivo });
   const boxCodice = KC && form.querySelector('[data-codice]');
   const cod = boxCodice ? {
@@ -352,10 +360,13 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   /** Toglie il codice applicato. `frase`: l'avviso da mostrare sotto la casella (il Worker l'ha rifiutato). */
   function togliCodice({ frase = '', fuoco = false } = {}) {
     if (!cod) return;
-    const era = codiceAttivo?.codice || '';
     codiceAttivo = null;
+    codiceRicordato = '';
     cod.nascosto.value = '';
-    if (frase) { apriCodice({ valore: era || cod.casella.value, fuoco }); segnaCodice(frase); } else {
+    // il codice rifiutato dal Worker non resta nella casella: l'ordine dopo parte senza (prima il «Paga» lo riprovava
+    // da solo, /api/codice lo accettava e il Worker lo rifiutava di nuovo, in un giro senza uscita: verifica del
+    // 2026-12-08). La frase sotto la casella dice perché
+    if (frase) { apriCodice({ valore: '', fuoco }); segnaCodice(frase); } else {
       cod.fatto.hidden = true;
       cod.dentro.hidden = true;
       cod.apri.hidden = false;
@@ -405,6 +416,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
       const k = x?.codice;
       if (r.ok && x.ok && k && typeof k.codice === 'string' && ['percento', 'importo', 'spedizione'].includes(k.tipo)) {
         codiceAttivo = { codice: k.codice, tipo: k.tipo, valore: Number(k.valore) || 0, minimo: Number(k.minimo) || 0 };
+        codiceRicordato = '';
         segnaCodice('');
         cod.dentro.hidden = true;
         cod.fatto.hidden = false;
@@ -413,7 +425,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
         if (fuoco) cod.togli.focus();
         return true;
       }
-      segnaCodice(KC.errori[x?.errore] || (r.status === 429 ? KC.errori.troppi : r.ok || r.status === 404 || r.status === 422 ? KC.errori.non_valido : KC.errori.rete));
+      const motivo = x?.errore || (r.status === 429 ? 'troppi' : r.ok || r.status === 404 || r.status === 422 ? 'non_valido' : 'rete');
+      if (motivo !== 'rete' && motivo !== 'troppi') codiceRicordato = '';
+      segnaCodice(KC.errori[motivo] || KC.errori.rete);
       if (fuoco) cod.casella.focus();
       return false;
     } catch {
@@ -425,18 +439,20 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     }
   }
   if (cod) {
-    cod.apri.addEventListener('click', () => apriCodice());
-    cod.applica.addEventListener('click', () => { provaCodice(); });
-    cod.togli.addEventListener('click', () => togliCodice({ fuoco: true }));
+    // (mentre l'ordine parte, aprire, applicare e togliere non fanno niente: l'ordine è già partito con i conti di
+    // prima, e la pagina avrebbe mostrato un totale diverso da quello da pagare: verifica del 2026-12-08)
+    cod.apri.addEventListener('click', () => { if (!inviando) apriCodice(); });
+    cod.applica.addEventListener('click', () => { if (!inviando) provaCodice(); });
+    cod.togli.addEventListener('click', () => { if (!inviando) togliCodice({ fuoco: true }); });
     // Invio nella casella prova il codice (non manda l'ordine né passa alla casella dopo)
     cod.casella.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
       e.stopPropagation();
-      provaCodice();
+      if (!inviando) provaCodice();
     });
     // scrivendo, l'avviso di prima se ne va
-    cod.casella.addEventListener('input', () => segnaCodice(''));
+    cod.casella.addEventListener('input', () => { codiceRicordato = ''; segnaCodice(''); });
   }
 
   function prezzi() {
@@ -465,9 +481,11 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     mostraCodice(c);
     // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia della sua zona, o
     // con un codice di spedizione gratuita)
+    // (i conti rifatti con quel modo: un codice può valere con uno e non con un altro, verifica del 2026-12-08)
     for (const el of form.querySelectorAll('[data-prezzo-modo]')) {
       const modo = SPEDIZIONI.find((s) => s.id === el.dataset.prezzoModo);
-      const gratis = !modo.prezzo || !!c.codice?.spedizione || c.capi >= sogliaGratis(modo);
+      const cm = modo.id === d.spedizione ? c : conti({ ...d, spedizione: modo.id }, { adesso: ora });
+      const gratis = !modo.prezzo || (cm.spedizione === null ? !!c.codice?.spedizione || c.capi >= sogliaGratis(modo) : cm.spedizione === 0);
       const scritta = gratis ? S.spedizione.gratis : euro(modo.prezzo * 100);
       if (el.textContent !== scritta) el.textContent = scritta;
       el.classList.toggle('modo__prezzo--gratis', gratis && !!modo.prezzo);
@@ -540,7 +558,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     }
     return v;
   }
-  const salva = () => { if (!form.dataset.fatto) scrivi({ v: valori(), passo: attivo, fino, camicie: camicieOra(), corrente, codice: codiceAttivo?.codice || '' }); };
+  const salva = () => { if (!form.dataset.fatto) scrivi({ v: valori(), passo: attivo, fino, camicie: camicieOra(), corrente, codice: codiceAttivo?.codice || codiceRicordato }); };
   function ripristina(v) {
     for (const el of form.elements) {
       if (!el.name || !(el.name in v) || NON.has(el.name)) continue;
@@ -1434,6 +1452,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     }
     if (cod && !cod.dentro.hidden) {
       const v = normaleCodice(cod.casella.value);
+      // aperta e vuota (per sbaglio, o svuotata dopo un codice rifiutato): si chiude, e si paga senza codice
+      if (!v && !codiceAttivo) togliCodice();
       if (v && v !== codiceAttivo?.codice) {
         const prima = totaleVisto;
         inviando = true;
@@ -1514,6 +1534,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
         // il codice sconto che il Worker non accetta più (scaduto, esaurito, già usato): si toglie dai conti, la casella
         // si riapre con l'avviso, e il cliente vede il totale senza prima di pagare
         if (typeof risposta.errori.codice === 'string') {
+          // (il Worker rifiuta il codice dopo l'antispam: il gettone è speso, ne serve uno nuovo per l'ordine dopo)
+          globalThis.turnstile?.reset?.(form.querySelector('.cf-turnstile'));
           togliCodice({ frase: risposta.errori.codice });
           if (Object.keys(risposta.errori).length === 1) { mostraEsito(riempi(S.pagamento.cambiato, { totale: euro(totaleVisto), tasto: S.pagamento.paga })); vaiAlCampo('codice'); return; }
         }
@@ -1594,6 +1616,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   // prende così com'è all'inizio, «Standard», invece di restare senza scelta)
   const predefiniti = valoriCamicia();
   if (ricordato?.v) ripristina(ricordato.v);
+  if (cod && typeof ricordato?.codice === 'string' && FORMA_CODICE.test(ricordato.codice)) codiceRicordato = ricordato.codice;
   tastieraCap(paeseDi({ paese: form.elements.paese?.value }));
   // le camicie dell'ordine, se ce n'erano più d'una (i campi del passo Camicia sono quelli della camicia `corrente`)
   if (Array.isArray(ricordato?.camicie) && ricordato.camicie.length > 1) {
@@ -1615,9 +1638,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   if (esitoOrdine === 'annullato' && primo === 'pagamento') mostraEsito(S.pagamento.annullato);
   // il codice applicato prima (ricaricando, o tornando dal pagamento senza pagare) si riprova da solo: il Worker dice se
   // vale ancora, senza spostare il fuoco (revisione del 2026-12-08: tornando indietro il codice era sparito)
-  if (cod && typeof ricordato?.codice === 'string' && FORMA_CODICE.test(ricordato.codice)) {
-    apriCodice({ valore: ricordato.codice, fuoco: false });
-    provaCodice({ fuoco: false });
+  if (cod && codiceRicordato) {
+    apriCodice({ valore: codiceRicordato, fuoco: false });
+    provaCodice({ fuoco: false }).then(() => salva());
   }
   pulisciIndirizzo();
   // la camicia com'è stata scelta (anche dopo una ricarica): vesti.js ascolta da subito

@@ -321,7 +321,12 @@ async function chiudiPagamento(env, sessione) {
   try {
     const r = await fetch(`${stripeBase(env)}/v1/checkout/sessions/${sessione}/expire`, { method: 'POST', headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` } });
     const dati = await r.json().catch(() => ({}));
-    return r.ok && dati.status === 'expired';
+    if (r.ok && dati.status === 'expired') return true;
+    // già scaduta da sé (il tempo per pagare un ordine con un codice è finito): Stripe rifiuta di chiuderla, e la si
+    // guarda (prima l'ordine vecchio restava a tenersi il codice: verifica del 2026-12-08)
+    const g = await fetch(`${stripeBase(env)}/v1/checkout/sessions/${sessione}`, { headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` } });
+    const s = await g.json().catch(() => ({}));
+    return g.ok && s.status === 'expired';
   } catch {
     return false;
   }
@@ -424,7 +429,7 @@ export async function ordine(request, env, ctx) {
     if (await troppiTentativi(env, request, adesso)) return noCodice(KC.errori.troppi);
     const x = await leggiCodice(env, d.codice, { email: d.email, adesso });
     let frase = x.errore ? (KC.errori[x.errore] || KC.errori.non_valido) : '';
-    if (x.errore === 'rete') return sbaglio(503, senzaSegnaposto(T.errore));
+    if (x.errore === 'rete') return sbaglio(500, senzaSegnaposto(T.errore));
     if (!frase) {
       const prova = contiDi(d, { adesso, codice: x.codice });
       if (prova.codice?.applicato === false) frase = prova.codice.motivo === 'minimo' ? KC.errori.minimo.replace('{minimo}', euro(prova.codice.minimo)) : KC.errori[prova.codice.motivo] || KC.errori.non_valido;
@@ -485,7 +490,7 @@ export async function ordine(request, env, ctx) {
     } catch (errore) {
       console.error('codice dell\'ordine non salvato', numero, String(errore?.message || errore));
       await annulla();
-      return sbaglio(503, senzaSegnaposto(T.errore));
+      return sbaglio(500, senzaSegnaposto(T.errore));
     }
     if (!preso) {
       await annulla();

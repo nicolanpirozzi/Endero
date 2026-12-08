@@ -55,7 +55,11 @@ export function chiaveCliente(email) {
  * Gli usi di un codice che contano: ordini pagati (con Stripe vero, non quelli del pagamento di prova), o da pagare
  * aperti da poco. `p`: il nome della tabella.
  */
-const conta = (p, prova) => `((${p}stato = 'pagato'${prova ? '' : ` AND ${p}pagamento <> 'prova'`}) OR (${p}stato = 'da_pagare' AND ${p}creato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRENOTATO}')))`;
+// (con le chiavi vere di Stripe non contano nemmeno gli ordini pagati con le sue chiavi di prova, la cui pagina comincia
+// con cs_test_: un codice provato prima di accendere il pagamento vero non resta esaurito: verifica del 2026-12-08)
+const conta = (p, prova, vero = false) => `((${p}stato = 'pagato'${prova ? '' : ` AND ${p}pagamento <> 'prova'`}${vero ? ` AND COALESCE(${p}sessione, '') NOT LIKE 'cs\\_test\\_%' ESCAPE '\\'` : ''}) OR (${p}stato = 'da_pagare' AND ${p}creato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRENOTATO}')))`;
+/** Vero con le chiavi vere di Stripe (sk_live_, o rk_live_ con permessi ridotti). */
+const stripeVero = (env) => /^(sk|rk)_live_/.test(String(env.STRIPE_SECRET_KEY || ''));
 
 /**
  * Legge un codice e dice se vale adesso. { codice: { codice, tipo, valore, minimo } } oppure { errore }.
@@ -80,7 +84,7 @@ export async function leggiCodice(env, valore, { email = '', adesso = Date.now()
       const u = await env.DB.prepare(
         `SELECT COALESCE(SUM(CASE WHEN stato = 'da_pagare' AND chiave_email = ?1 AND ?1 <> '' THEN 0 ELSE 1 END), 0) AS tutti,
                 COALESCE(SUM(CASE WHEN stato = 'pagato' AND chiave_email = ?1 AND ?1 <> '' THEN 1 ELSE 0 END), 0) AS suoi
-           FROM ordini WHERE codice = ?2 AND ${conta('', pagamentoDiProva(env))}`
+           FROM ordini WHERE codice = ?2 AND ${conta('', pagamentoDiProva(env), stripeVero(env))}`
       ).bind(chi, c).first();
       if (limite && Number(u?.tutti || 0) >= limite) return { errore: 'esaurito' };
       if (suo && Number(u?.suoi || 0) > 0) return { errore: 'usato' };
@@ -98,14 +102,14 @@ export async function leggiCodice(env, valore, { email = '', adesso = Date.now()
  * scrive una alla volta. Vero se l'ha preso; falso se un altro ordine è arrivato prima (l'ordine va annullato).
  */
 export async function prenotaCodice(env, id, codice, chiave) {
-  const prova = pagamentoDiProva(env);
+  const prova = pagamentoDiProva(env), vero = stripeVero(env);
   const r = await env.DB.prepare(
     `UPDATE ordini SET codice = ?1, chiave_email = ?2 WHERE id = ?3 AND EXISTS (
        SELECT 1 FROM codici k WHERE k.codice = ?1 AND k.attivo = 1
          AND (k.usi_massimi IS NULL OR k.usi_massimi <= 0
-           OR (SELECT COUNT(*) FROM ordini u WHERE u.codice = ?1 AND ${conta('u.', prova)}) < k.usi_massimi)
+           OR (SELECT COUNT(*) FROM ordini u WHERE u.codice = ?1 AND ${conta('u.', prova, vero)}) < k.usi_massimi)
          AND (k.uno_per_cliente = 0 OR ?2 = ''
-           OR NOT EXISTS (SELECT 1 FROM ordini u WHERE u.codice = ?1 AND u.chiave_email = ?2 AND ${conta('u.', prova)})))`
+           OR NOT EXISTS (SELECT 1 FROM ordini u WHERE u.codice = ?1 AND u.chiave_email = ?2 AND ${conta('u.', prova, vero)})))`
   ).bind(codice, chiave, id).run();
   return Number(r?.meta?.changes || 0) > 0;
 }
@@ -147,9 +151,23 @@ async function chiaveRete(env, ip, adesso) {
   return [...h.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * L'indirizzo di rete da contare: con IPv6 la sua rete /64 (le prime quattro parti), che una casa o un telefono hanno
+ * tutta per sé: chi cambia indirizzo dentro la sua rete a ogni prova non supera il limite (verifica del 2026-12-08).
+ */
+export function reteDi(ip) {
+  const x = String(ip || '').trim().toLowerCase();
+  if (!x.includes(':')) return x;
+  const [testa, coda = ''] = x.split('::');
+  const a = testa ? testa.split(':') : [];
+  const b = coda ? coda.split(':') : [];
+  const tutte = x.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
+  return `${tutte.slice(0, 4).map((p) => (p || '0').replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
 /** Vero se da questo indirizzo di rete sono arrivate troppe prove negli ultimi dieci minuti (e conta questa). */
 export async function troppiTentativi(env, request, adesso = Date.now()) {
-  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const ip = reteDi(request.headers.get('CF-Connecting-IP') || '');
   if (!ip || !env.DB) return false;
   try {
     const finestra = Math.floor(adesso / FINESTRA);

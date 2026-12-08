@@ -1585,6 +1585,16 @@ html:not(.js) .scegli {
   padding-top: 4px;
 }
 
+/* sui telefoni stretti (360 px) il nome si spezzava a metà parola («CONSEGN / A»): la tendina va sotto, larga quanto
+   la colonna (verifica del 2026-12-08) */
+@media (max-width: 400px) {
+  .voce--paese > .tendina {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    width: 100%;
+  }
+}
+
 /* --- il codice sconto (2026-12-08), sotto i conti: con lo script si apre da «Hai un codice sconto?» */
 .codice {
   margin-top: 12px;
