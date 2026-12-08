@@ -1,1 +1,725 @@
-/* Backoffice, parte «ordini»: gli stili delle sue schermate (src/gestione/sezioni/). */
+/* Backoffice, parte «ordini»: gli stili di Ordini, Richieste e Vendite (src/gestione/sezioni/ordini.js, richieste.js,
+   numeri.js, pezzi-ordini.js). Tutto con il prefisso go-; i mattoni (schede, elenchi, tasti, pillole) sono quelli del
+   kit in gestione.css. Sul telefono una colonna sola, nell'ordine in cui si lavora; sul computer largo due. */
+
+/* ------------------------------------------------------------------ pezzi in comune */
+
+/* PROVA: si deve vedere da lontano (un ordine di prova non va cucito) */
+.go-prova {
+  background: #f4bb29;
+  color: var(--blu);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.go-pillole {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.go-numero {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.go-etichetta {
+  display: block;
+  color: var(--blu-tenue);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.go-nota-piccola {
+  margin: 0 0 12px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.go-sottotitolo {
+  margin: 18px 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* indirizzi e messaggi scritti su più righe */
+.go-a-capo dd {
+  white-space: pre-line;
+}
+
+.go-avviso-prova,
+.go-avviso-stato {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border-radius: var(--raggio);
+  font-size: 14px;
+}
+
+.go-avviso-prova {
+  background: rgba(244, 187, 41, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(244, 187, 41, 0.55);
+  color: var(--giallo);
+}
+
+.go-avviso-prova .go-prova {
+  flex: none;
+}
+
+.go-avviso-stato {
+  background: var(--blu-velo);
+  color: var(--blu);
+}
+
+/* i filtri che stanno a parte (Da pagare, Annullati): staccati dagli altri */
+.g-filtri .g-filtro:not(.go-filtro--a-parte) + .go-filtro--a-parte {
+  margin-left: 14px;
+}
+
+.g-filtro.go-filtro--a-parte:not([aria-selected="true"]) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--blu-filo);
+  color: var(--blu-tenue);
+}
+
+/* i tasti per rispondere al cliente */
+.go-contatti {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .go-contatti .g-tasto {
+    flex: 1 1 0;
+    padding: 0 12px;
+  }
+}
+
+/* ------------------------------------------------------------------ note interne */
+
+.go-note__solo {
+  margin: -8px 0 12px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.go-note {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.go-nota {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--carta);
+}
+
+.go-nota__testo {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.go-nota__chi {
+  margin: 4px 0 0;
+  color: var(--blu-tenue);
+  font-size: 12px;
+}
+
+.go-note__vuoto {
+  color: var(--blu-tenue);
+  font-size: 14px;
+}
+
+.go-note__nuova {
+  display: grid;
+  gap: 8px;
+}
+
+.go-note__tasti {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ------------------------------------------------------------------ la scheda di un ordine */
+
+/* sul telefono (e finché lo schermo è stretto) una colonna, nell'ordine del lavoro: stato, cliente, taglia, camicie… */
+.go-ordine,
+.go-richiesta {
+  display: flex;
+  flex-direction: column;
+}
+
+.go-ordine__colonna {
+  display: contents;
+}
+
+@media (min-width: 1180px) {
+  .go-ordine,
+  .go-richiesta {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 0 18px;
+    align-items: start;
+  }
+
+  .go-richiesta {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .go-ordine__colonna {
+    display: block;
+    min-width: 0;
+  }
+}
+
+/* a che punto è: quattro passi in fila */
+.go-passi {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: none;
+}
+
+.go-passo {
+  position: relative;
+  min-width: 0;
+}
+
+/* il filo fra un passo e l'altro */
+.go-passo + .go-passo::before {
+  content: "";
+  position: absolute;
+  top: 23px;
+  right: 50%;
+  left: -50%;
+  height: 2px;
+  background: var(--blu-filo);
+  z-index: 0;
+}
+
+.go-passo--fatto + .go-passo::before,
+.go-passo--fatto + .go-passo--qui::before {
+  background: var(--blu);
+}
+
+.go-passo__tasto {
+  position: relative;
+  z-index: 1; /* il filo del passo dopo passa sotto il cerchio, non sopra la spunta */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 2px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--blu-tenue);
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms;
+}
+
+.go-passo__tasto:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+@media (hover: hover) {
+  .go-passo__tasto:hover:not(:disabled) {
+    background: var(--blu-velo);
+  }
+}
+
+.go-passo__segno {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--bianco);
+  box-shadow: inset 0 0 0 2px var(--blu-filo);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.go-passo__nome {
+  font-size: 13px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.go-passo--fatto .go-passo__segno {
+  background: var(--blu);
+  box-shadow: none;
+  color: var(--filo);
+}
+
+/* la spunta disegnata: il segno «✓» del carattere esce storto */
+.go-passo--fatto .go-passo__segno::after {
+  content: '';
+  width: 6px;
+  height: 11px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+/* sul telefono le pillole dell'elenco vanno sotto il testo: il nome resta leggibile */
+@media (max-width: 640px) {
+  .g-elenco__tocca:has(.go-pillole) .g-elenco__testo {
+    flex-basis: 100%;
+  }
+}
+
+.go-passo--fatto .go-passo__tasto {
+  color: var(--blu);
+}
+
+.go-passo--qui .go-passo__segno {
+  background: var(--blu);
+  box-shadow: 0 0 0 4px rgba(15, 40, 94, 0.14);
+  color: var(--filo);
+}
+
+.go-passo--qui .go-passo__tasto {
+  color: var(--blu);
+  font-weight: 600;
+}
+
+.go-spedizione {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--carta);
+}
+
+.go-spedizione__numero {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.go-email {
+  margin: 12px 0 0;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.go-email--ok {
+  color: var(--verde);
+}
+
+.go-email--no {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  color: var(--errore);
+}
+
+.go-email--no p {
+  margin: 0;
+}
+
+.go-spedisci .go-email {
+  margin: -6px 0 0;
+}
+
+/* la taglia di partenza: il riquadro del reparto, blu come un cartellino */
+.go-taglia {
+  margin: 0 0 18px;
+  padding: 20px 22px;
+  border-radius: var(--raggio);
+  background: var(--blu);
+  color: var(--filo);
+}
+
+.go-taglia p {
+  margin: 0;
+}
+
+.go-taglia__etichetta {
+  margin-bottom: 6px !important;
+  font-size: 11px;
+  font-stretch: 125%;
+  letter-spacing: 0.08em;
+  opacity: 0.75;
+  text-transform: uppercase;
+}
+
+.go-taglia__taglia {
+  font-size: 26px;
+  font-stretch: 115%;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.go-taglia__variazione {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.go-taglia__verifica {
+  margin-top: 10px !important;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(244, 187, 41, 0.22);
+  color: #ffe6a6;
+  font-size: 14px;
+}
+
+/* i tessuti, con il campione del sito accanto al nome vero */
+.go-tessuti {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.go-tessuto {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.go-tessuto__campione {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  background: var(--carta);
+  object-fit: cover;
+  outline: 1px solid rgba(0, 0, 0, 0.08);
+  outline-offset: -1px;
+}
+
+.go-tessuto__testo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.go-tessuto__nome {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.go-tessuto__dettaglio,
+.go-tessuto__sito {
+  color: var(--blu-tenue);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.go-tessuto__dubbio {
+  color: var(--giallo);
+  font-size: 13px;
+}
+
+.go-importi .g-dati__riga:last-child {
+  font-weight: 600;
+}
+
+.go-misure dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* una richiesta: gestita o no, e i tasti per rispondere */
+.go-gestita {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ------------------------------------------------------------------ vendite */
+
+.go-numeri-filtri {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 16px;
+}
+
+.go-numeri-filtri .g-filtri {
+  min-width: 0;
+  margin: 0;
+}
+
+.go-interruttore {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.go-cifre {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.go-cifra {
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: var(--raggio);
+  background: var(--bianco);
+  box-shadow: 0 0 0 1px var(--blu-filo);
+}
+
+.go-cifra__etichetta {
+  margin: 0;
+  color: var(--blu-tenue);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.go-cifra__valore {
+  margin: 6px 0 0;
+  font-size: clamp(22px, 2.4vw, 28px);
+  font-stretch: 115%;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.go-cifra__sotto {
+  margin: 8px 0 0;
+  color: var(--blu-tenue);
+  font-size: 12px;
+}
+
+.go-su {
+  color: var(--verde);
+}
+
+.go-giu {
+  color: var(--errore);
+}
+
+.go-numeri__due {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+
+@media (max-width: 1100px) {
+  .go-cifre {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .go-numeri__due {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .go-cifre {
+    gap: 10px;
+  }
+
+  .go-cifra {
+    padding: 14px;
+  }
+}
+
+/* l'andamento: una colonna per giorno, alta quanto l'incassato */
+.go-andamento__massimo {
+  margin: -8px 0 12px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.go-colonne {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 180px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.go-colonna {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.go-colonna__barra {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--blu-filo);
+}
+
+.go-colonna__pieno {
+  width: 100%;
+  height: calc(var(--quanto, 0) * 1%);
+  border-radius: 4px 4px 0 0;
+  background: var(--blu);
+}
+
+@media (hover: hover) {
+  .go-colonna:hover .go-colonna__pieno {
+    background: #2a4b8f;
+  }
+}
+
+.go-colonna__giorno {
+  display: flex;
+  height: 22px;
+  padding-top: 6px;
+  overflow: visible;
+  color: var(--blu-tenue);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* l'ultima data finisce sotto la sua colonna, senza uscire dal riquadro */
+.go-colonna:last-child .go-colonna__giorno {
+  justify-content: flex-end;
+}
+
+/* le classifiche: una barra orizzontale per voce */
+.go-classifica {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.go-classifica__voce {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.go-classifica__campione {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--carta);
+  object-fit: cover;
+  outline: 1px solid rgba(0, 0, 0, 0.08);
+  outline-offset: -1px;
+}
+
+.go-classifica__testo {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+}
+
+.go-classifica__riga {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.go-classifica__nome {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.go-classifica__n {
+  flex: none;
+  color: var(--blu-tenue);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.go-classifica__barra {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--blu-velo);
+}
+
+.go-classifica__pieno {
+  display: block;
+  width: calc(var(--quanto, 0) * 1%);
+  height: 100%;
+  border-radius: 999px;
+  background: var(--blu);
+}
+
+.go-codici {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.go-codici__voce {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-top: 1px solid var(--blu-filo);
+  font-size: 14px;
+}
+
+.go-codici__voce:first-child {
+  border-top: 0;
+}
+
+.go-codici__codice {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.go-codici__n,
+.go-codici__sconto {
+  color: var(--blu-tenue);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .go-codici__voce {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .go-codici__sconto {
+    grid-column: 1 / -1;
+    margin-top: -6px;
+  }
+}

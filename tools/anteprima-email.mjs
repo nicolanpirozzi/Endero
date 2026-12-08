@@ -29,7 +29,7 @@ mkdirSync(uscita, { recursive: true });
 const lavoro = mkdtempSync(join(tmpdir(), 'anteprima-email-'));
 const file = join(lavoro, 'email.mjs');
 await build({ entryPoints: [join(RADICE, 'worker/email.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: file, logLevel: 'silent' });
-const { perEndero, perCliente, ordinePerEndero, ordinePerCliente } = await import(pathToFileURL(file).href);
+const { perEndero, perCliente, ordinePerEndero, ordinePerCliente, avanzamentoPerCliente } = await import(pathToFileURL(file).href);
 await build({ entryPoints: [join(RADICE, 'src/configuratore/ordine.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: join(lavoro, 'ordine.mjs'), logLevel: 'silent' });
 const { ordinePulito } = await import(pathToFileURL(join(lavoro, 'ordine.mjs')).href);
 const { leggiConfigurazione, perIlReparto } = await import(pathToFileURL(join(RADICE, 'worker/taglie.mjs')).href);
@@ -148,6 +148,10 @@ for (const [i, [tipo, d]] of Object.entries(ORDINI).entries()) {
   scrivi(`${tipo}-cliente`, ordinePerCliente(dati));
   scrivi(`${tipo}-endero`, ordinePerEndero(dati));
 }
+// le email dell'avanzamento, dal backoffice (2026-12-08): «Spedito» con corriere e numero, «Pronta da ritirare» con sede e orari
+cid = {};
+scrivi('avanzamento-spedito', avanzamentoPerCliente({ ...datiOrdine(ORDINI['ordine-completo'], 8), corriere: 'BRT', tracciamento: '0123456789012' }, 'spedito'));
+scrivi('avanzamento-pronta', avanzamentoPerCliente(datiOrdine(ORDINI['ordine-due-camicie'], 9), 'pronta'));
 
 const browser = await pw.chromium.launch();
 for (const [formato, larga] of [['computer', 760], ['telefono', 390]]) {

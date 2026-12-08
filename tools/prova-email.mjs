@@ -317,6 +317,50 @@ console.log('Spedizione nell\'Unione Europea e codice sconto (2026-12-08)');
   controlla('un codice che non valeva non compare negli importi', !/Codice MINIMO/.test(n.testo));
 }
 
+console.log('Avanzamento dell\'ordine dal backoffice (dati inventati)');
+{
+  const { avanzamentoPerCliente, avvisaAvanzamento, emailDelCliente } = await import(pathToFileURL(uscita).href);
+  const camicia = { quantita: 1, tessuto: 't0501', collo: 'francese', taschino: null, asola: null, bottone: 'tinta', filato_bottone: null, iniziali: null, interno_collo: null, interno_polso: null, polsino: null, fintone: null };
+  const misure = { giro_collo: 41, spalla: 47, spallina: 16.5, torace: 56, pancia: 51, bacino: 54, lunghezza_manica: 61, braccio: 19.25, avambraccio: 15.5, polso: 11, lunghezza_davanti: 69, lunghezza_dietro: 80.5 };
+  const conti = { righe: [{ personalizzazioni: [], prezzo: 80, quantita: 1, unitario: 8000, importo: 8000 }], quantita: 1, percento: 0, pieno: 8000, capi: 8000, risparmio: 0, spedizione: 1500, gratis: false, totale: 9500 };
+  const spedita = { camicie: [camicia], misure, cliente: { nome: 'Mario <b>Rossi</b>', telefono: '333 1234567', email: 'mario@esempio.it' },
+    spedizione: { modo: 'sette', indirizzo: { destinatario: 'Mario Rossi', indirizzo: 'Via Inventata 1', cap: '80100', citta: 'Napoli', provincia: 'NA', note: 'Citofono segreto' } }, conti };
+  const ritiro = { ...spedita, camicie: [{ ...camicia, quantita: 3 }, { ...camicia, tessuto: 't0502' }], spedizione: { modo: 'ritiro' } };
+  const dati = { numero: 'E-2026-000042', ordine: spedita, tracciamento: 'AB<i>123</i>', corriere: 'BRT', prova: false };
+  const s = avanzamentoPerCliente(dati, 'spedito');
+  controlla('spedito: oggetto con il numero d\'ordine, al singolare', s.oggetto === 'La tua camicia Endero è partita · E-2026-000042', s.oggetto);
+  controlla('spedito: corriere, numero di spedizione, chi riceve e indirizzo', /Corriere: BRT/.test(s.testo) && /Numero di spedizione: AB<i>123<\/i>/.test(s.testo) && /Chi riceve: Mario Rossi/.test(s.testo) && /80100 Napoli \(NA\)/.test(s.testo), s.testo);
+  controlla('spedito: nell\'HTML il numero scritto a mano resta testo', !/<i>123/.test(s.html) && /AB&lt;i&gt;123/.test(s.html) && !/<b>Rossi/.test(s.html));
+  controlla('spedito: niente taglia, misure, note per il corriere né importi (sono di Endero o già mandati)', !/Taglia|Torace|Citofono|95\s€/.test(s.testo + s.html));
+  controlla('spedito: saluto con il nome, tasto WhatsApp con il numero d\'ordine, rimando alla collezione', /Ciao Mario,/.test(s.testo) && /wa\.me\/393338548712\?text=Ciao%20Endero%2C%20vi%20scrivo%20per%20il%20mio%20ordine%20E-2026-000042/.test(s.html) && /endero\.men\/collezione\//.test(s.html));
+  controlla('spedito: HTML da email (stessa pagina delle altre: niente script, foto in cima)', !/<script/i.test(s.html) && /testata-ordine-\d+\.jpg/.test(s.html));
+  const p = avanzamentoPerCliente({ ...dati, ordine: ritiro, tracciamento: '', corriere: '' }, 'pronta');
+  controlla('pronta: oggetto al plurale con 4 camicie', p.oggetto === 'Le tue camicie Endero sono pronte da ritirare · E-2026-000042', p.oggetto);
+  controlla('pronta: indirizzo e orari della sede, tasto «Come arrivare»', /Viale del Toro 22/.test(p.testo) && /9:00/.test(p.testo) && /Come arrivare/.test(p.html) && /google\.com\/maps/.test(p.html), p.testo);
+  controlla('pronta: niente numero di spedizione', !/Numero di spedizione/.test(p.testo));
+  const x = avanzamentoPerCliente({ ...dati, prova: true }, 'spedito');
+  controlla('ordine di prova: [PROVA] nell\'oggetto e la frase di prova in cima', /^\[PROVA\] /.test(x.oggetto) && x.testo.startsWith('Questo è un ordine di prova') && /ordine di prova/.test(x.html), `${x.oggetto} | ${x.testo.split('\n')[0]}`);
+  controlla('un ordine vero non ha [PROVA]', !/PROVA|di prova/.test(s.oggetto + s.testo));
+  controlla('l\'indirizzo: prima quello della pagina di Stripe, poi quello del configuratore; uno sbagliato non vale', emailDelCliente({ emailCliente: 'pagato@esempio.it', ordine: spedita }) === 'pagato@esempio.it'
+    && emailDelCliente({ emailCliente: '', ordine: spedita }) === 'mario@esempio.it' && emailDelCliente({ emailCliente: 'non-una-email', ordine: { ...spedita, cliente: { ...spedita.cliente, email: '' } } }) === '');
+  const spedite = [];
+  globalThis.fetch = async (url, opzioni) => { spedite.push({ url, corpo: JSON.parse(opzioni.body) }); return new Response('{"id":"x"}', { status: 200 }); };
+  let e = await avvisaAvanzamento({}, dati, 'spedito');
+  controlla('senza la chiave delle email: non parte niente, «spenta»', spedite.length === 0 && !e.partita && e.motivo === 'spenta' && e.a === 'mario@esempio.it', JSON.stringify(e));
+  const env = { RESEND_API_KEY: 'finta', EMAIL_MITTENTE: 'Endero <noreply@endero.men>', EMAIL_RISPOSTE: 'info@endero.men', EMAIL_DESTINATARIO: 'endero@esempio.it' };
+  e = await avvisaAvanzamento(env, { ...dati, emailCliente: 'pagato@esempio.it' }, 'spedito');
+  controlla('con la chiave: una email sola, al cliente (non a Endero), risposte a info@endero.men', e.partita && spedite.length === 1 && JSON.stringify(spedite[0].corpo.to) === '["pagato@esempio.it"]' && spedite[0].corpo.reply_to === 'info@endero.men', JSON.stringify(spedite[0]?.corpo?.to));
+  spedite.length = 0;
+  e = await avvisaAvanzamento(env, { ...dati, ordine: { ...spedita, cliente: { ...spedita.cliente, email: '' } } }, 'spedito');
+  controlla('senza email del cliente: non parte, «senza_email»', !e.partita && e.motivo === 'senza_email' && spedite.length === 0);
+  globalThis.fetch = async () => new Response('errore', { status: 500 });
+  e = await avvisaAvanzamento(env, dati, 'pronta');
+  controlla('se Resend sbaglia: non partita, «errore» (si potrà riprovare)', !e.partita && e.motivo === 'errore', JSON.stringify(e));
+  globalThis.fetch = async () => { throw new Error('rete'); };
+  e = await avvisaAvanzamento(env, dati, 'pronta');
+  controlla('se la rete cade: non partita, «errore»', !e.partita && e.motivo === 'errore');
+}
+
 console.log('Testi nuovi da far vedere al proprietario');
 {
   // le frasi nostre del 2026-11-29 hanno accanto la loro nota (una voce che comincia per «_», con il nome della frase o
