@@ -223,6 +223,17 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     let sc = await apiG(page, 'configuratore/scelte');
     controlla('… salvato', sc.personalizzazioni.find((p) => p.nome === 'taschino').accesa === false);
     controlla('… la pagina del configuratore non ha più il taschino', (await paginaCon(page, '/camicie-su-misura/configuratore/', (x) => !/name="taschino"/.test(x) && /name="asola"/.test(x))).ok);
+    {
+      // nel browser: la pagina senza il taschino parte senza errori, e il conto è quello nuovo
+      const sito = await contesto.newPage();
+      const sbagli = [];
+      sito.on('pageerror', (e) => sbagli.push(String(e)));
+      await sito.goto(`${BASE}/camicie-su-misura/configuratore/?senza-passi`, { waitUntil: 'domcontentloaded' });
+      await sito.waitForTimeout(1200);
+      const t = (await sito.textContent('[data-conto-totale]')).trim();
+      controlla(`… nel browser parte senza errori, senza taschino, a ${nuovo} €`, !sbagli.length && !(await sito.$('[name="taschino"]')) && new RegExp(`^${nuovo}`).test(t), `${t} ${sbagli.join(' | ')}`);
+      await sito.close();
+    }
     o = await ordine(page, { taschino: 'si', taschino_tessuto: 't0101' });
     controlla('… il Worker rifiuta il taschino scelto da una pagina vecchia', o.stato === 422 && !!o.x.errori?.taschino, JSON.stringify(o.x));
     o = await ordine(page, { taschino: undefined });
