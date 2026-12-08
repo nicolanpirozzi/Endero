@@ -33,7 +33,9 @@ const conservazione = await import(pathToFileURL(join(RADICE, 'worker/conservazi
 // il Worker di endero.men (e dell'anteprima): i file dall'archivio KV, il cui elenco qui è vuoto
 const lavoro = join(cartella, 'anteprima.mjs');
 await build({ entryPoints: [join(RADICE, 'worker/anteprima.js')], bundle: true, format: 'esm', platform: 'neutral', outfile: lavoro, logLevel: 'silent', mainFields: ['module', 'main'],
-  plugins: [{ name: 'manifesto', setup(b) { b.onResolve({ filter: /^__STATIC_CONTENT_MANIFEST$/ }, () => ({ path: 'm', namespace: 'm' })); b.onLoad({ filter: /.*/, namespace: 'm' }, () => ({ contents: 'export default "{}"' })); } }] });
+  plugins: [{ name: 'manifesto', setup(b) { b.onResolve({ filter: /^__STATIC_CONTENT_MANIFEST$/ }, () => ({ path: 'm', namespace: 'm' })); b.onLoad({ filter: /.*/, namespace: 'm' }, () => ({ contents: 'export default "{}"' })); } },
+    // (il servizio di posta per il sito di prova, worker/posta.mjs: su Cloudflare WorkerEntrypoint c'è già; qui un sostituto)
+    { name: 'cloudflare', setup(b) { b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: 'w', namespace: 'cf' })); b.onLoad({ filter: /.*/, namespace: 'cf' }, () => ({ contents: 'export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }' })); } }] });
 const anteprima = await import(pathToFileURL(lavoro));
 // i codici sconto (worker/codici.mjs), per provare da soli i loro pezzi
 await build({ entryPoints: [join(RADICE, 'worker/codici.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: join(cartella, 'codici.mjs'), logLevel: 'silent' });
@@ -44,6 +46,25 @@ const RIMANDA_CRON = /export const RIMANDA_CRON = '([^']+)'/.exec(sorgenteOrdine
 const MINIATURE_MASSIME = Number(/export const MINIATURE_MASSIME = (\d+);/.exec(sorgenteOrdine)?.[1]);
 
 console.log('Il Worker si avvia');
+// il servizio di posta per il sito di prova (worker/posta.mjs): solo un codice di 6 cifre, solo verso GESTORI_EMAIL
+{
+  const P = anteprima.Posta;
+  controlla('anteprima.js: esporta il servizio di posta «Posta» per il sito di prova', typeof P === 'function' && typeof P.prototype?.codiceGestione === 'function');
+  const mandate = [];
+  const fetchVero = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { mandate.push({ u: String(u), corpo: JSON.parse(o.body) }); return new Response('{}', { status: 200 }); };
+  try {
+    const env = { GESTORI_EMAIL: ' uno@esempio.it, Due@Esempio.it ', RESEND_API_KEY: 'finta', EMAIL_MITTENTE: 'Endero <noreply@endero.men>' };
+    const p = new P({}, env);
+    const esiti = [await p.codiceGestione('uno@esempio.it', '123456'), await p.codiceGestione('DUE@esempio.it', '654321'),
+      await p.codiceGestione('altro@esempio.it', '123456'), await p.codiceGestione('uno@esempio.it', 'ciao a tutti'),
+      await p.codiceGestione('uno@esempio.it', '1234567'), await new P({}, { ...env, GESTORI_EMAIL: '' }).codiceGestione('uno@esempio.it', '123456'),
+      await new P({}, { ...env, RESEND_API_KEY: '' }).codiceGestione('uno@esempio.it', '123456')];
+    controlla('posta: manda solo alle email ammesse e solo un codice di 6 cifre', esiti.join() === 'true,true,false,false,false,false,false' && mandate.length === 2, esiti.join());
+    controlla('posta: l\'email dice «Sito di prova» e contiene il codice, a una persona sola', mandate.every((m) => m.u === 'https://api.resend.com/emails' && m.corpo.to.length === 1 && /^Sito di prova/.test(m.corpo.subject))
+      && mandate[0].corpo.to[0] === 'uno@esempio.it' && mandate[0].corpo.text.includes('123456') && mandate[1].corpo.to[0] === 'due@esempio.it', JSON.stringify(mandate.map((m) => [m.corpo.to, m.corpo.subject])));
+  } finally { globalThis.fetch = fetchVero; }
+}
 for (const [nomeW, W, toml] of [['index.js', worker, 'wrangler.toml'], ['anteprima.js (endero.men)', anteprima, 'wrangler.sito.toml']]) {
   const nomi = Object.keys(W).filter((n) => n !== 'default');
   controlla(`${nomeW}: esporta solo funzioni (altrimenti Cloudflare non lo avvia)`, nomi.every((n) => typeof W[n] === 'function'), nomi.filter((n) => typeof W[n] !== 'function').join(', '));

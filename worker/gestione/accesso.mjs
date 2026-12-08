@@ -8,6 +8,7 @@
 // stanno solo nel database (tabella `gestori`).
 import { json, errore, corpoJson, testo, sha256, hmac, uguali, registra } from './base.mjs';
 import { manda } from '../email.mjs';
+import { emailCodice } from '../posta.mjs';
 
 export const COOKIE = '__Host-gestione';
 export const DURATA = 30 * 24 * 3600 * 1000;      // la sessione
@@ -57,20 +58,7 @@ function seiCifre() {
   return String(b[0] % 1000000).padStart(6, '0');
 }
 
-/** L'email con il codice: breve, con il codice grande. */
-export function emailCodice(codice) {
-  const oggetto = `Il tuo codice per entrare: ${codice}`;
-  const testo = `Il tuo codice per entrare nella gestione del sito Endero è ${codice}.\n\nVale 10 minuti. Se non l'hai chiesto tu, ignora questa email.\n\nEndero`;
-  const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${oggetto}</title></head>
-<body style="margin:0;padding:0;background:#faf9f7;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf9f7;"><tr><td align="center" style="padding:32px 16px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:16px;">
-<tr><td style="padding:28px 32px 0;font-family:Helvetica,Arial,sans-serif;font-size:13px;letter-spacing:0.24em;font-weight:700;color:#0f285e;">ENDERO · GESTIONE</td></tr>
-<tr><td style="padding:16px 32px 0;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:22px;color:#0f285e;">Il tuo codice per entrare:</td></tr>
-<tr><td style="padding:12px 32px;font-family:Helvetica,Arial,sans-serif;font-size:36px;line-height:44px;letter-spacing:0.3em;font-weight:700;color:#0f285e;">${codice}</td></tr>
-<tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#5b6b8c;">Vale 10 minuti. Se non l'hai chiesto tu, ignora questa email.</td></tr>
-</table></td></tr></table></body></html>`;
-  return { oggetto, testo, html };
-}
+// (l'email con il codice sta in worker/posta.mjs: la stessa per endero.men e per il sito di prova)
 
 /** Manda il codice: con il servizio di posta di endero.men (il sito di prova, `POSTA`) o con Resend. */
 async function mandaCodice(env, email, codice) {

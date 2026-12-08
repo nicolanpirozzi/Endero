@@ -12,6 +12,8 @@ import { apiGestione, intestazioniGestione } from './gestione/index.mjs';
 import { puliziaAccessi } from './gestione/accesso.mjs';
 import { paginaDinamica } from './pagine.mjs';
 import { destinazione } from './reindirizzamenti.mjs';
+// il servizio di posta per il sito di prova del backoffice (worker/posta.mjs): solo per gli altri Worker, mai da internet
+export { Posta } from './posta.mjs';
 
 const manifest = JSON.parse(manifestJSON);
 
