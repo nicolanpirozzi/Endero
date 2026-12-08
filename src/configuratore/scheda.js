@@ -23,7 +23,7 @@
 //   è l'orologio, gli si chiede di ricaricare la pagina).
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
 import testi from '../../contenuti/it/configuratore.json';
-import { controllaOrdine, controllaCamicia, conti, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, MASSIMO_PEZZI, pezziDi, bottoneSuRichiesta, sconto as scontoPer, euro, PROMO, promoAttiva } from './ordine.mjs';
+import { controllaOrdine, controllaCamicia, conti as contiDi, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, MASSIMO_PEZZI, pezziDi, bottoneSuRichiesta, sconto as scontoPer, euro, PROMO, promoAttiva, paeseDi, sogliaGratis, normaleCodice, FORMA_CODICE } from './ordine.mjs';
 import { voce, finestraAperta, finestraChiusa, voceFinestraTolta, indietroZitto } from './cronologia.mjs';
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
@@ -302,6 +302,116 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   const contoListinoCifra = form.querySelector('[data-conto-listino-cifra]') || contoListino;
   const contoSconto = form.querySelector('[data-conto-sconto]');
   const scriviSe = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+
+  // ------------------------------------------------------------------ il codice sconto (2026-12-08)
+  // Si scrive al passo Pagamento e si prova con «Applica»: lo controlla il Worker (/api/codice, worker/codici.mjs), che
+  // dice com'è fatto ({ codice, tipo, valore, minimo }); da lì i conti della pagina lo contano. Con l'ordine parte solo
+  // il codice applicato (in un campo nascosto: la casella non ha più il nome), e il Worker lo ricontrolla. Senza script
+  // la casella è un campo del modulo e il codice parte con l'ordine.
+  const KC = S.pagamento.codice || null;
+  let codiceAttivo = null;       // il codice letto dal Worker, o null
+  const conti = (d, { adesso: ora = adesso() } = {}) => contiDi(d, { adesso: ora, codice: codiceAttivo });
+  const boxCodice = KC && form.querySelector('[data-codice]');
+  const cod = boxCodice ? {
+    apri: boxCodice.querySelector('[data-codice-apri]'),
+    dentro: boxCodice.querySelector('[data-codice-box]'),
+    casella: boxCodice.querySelector('#campo-codice'),
+    applica: boxCodice.querySelector('[data-codice-applica]'),
+    fatto: boxCodice.querySelector('[data-codice-fatto]'),
+    frase: boxCodice.querySelector('[data-codice-frase]'),
+    togli: boxCodice.querySelector('[data-codice-togli]'),
+    nascosto: Object.assign(document.createElement('input'), { type: 'hidden', name: 'codice', value: '' }),
+  } : null;
+  if (cod) {
+    cod.casella.removeAttribute('name');
+    boxCodice.append(cod.nascosto);
+    cod.apri.hidden = false;
+    cod.dentro.hidden = true;
+    cod.applica.hidden = false;
+  }
+  /** Mostra la casella del codice (vuota o con `valore`), con il fuoco dentro se `fuoco`. */
+  function apriCodice({ valore = null, fuoco = true } = {}) {
+    if (!cod) return;
+    cod.apri.hidden = true;
+    cod.apri.setAttribute('aria-expanded', 'true');
+    cod.fatto.hidden = true;
+    cod.dentro.hidden = false;
+    if (valore !== null) cod.casella.value = valore;
+    if (fuoco) cod.casella.focus();
+  }
+  /** Toglie il codice applicato. `frase`: l'avviso da mostrare sotto la casella (il Worker l'ha rifiutato). */
+  function togliCodice({ frase = '', fuoco = false } = {}) {
+    if (!cod) return;
+    const era = codiceAttivo?.codice || '';
+    codiceAttivo = null;
+    cod.nascosto.value = '';
+    if (frase) { apriCodice({ valore: era || cod.casella.value, fuoco }); segna('codice', frase); } else {
+      cod.fatto.hidden = true;
+      cod.dentro.hidden = true;
+      cod.apri.hidden = false;
+      cod.apri.setAttribute('aria-expanded', 'false');
+      cod.casella.value = '';
+      segna('codice', '');
+      if (fuoco) cod.apri.focus();
+    }
+    aggiorna();
+  }
+  /** Dopo i conti: il codice applicato, o perché non vale ancora (la spesa minima). Parte con l'ordine solo se vale. */
+  function mostraCodice(c) {
+    if (!cod || !codiceAttivo) return;
+    const no = c.codice?.applicato === false;
+    cod.nascosto.value = no ? '' : codiceAttivo.codice;
+    cod.fatto.classList.toggle('codice__fatto--no', no);
+    scriviSe(cod.frase, !no ? riempi(KC.applicato, { codice: codiceAttivo.codice })
+      : c.codice.motivo === 'totale' ? KC.errori.totale : riempi(KC.errori.minimo, { minimo: euro(c.codice.minimo) }));
+  }
+  let provando = false;
+  async function provaCodice() {
+    if (!cod || provando) return;
+    const v = normaleCodice(cod.casella.value);
+    if (!v) { segna('codice', KC.errori.vuoto); cod.casella.focus(); return; }
+    if (!FORMA_CODICE.test(v)) { segna('codice', KC.errori.non_valido); cod.casella.focus(); return; }
+    provando = true;
+    cod.applica.disabled = true;
+    cod.applica.textContent = KC.attesa;
+    try {
+      const r = await fetch('/api/codice', { method: 'POST', body: JSON.stringify({ codice: v, email: form.elements.email?.value || '' }), headers: { 'Content-Type': 'application/json', Accept: 'application/json' } });
+      const x = await r.json().catch(() => ({}));
+      const k = x?.codice;
+      if (r.ok && x.ok && k && typeof k.codice === 'string' && ['percento', 'importo', 'spedizione'].includes(k.tipo)) {
+        codiceAttivo = { codice: k.codice, tipo: k.tipo, valore: Number(k.valore) || 0, minimo: Number(k.minimo) || 0 };
+        segna('codice', '');
+        cod.dentro.hidden = true;
+        cod.fatto.hidden = false;
+        aggiorna();
+        cod.togli.focus();
+      } else {
+        segna('codice', KC.errori[x?.errore] || (r.status === 429 ? KC.errori.troppi : r.ok || r.status === 404 || r.status === 422 ? KC.errori.non_valido : KC.errori.rete));
+        cod.casella.focus();
+      }
+    } catch {
+      segna('codice', KC.errori.rete);
+    } finally {
+      provando = false;
+      cod.applica.disabled = false;
+      cod.applica.textContent = KC.applica;
+    }
+  }
+  if (cod) {
+    cod.apri.addEventListener('click', () => apriCodice());
+    cod.applica.addEventListener('click', provaCodice);
+    cod.togli.addEventListener('click', () => togliCodice({ fuoco: true }));
+    // Invio nella casella prova il codice (non manda l'ordine né passa alla casella dopo)
+    cod.casella.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      provaCodice();
+    });
+    // scrivendo, l'avviso di prima se ne va
+    cod.casella.addEventListener('input', () => segna('codice', ''));
+  }
+
   function prezzi() {
     const d = dati();
     const ora = adesso();
@@ -319,15 +429,18 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     // prezzo: revisione del 2026-11-29); qui si scrive solo la cifra, accanto
     const riga = c.righe[elenco.length ? corrente : 0] || c.righe[0];
     scriviSe(contoCamicia, euro(riga.unitario));
-    if (contoListino) { contoListino.hidden = !c.sconto.percento; scriviSe(contoListinoCifra, c.sconto.percento ? euro(riga.prezzo * 100) : ''); }
-    if (contoSconto) { contoSconto.hidden = !c.sconto.percento; scriviSe(contoSconto, c.sconto.percento ? `−${c.sconto.percento}%` : ''); }
+    // (lo sconto in percentuale è quello per quantità o della Promo più quello del codice, se è in percentuale)
+    if (contoListino) { contoListino.hidden = !c.percento; scriviSe(contoListinoCifra, c.percento ? euro(riga.prezzo * 100) : ''); }
+    if (contoSconto) { contoSconto.hidden = !c.percento; scriviSe(contoSconto, c.percento ? `−${c.percento}%` : ''); }
     // (sul telefono, al passo Pagamento, la pillola dello sconto prende il posto della parola «Totale»: configuratore.css)
-    form.classList.toggle('configura__scheda--sconto', !!c.sconto.percento);
+    form.classList.toggle('configura__scheda--sconto', !!c.percento);
     scriviSe(contoTotale, euro(c.totale));
-    // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia)
+    mostraCodice(c);
+    // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia della sua zona, o
+    // con un codice di spedizione gratuita)
     for (const el of form.querySelectorAll('[data-prezzo-modo]')) {
       const modo = SPEDIZIONI.find((s) => s.id === el.dataset.prezzoModo);
-      const gratis = !modo.prezzo || c.capi >= S.spedizione.gratis_da * 100;
+      const gratis = !modo.prezzo || !!c.codice?.spedizione || c.capi >= sogliaGratis(modo);
       const scritta = gratis ? S.spedizione.gratis : euro(modo.prezzo * 100);
       if (el.textContent !== scritta) el.textContent = scritta;
       el.classList.toggle('modo__prezzo--gratis', gratis && !!modo.prezzo);
@@ -390,7 +503,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   }
 
   // ------------------------------------------------------------------ ricordare
-  const NON = new Set(['privacy', 'sito_web', 'cf-turnstile-response', 'cerca']);
+  // (il codice sconto non si ricorda: ricaricando la pagina lo si prova di nuovo, così il Worker lo ricontrolla)
+  const NON = new Set(['privacy', 'sito_web', 'cf-turnstile-response', 'cerca', 'codice']);
   function valori() {
     const v = {};
     for (const el of form.elements) {
@@ -742,6 +856,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (e.target.closest('dialog')) return;
     // la provincia scritta per esteso diventa la sua sigla («Napoli» → «NA»)
     if (e.target.name === 'provincia') { const s = provincia(e.target.value); if (s && s !== e.target.value) e.target.value = s; }
+    if (e.target.name === 'paese') cambiaPaese();
     scoperti = [];
     aggiorna(); scopri(); riguarda(); salva();
   });
@@ -1036,6 +1151,32 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     vai(m.dataset.modifica);
   });
 
+  // Il Paese di consegna (2026-12-08): i modi di spedire sono quelli della sua zona (Italia o Unione Europea: gli altri
+  // li nasconde `condizioni`, con data-se sul Paese). Il modo scelto passa al suo pari dell'altra zona (standard o
+  // veloce), così l'indirizzo già scritto resta aperto; la tastiera del CAP ha le lettere dove servono (Paesi Bassi,
+  // Irlanda, Malta).
+  function cambiaPaese() {
+    const p = paeseDi({ paese: form.elements.paese?.value });
+    if (!p) return;
+    const scelto = form.querySelector('input[name="spedizione"]:checked');
+    const modo = scelto && SPEDIZIONI.find((s) => s.id === scelto.value);
+    if (modo?.zona && modo.zona !== p.zona) {
+      const pari = SPEDIZIONI.find((s) => s.zona === p.zona && s.tipo === modo.tipo) || SPEDIZIONI.find((s) => s.zona === p.zona);
+      const radio = pari && form.querySelector(`input[name="spedizione"][value="${CSS.escape(pari.id)}"]`);
+      if (radio) radio.checked = true;
+    }
+    tastieraCap(p);
+    // il CAP già segnato si ricontrolla con la forma del Paese nuovo
+    if (form.elements.cap?.getAttribute('aria-invalid') === 'true') segna('cap', errori('spedizione').cap || '');
+  }
+  function tastieraCap(p) {
+    const cap = form.elements.cap;
+    if (!cap || !p) return;
+    const lettere = /[A-Z]/.test(p.cap);
+    cap.inputMode = lettere ? 'text' : 'numeric';
+    cap.setAttribute('autocapitalize', lettere ? 'characters' : 'off');
+  }
+
   // «destinatario» si riempie da solo con il nome, se è vuoto
   function destinatario() {
     const chi = form.elements.destinatario;
@@ -1077,7 +1218,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     const modo = S.spedizione.opzioni.find((o) => o.id === d.spedizione);
     const sped = modo ? [[modo.nome, modo.dettaglio, true]] : [[P.spedizione.nome, '']];
     if (modo && (modo.prezzo > 0 || modo.giorni)) {
-      const via = [d.indirizzo, [d.cap, d.citta, d.provincia && `(${provincia(d.provincia) || d.provincia.toUpperCase()})`].filter(Boolean).join(' ')].filter((x) => x && x.trim()).join(', ');
+      const paese = paeseDi(d);
+      const italia = !paese || paese.id === 'IT';
+      const via = [d.indirizzo, [d.cap, d.citta, italia && d.provincia && `(${provincia(d.provincia) || d.provincia.toUpperCase()})`].filter(Boolean).join(' '), !italia && paese.nome].filter((x) => x && x.trim()).join(', ');
       const I = Object.fromEntries(S.spedizione.indirizzo.campi.map((c) => [c.nome, c.etichetta]));
       sped.push([I.destinatario, d.destinatario], [S.spedizione.indirizzo.titolo, via]);
       if (d.note_consegna?.trim()) sped.push([I.note_consegna, d.note_consegna]);
@@ -1095,8 +1238,13 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     const c = conti(d, { adesso: adesso() });
     const PG = S.pagamento;
     const voci = c.righe.map((r, i) => [riempi(lista.length > 1 ? PG.riga_camicia : PG.riga_una, { n: i + 1, q: r.quantita, prezzo: euro(r.prezzo * 100) }), euro(r.prezzo * 100 * r.quantita)]);
-    if (c.sconto.percento) voci.push([c.sconto.promo ? riempi(PG.promo, { nome: PROMO.nome, percento: c.sconto.percento }) : riempi(PG.sconto, { percento: c.sconto.percento, quante: c.quantita }), `−${euro(c.risparmio)}`, 'sconto']);
-    voci.push([modo && !(modo.prezzo > 0 || modo.giorni) ? S.prezzi.ritiro : S.prezzi.spedizione, c.spedizione === null ? vuoto : c.spedizione === 0 ? S.spedizione.gratis : euro(c.spedizione)]);
+    if (c.sconto.percento) voci.push([c.sconto.promo ? riempi(PG.promo, { nome: PROMO.nome, percento: c.sconto.percento }) : riempi(PG.sconto, { percento: c.sconto.percento, quante: c.quantita }), `−${euro(c.sconto.importo)}`, 'sconto']);
+    // il codice sconto: una riga con quanto toglie dalle camicie; quello della spedizione gratuita dà il nome alla riga
+    // della spedizione
+    const kc = c.codice && c.codice.applicato !== false ? c.codice : null;
+    if (kc && kc.importo) voci.push([riempi(PG.codice.riga, { codice: kc.codice }) + (kc.tipo === 'percento' ? ` · −${kc.valore}%` : ''), `−${euro(kc.importo)}`, 'sconto']);
+    const spedita = modo && (modo.prezzo > 0 || modo.giorni);
+    voci.push([spedita && kc?.spedizione ? riempi(PG.codice.riga_spedizione, { codice: kc.codice }) : modo && !spedita ? S.prezzi.ritiro : S.prezzi.spedizione, c.spedizione === null ? vuoto : c.spedizione === 0 ? S.spedizione.gratis : euro(c.spedizione)]);
     voci.push([S.prezzi.totale, euro(c.totale), 'totale']);
     const htmlConti = voci.map(([a, b, tipo]) => `<div class="conti__riga${tipo ? ` conti__riga--${tipo}` : ''}"><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('');
     const dl = form.querySelector('[data-conti-righe]');
@@ -1309,6 +1457,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
         // il Worker dice quali campi non vanno: si torna al passo del primo, con l'avviso sotto (l'invio è finito: i
         // passi si riaprono)
         inviando = false;
+        // il codice sconto che il Worker non accetta più (scaduto, esaurito, già usato): si toglie dai conti, la casella
+        // si riapre con l'avviso, e il cliente vede il totale senza prima di pagare
+        if (typeof risposta.errori.codice === 'string') {
+          togliCodice({ frase: risposta.errori.codice });
+          if (Object.keys(risposta.errori).length === 1) { mostraEsito(riempi(S.pagamento.cambiato, { totale: euro(totaleVisto), tasto: S.pagamento.paga })); vaiAlCampo('codice'); return; }
+        }
         // una camicia dell'elenco che non va: si apre lei, con i suoi avvisi
         const ec = risposta.errori.camicie;
         const k = Array.isArray(ec) ? ec.findIndex((x) => x && typeof x === 'object' && Object.keys(x).length) : -1;
@@ -1386,6 +1540,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   // prende così com'è all'inizio, «Standard», invece di restare senza scelta)
   const predefiniti = valoriCamicia();
   if (ricordato?.v) ripristina(ricordato.v);
+  tastieraCap(paeseDi({ paese: form.elements.paese?.value }));
   // le camicie dell'ordine, se ce n'erano più d'una (i campi del passo Camicia sono quelli della camicia `corrente`)
   if (Array.isArray(ricordato?.camicie) && ricordato.camicie.length > 1) {
     elenco = ricordato.camicie.slice(0, MASSIMO_CAMICIE).map((c) => ({ ...predefiniti, ...(c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(([k, v]) => NOMI_CAMICIA.has(k) && typeof v === 'string')) : {}) }));

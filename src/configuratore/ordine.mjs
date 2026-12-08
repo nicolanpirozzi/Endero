@@ -9,7 +9,8 @@
 //   filato_bottone (un colore, o vuoto), iniziali (si|no) + iniziali_posizione + iniziali_lettere + iniziali_colore,
 //   interno_collo, interno_polso, polsino, fintone (standard|personalizzato) + …_tessuto,
 //   le dodici misure, nome, telefono, email,
-//   spedizione (ritiro|cinque|sette) + destinatario, indirizzo, cap, citta, provincia, note_consegna, privacy.
+//   spedizione (ritiro|sette|cinque|ue_quindici|ue_sette) + paese, destinatario, indirizzo, cap, citta, provincia (solo
+//   Italia), note_consegna, privacy; codice (il codice sconto, se c'è).
 //
 // Prezzo (parole sue): «prezzo base 90 euro, con 1 personalizzazione 100 euro, con 3 personalizzazioni 120 euro, con
 // tutte le personalizzazioni 150 euro»; dal 2026-11-28 la base è 80 euro («Prezzo di partenza camicia 80 euro»), il
@@ -24,8 +25,13 @@
 // Lo sconto vale sulle camicie, non sulla spedizione, e si applica al prezzo di ogni camicia: con prezzi in euro interi
 // e percentuali intere i centesimi tornano esatti (80 € −15% = 68 €; 150 € −15% = 127,50 €). I conti sono in centesimi.
 // Spedizione: «5 gg lavorativi 15 euro… oppure 7 gg lavorativi 30 euro (spedizione gratis sopra 200 euro di spesa)»:
-// gratis da 200 euro di camicie compresi (confermato dal proprietario il 2026-11-26), contati dopo lo sconto (quello
-// che il cliente spende davvero: interpretazione nostra).
+// gratis da 200 euro di camicie compresi (confermato dal proprietario il 2026-11-26). Dal 2026-12-08 anche nell'Unione
+// Europea: 15 giorni lavorativi 30 euro, 7 giorni lavorativi 50 euro, gratis da 300 euro; le soglie si contano dopo
+// tutti gli sconti, codice compreso («Dopo tutti gli sconti»).
+// Codice sconto (2026-12-08): in percentuale, a importo fisso o spedizione gratuita. La percentuale si somma a quella
+// per quantità o della Promo («Somma semplice»: −30% e −10% fanno −40%); l'importo fisso si toglie dalle camicie già
+// scontate. La spesa minima del codice si guarda sulle camicie scontate prima del codice (interpretazione nostra).
+// Esistenza, scadenza e usi del codice li controlla il Worker (worker/codici.mjs): qui arriva già letto.
 
 import testi from '../../contenuti/it/configuratore.json';
 import promo from '../../contenuti/it/promo.json';
@@ -42,6 +48,9 @@ export const PERSONALIZZAZIONI = CAMPI.filter((c) => c.personalizzazione).map((c
 export const MISURE = S.misure.campi;
 export const COLORI = S.colori_filo;
 export const SPEDIZIONI = S.spedizione.opzioni;
+/** I Paesi dove si spedisce ({ id, nome, zona, cap }) e le zone ({ italia: { gratis_da }, ue: { gratis_da } }). */
+export const PAESI = S.spedizione.paesi;
+export const ZONE = S.spedizione.zone;
 /** I campi di una camicia (il passo Camicia, con i sotto-campi), nell'ordine della pagina. */
 export const CAMPI_CAMICIA = CAMPI.flatMap((c) => [c.nome, ...(c.se_si || []).map((f) => f.nome)]);
 /** Quante camicie diverse al più in un ordine. */
@@ -77,6 +86,49 @@ export function provincia(v) {
   const s = pulito(v).toUpperCase();
   return PROVINCE.has(s) ? s : (PER_NOME.get(soloLettere(v)) || '');
 }
+
+/** Il Paese di consegna scritto nel modulo; l'Italia se non c'è (una pagina di prima del 2026-12-08 non lo manda).
+ *  null se c'è ma non è uno dei Paesi dove si spedisce. */
+export function paeseDi(d) {
+  const v = pulito(d?.paese).toUpperCase();
+  if (!v) return PAESI.find((p) => p.id === 'IT');
+  return PAESI.find((p) => p.id === v) || null;
+}
+
+// La forma del CAP in ogni Paese dell'Unione (dopo pulisciCap: maiuscole, spazi semplici). Dove si scrive con la sigla
+// del Paese davanti («LV-1010») la sigla è facoltativa.
+const FORMA_CAP = {
+  AT: /^\d{4}$/, BE: /^\d{4}$/, BG: /^\d{4}$/, CY: /^\d{4}$/, HR: /^\d{5}$/, DK: /^\d{4}$/, EE: /^\d{5}$/, FI: /^\d{5}$/,
+  FR: /^\d{5}$/, DE: /^\d{5}$/, GR: /^\d{3} ?\d{2}$/, IE: /^[A-Z]\d[\dW] ?[A-Z\d]{4}$/, IT: /^\d{5}$/, LV: /^(LV-?)?\d{4}$/,
+  LT: /^(LT-?)?\d{5}$/, LU: /^(L-?)?\d{4}$/, MT: /^[A-Z]{3} ?\d{2,4}$/, NL: /^\d{4} ?[A-Z]{2}$/, PL: /^\d{2}-?\d{3}$/,
+  PT: /^\d{4}-?\d{3}$/, CZ: /^\d{3} ?\d{2}$/, RO: /^\d{6}$/, SK: /^\d{3} ?\d{2}$/, SI: /^(SI-?)?\d{4}$/, ES: /^\d{5}$/,
+  SE: /^\d{3} ?\d{2}$/, HU: /^\d{4}$/,
+};
+// Le zone fuori dall'area doganale e IVA dell'Unione, dove una spedizione diventa un'esportazione (dogana, dazi): non ci
+// si spedisce (interpretazione nostra, da far vedere al proprietario). Per Paese, l'inizio del CAP (solo cifre).
+const FUORI = {
+  ES: ['35', '38', '51', '52'],          // Canarie, Ceuta, Melilla
+  FR: ['97', '986', '987', '988'],       // dipartimenti d'oltremare, Wallis e Futuna, Polinesia, Nuova Caledonia
+  FI: ['22'],                            // Åland
+  DE: ['78266', '27498'],                // Büsingen, Helgoland
+  GR: ['63086'],                         // Monte Athos
+  IT: ['23041', '22061', '4789', '00120'], // Livigno, Campione d'Italia, San Marino, Città del Vaticano
+};
+/** Il CAP come si scrive: maiuscole, uno spazio solo tra i pezzi. */
+export const pulisciCap = (v) => pulito(v).toUpperCase().replace(/\s+/g, ' ');
+/** Il CAP per il Paese `paese` (un elemento di PAESI): '' se va bene, 'forma' se non ha la forma giusta, 'fuori' se
+ *  è in una zona dove non si spedisce. */
+export function capGiusto(v, paese) {
+  const c = pulisciCap(v);
+  if (!paese || !(FORMA_CAP[paese.id] || /^\d{5}$/).test(c)) return 'forma';
+  const cifre = c.replace(/^[A-Z]+-?/, '').replace(/\D/g, '');
+  return (FUORI[paese.id] || []).some((x) => cifre.startsWith(x)) ? 'fuori' : '';
+}
+
+/** Un codice sconto come si confronta: maiuscole, senza spazi. */
+export const normaleCodice = (v) => pulito(v).toUpperCase().replace(/\s+/g, '');
+/** La forma di un codice sconto: da 3 a 24 tra lettere, cifre e trattini, che comincia con una lettera o una cifra. */
+export const FORMA_CODICE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
 
 /**
  * L'avviso di una misura fuori dai limiti, con i decimali scritti all'italiana («tra 5 e 24,5»: i massimi del
@@ -147,31 +199,64 @@ export function sconto(n, adesso = Date.now()) {
   return { percento: conPromo ? promo.sconto : percento, promo: conPromo };
 }
 
+/** La soglia della spedizione gratuita di un modo, in centesimi (Italia 200 €, Unione Europea 300 €). */
+export const sogliaGratis = (modo) => (ZONE[modo?.zona]?.gratis_da ?? ZONE.italia.gratis_da) * 100;
+
 /**
  * I conti dell'ordine, in centesimi. `spedizione` è null finché non si è scelto tra ritiro e spedizione.
  *   righe       una per camicia: { personalizzazioni, prezzo (euro, a listino), unitario (centesimi, scontato), quantita, importo }
  *   quantita    tutte le camicie dell'ordine
- *   sconto      { percento, promo }
+ *   sconto      { percento, promo, importo }: lo sconto per quantità o della Promo (importo: quanto toglie)
+ *   percento    lo sconto in percentuale sulle camicie, codice compreso (quello che si scrive accanto al prezzo)
+ *   codice      il codice sconto applicato, o null: { codice, tipo, valore, importo (quanto toglie dalle camicie),
+ *               spedizione (vero se rende gratuita la spedizione) }; se c'era ma la spesa non arriva al suo minimo,
+ *               { codice, …, applicato: false, minimo }
  *   pieno       le camicie a listino; capi: le camicie scontate; risparmio: la differenza
  *   spedizione, gratis, totale
+ * `codice` è il codice letto dal Worker: { codice, tipo: 'percento'|'importo'|'spedizione', valore (percento, o
+ * centesimi), minimo (centesimi, 0 se non c'è) }.
  */
-export function conti(d, { adesso = Date.now() } = {}) {
+/** Il totale più piccolo che si paga con carta, in centesimi (Stripe vuole almeno 50 centesimi in euro). */
+export const MINIMO_PAGAMENTO = 50;
+
+export function conti(d, { adesso = Date.now(), codice = null } = {}) {
   const lista = camicieDi(d);
   const quantita = lista.reduce((n, c) => n + quanteDi(c), 0);
   const sc = sconto(quantita, adesso);
-  const righe = lista.map((c) => {
+  const base = lista.map((c) => {
     const quante = personalizzazioni(c);
-    const prezzo = prezzoCamicia(quante.length);
-    const q = quanteDi(c);
-    const unitario = prezzo * (100 - sc.percento);
-    return { personalizzazioni: quante, prezzo, unitario, quantita: q, importo: unitario * q };
+    return { personalizzazioni: quante, prezzo: prezzoCamicia(quante.length), quantita: quanteDi(c) };
   });
-  const pieno = righe.reduce((t, r) => t + r.prezzo * 100 * r.quantita, 0);
-  const capi = righe.reduce((t, r) => t + r.importo, 0);
+  const pieno = base.reduce((t, r) => t + r.prezzo * 100 * r.quantita, 0);
+  // le camicie scontate prima del codice: su queste si guarda la spesa minima del codice
+  const primaDelCodice = base.reduce((t, r) => t + r.prezzo * (100 - sc.percento) * r.quantita, 0);
+  const valido = !!codice && ['percento', 'importo', 'spedizione'].includes(codice.tipo);
+  const minimo = valido ? Math.max(0, Math.round(Number(codice.minimo) || 0)) : 0;
+  const applicato = valido && primaDelCodice >= minimo;
+  const piu = applicato && codice.tipo === 'percento' ? Math.max(0, Math.min(100, Math.round(Number(codice.valore) || 0))) : 0;
+  const percento = Math.min(100, sc.percento + piu);
+  const righe = base.map((r) => {
+    const unitario = r.prezzo * (100 - percento);
+    return { ...r, unitario, importo: unitario * r.quantita };
+  });
+  let capi = righe.reduce((t, r) => t + r.importo, 0);
+  if (applicato && codice.tipo === 'importo') capi -= Math.min(capi, Math.max(0, Math.round(Number(codice.valore) || 0)));
   const modo = SPEDIZIONI.find((x) => x.id === d?.spedizione);
-  const gratis = !!modo && modo.prezzo > 0 && capi >= S.spedizione.gratis_da * 100;
+  const spedizioneGratis = applicato && codice.tipo === 'spedizione';
+  const gratis = !!modo && modo.prezzo > 0 && (spedizioneGratis || capi >= sogliaGratis(modo));
   const spedizione = modo ? (gratis ? 0 : modo.prezzo * 100) : null;
-  return { righe, quantita, sconto: sc, pieno, capi, risparmio: pieno - capi, spedizione, gratis, totale: capi + (spedizione || 0) };
+  // un codice che porterebbe il totale sotto il minimo che si paga con carta (Stripe: 50 centesimi) non vale per questo
+  // ordine: i conti tornano quelli senza codice, e il codice dice perché
+  if (applicato && capi + (spedizione || 0) < MINIMO_PAGAMENTO) {
+    return { ...conti(d, { adesso }), codice: { codice: codice.codice, tipo: codice.tipo, valore: codice.valore, importo: 0, spedizione: false, applicato: false, minimo, motivo: 'totale' } };
+  }
+  const daCodice = !valido ? null : applicato
+    ? { codice: codice.codice, tipo: codice.tipo, valore: codice.valore, importo: primaDelCodice - capi, spedizione: spedizioneGratis }
+    : { codice: codice.codice, tipo: codice.tipo, valore: codice.valore, importo: 0, spedizione: false, applicato: false, minimo, motivo: 'minimo' };
+  return {
+    righe, quantita, sconto: { ...sc, importo: pieno - primaDelCodice }, percento, codice: daCodice,
+    pieno, capi, risparmio: pieno - capi, spedizione, gratis, totale: capi + (spedizione || 0),
+  };
 }
 
 const scritturaEuro = new Map();
@@ -285,21 +370,30 @@ export function controllaOrdine(d, { passo = '', tessuti = null } = {}) {
   }
   if (tutto || passo === 'spedizione') {
     const modo = SPEDIZIONI.find((s) => s.id === d.spedizione);
+    const paese = paeseDi(d);
     if (!modo) e.spedizione = E.spedizione;
     else if (modo.prezzo > 0 || modo.giorni) {
+      // il Paese, e un modo di spedire che vale per il suo Paese (senza script si vedono tutti i modi)
+      if (!paese) e.paese = E.paese;
+      else if (modo.zona && modo.zona !== paese.zona) e.spedizione = E.spedizione_paese;
       const chi = controlla('nome', d.destinatario, { obbligatorio: true });
       if (chi) e.destinatario = chi;
       const via = pulito(d.indirizzo);
       if (via.length < 5 || !/\p{L}/u.test(via) || /https?:|www\./i.test(via)) e.indirizzo = E.indirizzo;
-      if (!/^\d{5}$/.test(pulito(d.cap))) e.cap = E.cap;
+      const cap = paese ? capGiusto(d.cap, paese) : 'forma';
+      if (cap === 'fuori') e.cap = E.cap_escluso;
+      else if (cap) e.cap = !paese || paese.id === 'IT' ? E.cap : E.cap_estero.replace('{esempio}', paese.cap);
       const citta = controlla('citta', d.citta, { obbligatorio: true });
       if (citta) e.citta = citta;
-      if (!provincia(d.provincia)) e.provincia = E.provincia;
+      if (paese?.id === 'IT' && !provincia(d.provincia)) e.provincia = E.provincia;
       if (/https?:|www\./i.test(pulito(d.note_consegna))) e.note_consegna = E.note_consegna;
     }
   }
   if (tutto || passo === 'pagamento') {
     if (!(d.privacy === 'si' || d.privacy === 'on' || d.privacy === true)) e.privacy = E.privacy;
+    // il codice sconto, se c'è: qui solo la forma (se esiste, se vale ancora, lo dice il Worker)
+    const cod = normaleCodice(d.codice);
+    if (cod && !FORMA_CODICE.test(cod)) e.codice = E.codice;
   }
   return e;
 }
@@ -327,7 +421,7 @@ export function camiciaPulita(d) {
  * L'ordine ripulito, come lo salva e lo manda il Worker: le camicie (camiciaPulita), le misure, il cliente, la
  * spedizione e i conti (in centesimi). Da chiamare dopo `controllaOrdine` senza errori.
  */
-export function ordinePulito(d, { adesso = Date.now() } = {}) {
+export function ordinePulito(d, { adesso = Date.now(), codice = null } = {}) {
   const o = {
     camicie: camicieDi(d).map(camiciaPulita),
     misure: Object.fromEntries(MISURE.map((m) => [m.nome, numero(d[m.nome])])),
@@ -336,14 +430,18 @@ export function ordinePulito(d, { adesso = Date.now() } = {}) {
   };
   const modo = SPEDIZIONI.find((s) => s.id === d.spedizione);
   if (modo && (modo.prezzo > 0 || modo.giorni)) {
+    const paese = paeseDi(d) || PAESI[0];
     o.spedizione.indirizzo = {
-      destinatario: pulito(d.destinatario), indirizzo: pulito(d.indirizzo), cap: pulito(d.cap), citta: pulito(d.citta),
-      provincia: provincia(d.provincia), note: pulito(d.note_consegna),
+      destinatario: pulito(d.destinatario), indirizzo: pulito(d.indirizzo), cap: pulisciCap(d.cap), citta: pulito(d.citta),
+      provincia: paese.id === 'IT' ? provincia(d.provincia) : '', paese: paese.id, note: pulito(d.note_consegna),
     };
   }
-  o.conti = conti(d, { adesso });
+  o.conti = conti(d, { adesso, codice });
   return o;
 }
+
+/** Il nome del Paese di un indirizzo salvato («FR» → «Francia»); l'Italia per gli ordini di prima del 2026-12-08. */
+export const nomePaese = (id) => (PAESI.find((p) => p.id === (id || 'IT')) || { nome: id }).nome;
 
 /**
  * Un ordine salvato prima del 2026-11-28 (una camicia sola nei campi in cima, conti in euro) nella forma di oggi

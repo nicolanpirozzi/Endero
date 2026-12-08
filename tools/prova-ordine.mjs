@@ -15,7 +15,7 @@ const cartella = mkdtempSync(join(tmpdir(), 'prova-ordine-'));
 const uscita = join(cartella, 'ordine.mjs');
 await build({ entryPoints: [join(RADICE, 'src/configuratore/ordine.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: uscita, logLevel: 'silent' });
 const R = await import(pathToFileURL(uscita).href);
-const { controllaOrdine, conti, ordinePulito, personalizzazioni, PERSONALIZZAZIONI, sconto, promoAttiva, ordineDiOggi, MASSIMO_CAMICIE, euro } = R;
+const { controllaOrdine, conti, ordinePulito, personalizzazioni, PERSONALIZZAZIONI, sconto, promoAttiva, ordineDiOggi, MASSIMO_CAMICIE, euro, PAESI, ZONE, capGiusto, paeseDi, normaleCodice, FORMA_CODICE, MINIMO_PAGAMENTO, SPEDIZIONI } = R;
 // due momenti: durante la Promo Natale e dopo (fine: le 00:00 del 7 gennaio 2027 a Roma)
 const PRIMA = Date.parse('2026-12-01T10:00:00Z'), DOPO = Date.parse('2027-01-07T10:00:00Z');
 const dopo = (d) => conti(d, { adesso: DOPO });
@@ -267,6 +267,87 @@ controlla('una camicia sola nei campi in cima diventa l\'elenco, i conti in cent
 controlla('un ordine di oggi passa com\'è', ordineDiOggi(pm) === pm);
 const spedito = ordineDiOggi({ ...vecchio, quantita: 1, spedizione: { modo: 'cinque', indirizzo: { destinatario: 'Mario Prova' } }, conti: { personalizzazioni: [], camicia: 90, quantita: 1, capi: 90, spedizione: 30, gratis: false, totale: 120 } });
 controlla('un ordine di prima con 30 € di consegna: spedizione 3000 e totale 12000 centesimi', spedito.conti.spedizione === 3000 && spedito.conti.capi === 9000 && spedito.conti.totale === 12000 && !spedito.conti.gratis && spedito.spedizione.modo === 'cinque', JSON.stringify(spedito.conti));
+
+console.log('Spedizioni nell\'Unione Europea (2026-12-08): 15 giorni 30 €, 7 giorni 50 €, gratis da 300 €; Italia gratis da 200 €');
+const UE = { paese: 'DE', spedizione: 'ue_quindici', destinatario: 'Max Prova', indirizzo: 'Erfundene Straße 1', cap: '10115', citta: 'Berlin', provincia: '' };
+controlla('27 Paesi, l\'Italia per prima, gli altri nella zona ue', PAESI.length === 27 && PAESI[0].id === 'IT' && PAESI[0].zona === 'italia' && PAESI.slice(1).every((p) => p.zona === 'ue'), PAESI.map((p) => p.id).join());
+controlla('soglie: 200 € in Italia, 300 € nell\'Unione', ZONE.italia.gratis_da === 200 && ZONE.ue.gratis_da === 300);
+controlla('le spedizioni: ritiro, due per l\'Italia, due per l\'Unione', SPEDIZIONI.map((s) => `${s.id}:${s.prezzo}:${s.zona || ''}`).join() === 'ritiro:0:,sette:15:italia,cinque:30:italia,ue_quindici:30:ue,ue_sette:50:ue', SPEDIZIONI.map((s) => `${s.id}:${s.prezzo}:${s.zona || ''}`).join());
+controlla('Germania, 15 giorni: nessun errore, senza provincia', chiavi(errori(ordineCon(UE))) === '', JSON.stringify(errori(ordineCon(UE))));
+c = dopo(ordineCon(UE));
+controlla('una camicia da 80 € in Germania, 15 giorni: 30 € di spedizione', c.spedizione === 3000 && c.totale === 11000 && !c.gratis, JSON.stringify(c));
+c = dopo(ordineCon(UE, { spedizione: 'ue_sette' }));
+controlla('7 giorni: 50 €', c.spedizione === 5000 && c.totale === 13000, JSON.stringify(c));
+c = dopo(ordineCon(UNA[0], UE, { quantita: '2' }));
+controlla('200 € di camicie in Germania: la spedizione si paga ancora (soglia 300)', c.capi === 20000 && c.spedizione === 3000 && !c.gratis, JSON.stringify(c));
+c = dopo(ordineCon(UNA[0], UE, { quantita: '3' }));
+controlla('3 camicie da 100 € scontate a 270 €: ancora sotto i 300, si paga', c.capi === 27000 && c.spedizione === 3000, JSON.stringify(c));
+c = dopo(ordineCon(...UNA.slice(0, 3), UE, { quantita: '3', spedizione: 'ue_sette' }));
+controlla('3 camicie da 120 € scontate a 324 €: spedizione gratis anche in 7 giorni', c.capi === 32400 && c.spedizione === 0 && c.gratis && c.totale === 32400, JSON.stringify(c));
+controlla('una spedizione per l\'Italia con un Paese dell\'Unione: errore sulla spedizione', !!errori(ordineCon(UE, { spedizione: 'cinque' })).spedizione);
+controlla('una spedizione per l\'Unione con l\'Italia: errore sulla spedizione', !!errori(ordineCon(SPEDIRE, { paese: 'IT', spedizione: 'ue_sette' })).spedizione);
+controlla('senza Paese (una pagina di prima): Italia', paeseDi({}).id === 'IT' && chiavi(errori(ordineCon(SPEDIRE))) === '');
+controlla('un Paese fuori dall\'Unione non vale', !!errori(ordineCon(UE, { paese: 'CH', cap: '8001' })).paese && paeseDi({ paese: 'US' }) === null);
+controlla('ritiro con un Paese dell\'Unione: nessun indirizzo e nessun errore', chiavi(errori(ordineCon({ paese: 'FR', spedizione: 'ritiro' }))) === '');
+for (const [paese, cap] of [['AT', '1010'], ['FR', '75001'], ['NL', '1012 AB'], ['NL', '1012ab'], ['PL', '00-950'], ['PT', '1000-001'], ['IE', 'D02 X285'], ['IE', 'd02x285'], ['MT', 'VLT 1117'], ['LV', 'LV-1010'], ['LV', '1010'], ['SE', '114 55'], ['GR', '105 57'], ['CZ', '110 00'], ['LU', 'L-1009'], ['RO', '010011']]) {
+  controlla(`CAP ${paese} «${cap}» va bene`, capGiusto(cap, PAESI.find((p) => p.id === paese)) === '');
+}
+for (const [paese, cap] of [['AT', '10100'], ['FR', '7500'], ['NL', '1012'], ['DE', 'ABCDE'], ['IT', '8010'], ['IE', '12345'], ['PT', '1000']]) {
+  controlla(`CAP ${paese} «${cap}» non va`, capGiusto(cap, PAESI.find((p) => p.id === paese)) === 'forma');
+}
+for (const [paese, cap, dove] of [['ES', '35001', 'Canarie'], ['ES', '51001', 'Ceuta'], ['FR', '97400', 'Riunione'], ['FI', '22100', 'Åland'], ['IT', '23041', 'Livigno'], ['IT', '22061', 'Campione d\'Italia'], ['IT', '47890', 'San Marino'], ['IT', '00120', 'Vaticano'], ['DE', '78266', 'Büsingen']]) {
+  controlla(`CAP ${paese} ${cap} (${dove}): non ci si spedisce`, capGiusto(cap, PAESI.find((p) => p.id === paese)) === 'fuori');
+}
+controlla('CAP di Madrid e di Napoli: ci si spedisce', capGiusto('28001', PAESI.find((p) => p.id === 'ES')) === '' && capGiusto('80014', PAESI[0]) === '');
+controlla('errore del CAP estero con l\'esempio del Paese', /\d/.test(errori(ordineCon(UE, { cap: '1' })).cap || ''), errori(ordineCon(UE, { cap: '1' })).cap);
+controlla('errore del CAP in una zona esclusa', !!errori(ordineCon(UE, { paese: 'ES', cap: '35001' })).cap && errori(ordineCon(UE, { paese: 'ES', cap: '35001' })).cap !== errori(ordineCon(UE, { paese: 'ES', cap: '1' })).cap);
+{
+  const o = ordinePulito(ordineCon(UE, { paese: 'nl', cap: ' 1012   ab ', provincia: 'NA' }));
+  controlla('ordine pulito all\'estero: Paese, CAP in maiuscolo con uno spazio, niente provincia', o.spedizione.indirizzo.paese === 'NL' && o.spedizione.indirizzo.cap === '1012 AB' && o.spedizione.indirizzo.provincia === '', JSON.stringify(o.spedizione));
+  const i = ordinePulito(ordineCon(SPEDIRE));
+  controlla('ordine pulito in Italia: paese IT e provincia', i.spedizione.indirizzo.paese === 'IT' && i.spedizione.indirizzo.provincia === 'NA');
+}
+
+console.log('Codici sconto (2026-12-08): percentuale, importo fisso, spedizione gratuita; si sommano agli altri sconti');
+const COD = (tipo, valore, minimo = 0) => ({ codice: 'PROVA10', tipo, valore, minimo });
+controlla('forma del codice: normale e controllata', normaleCodice(' prova 10 ') === 'PROVA10' && FORMA_CODICE.test('PROVA10') && FORMA_CODICE.test('NATALE-2026') && !FORMA_CODICE.test('AB') && !FORMA_CODICE.test('-ABC') && !FORMA_CODICE.test('A'.repeat(25)) && !FORMA_CODICE.test('ÀBC'));
+controlla('un codice di forma sbagliata è un errore del passo Pagamento', !!errori(ordineCon({ codice: 'x!' })).codice && !errori(ordineCon({ codice: 'prova10' })).codice);
+c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: COD('percento', 10) });
+controlla('−10% su una camicia da 80 €: 72 €', c.percento === 10 && c.capi === 7200 && c.totale === 7200 && c.codice.importo === 800 && c.sconto.importo === 0, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '5' }), { adesso: PRIMA, codice: COD('percento', 10) });
+controlla('Promo −30% più codice −10% = −40% (somma semplice): 5 × 48 € = 240 €', c.percento === 40 && c.capi === 24000 && c.sconto.importo === 12000 && c.codice.importo === 4000 && c.risparmio === 16000, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '3' }), { adesso: DOPO, codice: COD('percento', 10) });
+controlla('3 camicie −10% più codice −10% = −20%', c.percento === 20 && c.capi === 19200, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: COD('importo', 1500) });
+controlla('codice di 15 € su una camicia da 80 €: 65 €', c.percento === 0 && c.capi === 6500 && c.codice.importo === 1500 && c.totale === 6500, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '3' }), { adesso: DOPO, codice: COD('importo', 1500) });
+controlla('codice di 15 € dopo lo sconto per quantità: 216 − 15 = 201 €', c.capi === 20100 && c.sconto.importo === 2400 && c.codice.importo === 1500, JSON.stringify(c));
+c = conti(ordineCon(SPEDIRE, { quantita: '1' }), { adesso: DOPO, codice: COD('spedizione', 0) });
+controlla('codice di spedizione gratuita: 80 € e consegna in 5 giorni gratis', c.capi === 8000 && c.spedizione === 0 && c.gratis && c.codice.spedizione && c.totale === 8000, JSON.stringify(c));
+c = conti(ordineCon(UE, { quantita: '1', spedizione: 'ue_sette' }), { adesso: DOPO, codice: COD('spedizione', 0) });
+controlla('… anche nell\'Unione, in 7 giorni', c.spedizione === 0 && c.totale === 8000, JSON.stringify(c));
+c = conti(ordineCon(SPEDIRE, UNA[0], { quantita: '2', spedizione: 'sette' }), { adesso: DOPO, codice: COD('percento', 10) });
+controlla('la soglia della spedizione gratis si conta dopo il codice: 2 × 100 € −10% = 180 €, la spedizione si paga', c.capi === 18000 && c.spedizione === 1500 && !c.gratis, JSON.stringify(c));
+c = conti(ordineCon(SPEDIRE, UNA[0], { quantita: '2', spedizione: 'sette' }), { adesso: DOPO, codice: COD('percento', 10, 25000) });
+controlla('spesa minima non raggiunta: il codice non vale e lo dice', c.codice.applicato === false && c.codice.motivo === 'minimo' && c.codice.minimo === 25000 && c.percento === 0 && c.capi === 20000, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '3' }), { adesso: DOPO, codice: COD('percento', 10, 21600) });
+controlla('la spesa minima si guarda sulle camicie scontate prima del codice (216 € esatti: vale)', c.codice.applicato !== false && c.percento === 20, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: COD('importo', 10000) });
+controlla('un codice che porta il totale a 0 € (ritiro) non vale: motivo «totale»', c.codice.applicato === false && c.codice.motivo === 'totale' && c.totale === 8000 && MINIMO_PAGAMENTO === 50, JSON.stringify(c));
+c = conti(ordineCon(SPEDIRE, { quantita: '1', spedizione: 'sette' }), { adesso: DOPO, codice: COD('importo', 10000) });
+controlla('… con la spedizione da pagare il totale resta sopra: vale, camicie a 0 e 15 € di consegna', c.codice.applicato !== false && c.capi === 0 && c.spedizione === 1500 && c.totale === 1500, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: { codice: 'X', tipo: 'inventato', valore: 50 } });
+controlla('un tipo inventato non tocca i conti', c.codice === null && c.totale === 8000, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: COD('percento', 250) });
+controlla('una percentuale oltre 100 si ferma al totale minimo pagabile (non vale)', c.codice.applicato === false && c.totale === 8000, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: COD('importo', -500) });
+controlla('un importo negativo non aggiunge niente', c.capi === 8000, JSON.stringify(c));
+{
+  const o = ordinePulito(ordineCon(SPEDIRE, { quantita: '2', codice: 'prova10' }), { adesso: DOPO, codice: COD('percento', 10) });
+  controlla('ordine pulito: i conti con il codice', o.conti.codice.codice === 'PROVA10' && o.conti.percento === 10 && o.conti.capi === 14400, JSON.stringify(o.conti));
+  const n = ordinePulito(ordineCon(SPEDIRE, { quantita: '2', codice: 'prova10' }), { adesso: DOPO });
+  controlla('senza codice letto dal Worker, il codice scritto non sconta niente', n.conti.codice === null && n.conti.capi === 16000);
+}
 
 rmSync(cartella, { recursive: true, force: true });
 console.log(`\n${passati} controlli passati, ${falliti.length} falliti`);

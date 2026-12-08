@@ -18,6 +18,8 @@ export default {
       return url.pathname === '/api/ordine' ? ordine(request, env, ctx) : stripe(request, env, ctx);
     }
     if (url.pathname === '/api/miniatura') return miniaturaCamicia(request, env);
+    // il codice sconto provato al passo Pagamento (worker/codici.mjs)
+    if (url.pathname === '/api/codice') return provaCodice(request, env);
     if (url.pathname === '/api/pagamento-prova') return pagamentoProva(request, env, ctx);
     return env.ASSETS.fetch(request);
   },
@@ -35,6 +37,7 @@ import rivenditori from '../contenuti/it/diventa-rivenditore.json';
 import { chiaveTelefono, chiaveEmail } from './conservazione.mjs';
 import { avvisa } from './email.mjs';
 import { ordine, stripe, pagamentoProva, miniaturaCamicia, giroDelCron } from './ordine.mjs';
+import { provaCodice } from './codici.mjs';
 import { controlla, senzaInvisibili, testi as avvisi } from '../src/controlli.mjs';
 
 const TIPI = ['presa-misure', 'contatto', 'rivenditore'];

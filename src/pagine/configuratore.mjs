@@ -148,12 +148,13 @@ function campoMisura(c) {
 }
 
 /** Un campo di testo scuro (dati e indirizzo): etichetta, casella, aiuto, avviso. */
-function campoTesto(c, { obbligatorio = true } = {}) {
+function campoTesto(c, { obbligatorio = true, se = null } = {}) {
   const tipo = c.tipo || 'text';
   const tastiera = c.tastiera ? ` inputmode="${esc(c.tastiera)}"` : tipo === 'tel' ? ' inputmode="tel"' : '';
   const scrittura = tipo === 'email' ? ' autocapitalize="off" spellcheck="false"' : c.nome === 'provincia' ? ' autocapitalize="characters" autocorrect="off" spellcheck="false"' : '';
   const classi = ['misura', `misura--${c.nome}`, c.stretto ? 'misura--stretta' : 'misura--larga'].join(' ');
-  return `<div class="${classi}">
+  const condizione = se ? ` data-se="${esc(se[0])}" data-se-valore="${esc(se[1])}"` : '';
+  return `<div class="${classi}"${condizione}>
         <label class="misura__nome" for="${id(c.nome)}">${esc(c.etichetta)}</label>
         <span class="misura__casella"><input id="${id(c.nome)}" name="${esc(c.nome)}" data-campo="${esc(c.nome)}" type="${esc(tipo)}"${c.completa ? ` autocomplete="${esc(c.completa)}"` : ''} maxlength="${esc(c.massimo)}"${tastiera}${scrittura}${obbligatorio && !c.facoltativo ? ' required' : ''}${descritto(c.nome, c.aiuto ? `${id(c.nome)}-aiuto` : '')}></span>
         ${c.aiuto ? `<p class="voce__aiuto" id="${id(c.nome)}-aiuto">${t(c.aiuto)}</p>` : ''}
@@ -207,6 +208,25 @@ function richiesta(S, contatti, quale) {
         </div>`;
 }
 
+/** Il codice sconto (proprietario, 2026-12-08), sotto i conti. Senza script è un campo del modulo che parte con
+ *  l'ordine; con lo script si apre da «Hai un codice sconto?» e si prova con «Applica» (src/configuratore/scheda.js),
+ *  che lo fa controllare al Worker prima del pagamento. */
+function codice(K) {
+  if (!K) return '';
+  return `<div class="codice" data-codice>
+      <button class="codice__apri" type="button" data-codice-apri aria-expanded="false" aria-controls="codice-box" hidden>${esc(K.apri)}</button>
+      <div class="codice__box" id="codice-box" data-codice-box>
+        <label class="voce__nome codice__nome" for="${id('codice')}">${esc(K.etichetta)}</label>
+        <div class="codice__riga">
+          <span class="casella-scura codice__casella"><input id="${id('codice')}" name="codice" data-campo="codice" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"${descritto('codice')}></span>
+          <button class="pillola pillola--vetro codice__applica" type="button" data-codice-applica hidden>${esc(K.applica)}</button>
+        </div>
+        ${riga('codice')}
+      </div>
+      <p class="codice__fatto" data-codice-fatto hidden><span data-codice-frase></span> <button class="codice__togli" type="button" data-codice-togli>${esc(K.togli)}</button></p>
+    </div>`;
+}
+
 /** I cinque passi, in ordine. Senza script si leggono uno sotto l'altro. */
 function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
   const P = Object.fromEntries(S.passi.map((p) => [p.id, p]));
@@ -238,10 +258,15 @@ function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
     sezione(P.dati, `<div class="configura__campi">
       ${S.dati.campi.map((c) => campoTesto(c)).join('\n      ')}
     </div>`),
-    sezione(P.spedizione, `<fieldset class="voce voce--modi" id="${id('spedizione')}" data-campo="spedizione"${descritto('spedizione')}>
+    sezione(P.spedizione, `<div class="voce voce--tendina voce--paese">
+      <label class="voce__nome" for="${id('paese')}">${esc(sp.paese.etichetta)}</label>
+      <span class="tendina"><select id="${id('paese')}" name="paese" data-campo="paese" autocomplete="shipping country"${descritto('paese')}>${sp.paesi.map((x) => `<option value="${esc(x.id)}"${x.id === 'IT' ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>${ICONA.giu}</span>
+      ${riga('paese')}
+    </div>
+    <fieldset class="voce voce--modi" id="${id('spedizione')}" data-campo="spedizione"${descritto('spedizione')}>
       <legend class="voce__nome">${t(sp.domanda)}</legend>
       <div class="modi">
-        ${sp.opzioni.map((o) => `<label class="modo">
+        ${sp.opzioni.map((o) => `<label class="modo"${o.zona ? ` data-zona="${esc(o.zona)}" data-se="paese" data-se-valore="${esc(sp.paesi.filter((x) => x.zona === o.zona).map((x) => x.id).join(' '))}"` : ''}>
           <input type="radio" name="spedizione" value="${esc(o.id)}">
           <span class="modo__testo"><span class="modo__nome">${t(o.nome)}</span><span class="modo__dettaglio">${t(o.dettaglio)}</span></span>
           <span class="modo__prezzo" data-prezzo-modo="${esc(o.id)}">${o.prezzo ? esc(`${o.prezzo} €`) : esc(sp.gratis)}</span>
@@ -254,13 +279,14 @@ function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
       <legend class="indirizzo__titolo">${t(sp.indirizzo.titolo)}</legend>
       ${sp.indirizzo.nota ? `<p class="voce__aiuto">${t(sp.indirizzo.nota)}</p>` : ''}
       <div class="configura__campi">
-      ${sp.indirizzo.campi.map((c) => campoTesto(c, { obbligatorio: false })).join('\n      ')}
+      ${sp.indirizzo.campi.map((c) => campoTesto(c, { obbligatorio: false, se: c.nome === 'provincia' ? ['paese', 'IT'] : null })).join('\n      ')}
       </div>
     </fieldset>`),
     sezione(P.pagamento, `<div class="riepilogo" data-riepilogo></div>
     <div class="conti" data-conti hidden>
       <dl class="conti__righe" data-conti-righe></dl>
     </div>
+    ${codice(pg.codice)}
     <div class="consenso__riga configura__consenso">
       <label class="consenso"><input type="checkbox" name="privacy" value="si" required data-campo="privacy" id="${id('privacy')}"${descritto('privacy')}><span>${tConLink(pg.consenso).replace(/<a href="([^"]+)">/g, '<a href="$1" target="_blank" rel="noopener">')}</span></label>
       ${riga('privacy')}

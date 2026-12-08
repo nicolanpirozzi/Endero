@@ -573,7 +573,183 @@
       ]
     },
     "spedizione": {
+      "_nota": "Spedizioni (proprietario, 2026-11-25 e 2026-12-08). In Italia 7 giorni lavorativi 15 €, 5 giorni lavorativi 30 €, gratis da 200 €; nell'Unione Europea («Unione Europea», «15 giorni lavorativi 30€, 7 giorni lavorativi 50€») gratis da 300 €. Le soglie si contano sulle camicie dopo tutti gli sconti, codice compreso («Dopo tutti gli sconti»). Il ritiro in laboratorio vale per tutti (interpretazione nostra). «zona» lega un modo ai Paesi; «tipo» dice quale modo prende il posto di quale quando si cambia Paese. «cap» di un Paese è l'esempio dell'avviso; la forma del CAP, e le zone dove non si spedisce (fuori dall'area doganale e IVA dell'Unione: Canarie, Ceuta e Melilla, dipartimenti d'oltremare, Åland, Livigno, San Marino, Vaticano…), stanno in src/configuratore/ordine.mjs (interpretazione nostra, da far vedere al proprietario).",
       "domanda": "Come vuoi ricevere la camicia?",
+      "paese": {
+        "etichetta": "Paese di consegna"
+      },
+      "paesi": [
+        {
+          "id": "IT",
+          "nome": "Italia",
+          "zona": "italia",
+          "cap": "80014"
+        },
+        {
+          "id": "AT",
+          "nome": "Austria",
+          "zona": "ue",
+          "cap": "1010"
+        },
+        {
+          "id": "BE",
+          "nome": "Belgio",
+          "zona": "ue",
+          "cap": "1000"
+        },
+        {
+          "id": "BG",
+          "nome": "Bulgaria",
+          "zona": "ue",
+          "cap": "1000"
+        },
+        {
+          "id": "CY",
+          "nome": "Cipro",
+          "zona": "ue",
+          "cap": "1010"
+        },
+        {
+          "id": "HR",
+          "nome": "Croazia",
+          "zona": "ue",
+          "cap": "10000"
+        },
+        {
+          "id": "DK",
+          "nome": "Danimarca",
+          "zona": "ue",
+          "cap": "1050"
+        },
+        {
+          "id": "EE",
+          "nome": "Estonia",
+          "zona": "ue",
+          "cap": "10111"
+        },
+        {
+          "id": "FI",
+          "nome": "Finlandia",
+          "zona": "ue",
+          "cap": "00100"
+        },
+        {
+          "id": "FR",
+          "nome": "Francia",
+          "zona": "ue",
+          "cap": "75001"
+        },
+        {
+          "id": "DE",
+          "nome": "Germania",
+          "zona": "ue",
+          "cap": "10115"
+        },
+        {
+          "id": "GR",
+          "nome": "Grecia",
+          "zona": "ue",
+          "cap": "105 57"
+        },
+        {
+          "id": "IE",
+          "nome": "Irlanda",
+          "zona": "ue",
+          "cap": "D02 X285"
+        },
+        {
+          "id": "LV",
+          "nome": "Lettonia",
+          "zona": "ue",
+          "cap": "LV-1010"
+        },
+        {
+          "id": "LT",
+          "nome": "Lituania",
+          "zona": "ue",
+          "cap": "LT-01100"
+        },
+        {
+          "id": "LU",
+          "nome": "Lussemburgo",
+          "zona": "ue",
+          "cap": "1009"
+        },
+        {
+          "id": "MT",
+          "nome": "Malta",
+          "zona": "ue",
+          "cap": "VLT 1117"
+        },
+        {
+          "id": "NL",
+          "nome": "Paesi Bassi",
+          "zona": "ue",
+          "cap": "1012 AB"
+        },
+        {
+          "id": "PL",
+          "nome": "Polonia",
+          "zona": "ue",
+          "cap": "00-001"
+        },
+        {
+          "id": "PT",
+          "nome": "Portogallo",
+          "zona": "ue",
+          "cap": "1000-001"
+        },
+        {
+          "id": "CZ",
+          "nome": "Repubblica Ceca",
+          "zona": "ue",
+          "cap": "110 00"
+        },
+        {
+          "id": "RO",
+          "nome": "Romania",
+          "zona": "ue",
+          "cap": "010011"
+        },
+        {
+          "id": "SK",
+          "nome": "Slovacchia",
+          "zona": "ue",
+          "cap": "811 01"
+        },
+        {
+          "id": "SI",
+          "nome": "Slovenia",
+          "zona": "ue",
+          "cap": "1000"
+        },
+        {
+          "id": "ES",
+          "nome": "Spagna",
+          "zona": "ue",
+          "cap": "28001"
+        },
+        {
+          "id": "SE",
+          "nome": "Svezia",
+          "zona": "ue",
+          "cap": "111 22"
+        },
+        {
+          "id": "HU",
+          "nome": "Ungheria",
+          "zona": "ue",
+          "cap": "1051"
+        }
+      ],
+      "zone": {
+        "italia": {
+          "gratis_da": 200
+        },
+        "ue": {
+          "gratis_da": 300
+        }
+      },
       "opzioni": [
         {
           "id": "ritiro",
@@ -586,21 +762,42 @@
           "nome": "Spedizione",
           "dettaglio": "7 giorni lavorativi",
           "giorni": 7,
-          "prezzo": 15
+          "prezzo": 15,
+          "zona": "italia",
+          "tipo": "standard"
         },
         {
           "id": "cinque",
           "nome": "Spedizione",
           "dettaglio": "5 giorni lavorativi",
           "giorni": 5,
-          "prezzo": 30
+          "prezzo": 30,
+          "zona": "italia",
+          "tipo": "veloce"
+        },
+        {
+          "id": "ue_quindici",
+          "nome": "Spedizione nell'Unione Europea",
+          "dettaglio": "15 giorni lavorativi",
+          "giorni": 15,
+          "prezzo": 30,
+          "zona": "ue",
+          "tipo": "standard"
+        },
+        {
+          "id": "ue_sette",
+          "nome": "Spedizione nell'Unione Europea",
+          "dettaglio": "7 giorni lavorativi",
+          "giorni": 7,
+          "prezzo": 50,
+          "zona": "ue",
+          "tipo": "veloce"
         }
       ],
-      "gratis_nota": "Spedizione gratuita da 200 € di spesa.",
+      "gratis_nota": "Spedizione gratuita da 200 € in Italia e da 300 € nel resto dell'Unione Europea.",
       "gratis": "Gratis",
       "indirizzo": {
         "titolo": "Dove la spediamo",
-        "nota": "Spediamo in Italia.",
         "campi": [
           {
             "nome": "destinatario",
@@ -618,7 +815,7 @@
             "nome": "cap",
             "etichetta": "CAP",
             "completa": "shipping postal-code",
-            "massimo": 5,
+            "massimo": 10,
             "tastiera": "numeric",
             "stretto": true
           },
@@ -644,8 +841,7 @@
             "largo": true
           }
         ]
-      },
-      "gratis_da": 200
+      }
     },
     "pagamento": {
       "riepilogo": "Il tuo ordine",
@@ -694,7 +890,29 @@
       "sconto": "Sconto {percento}% per {quante} camicie",
       "promo": "{nome}: sconto {percento}%",
       "quantita": "Quantità",
-      "nessuno": "—"
+      "nessuno": "—",
+      "codice": {
+        "_nota": "Il codice sconto al passo Pagamento (proprietario, 2026-12-08: «Inserire sezione codice sconto»). In percentuale, a importo fisso o spedizione gratuita; si somma agli sconti per quantità e alla Promo («Somma semplice»). Limiti di ogni codice: scadenza, numero di usi, spesa minima (sulle camicie, prima del codice: interpretazione nostra), un uso per email. Frasi nostre, da far vedere al proprietario. {codice} è il codice, {minimo} la spesa minima.",
+        "apri": "Hai un codice sconto?",
+        "etichetta": "Codice sconto",
+        "applica": "Applica",
+        "togli": "Togli",
+        "attesa": "Un momento…",
+        "applicato": "Codice {codice} applicato.",
+        "riga": "Codice {codice}",
+        "riga_spedizione": "Codice {codice}: spedizione gratuita",
+        "errori": {
+          "vuoto": "Scrivi il codice.",
+          "non_valido": "Questo codice non è valido.",
+          "scaduto": "Questo codice è scaduto.",
+          "esaurito": "Questo codice non è più disponibile.",
+          "usato": "Hai già usato questo codice.",
+          "minimo": "Questo codice vale da {minimo} di spesa.",
+          "troppi": "Troppi tentativi: riprova tra qualche minuto.",
+          "rete": "Non siamo riusciti a controllare il codice. Riprova.",
+          "totale": "Questo codice non si può usare su questo ordine: scrivici su WhatsApp."
+        }
+      }
     },
     "prezzi": {
       "base": 80,
@@ -782,8 +1000,13 @@
       "scelta": "Scegli una voce.",
       "misura_vuota": "Scrivi questa misura.",
       "spedizione": "Scegli ritiro o spedizione.",
+      "codice": "Questo codice non è valido.",
       "indirizzo": "Scrivi via e numero civico.",
       "cap": "Il CAP ha 5 cifre.",
+      "cap_estero": "Controlla il CAP, per esempio {esempio}.",
+      "cap_escluso": "In questa zona non spediamo: scegli il ritiro o scrivici su WhatsApp.",
+      "paese": "Scegli il Paese di consegna.",
+      "spedizione_paese": "Scegli una spedizione per il Paese di consegna.",
       "provincia": "Scrivi la sigla della provincia, per esempio NA.",
       "privacy": "Per ordinare devi accettare le condizioni di vendita.",
       "riepilogo": "Controlla i campi segnati in rosso.",

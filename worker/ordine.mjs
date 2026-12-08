@@ -40,11 +40,12 @@
 import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
 import sito from '../contenuti/it/sito.json';
-import { controllaOrdine, ordinePulito, ordineDiOggi, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO, pezziDi, camicieDi } from '../src/configuratore/ordine.mjs';
+import { controllaOrdine, ordinePulito, ordineDiOggi, conti as contiDi, euro, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO, pezziDi, camicieDi } from '../src/configuratore/ordine.mjs';
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
-import { ORDINI_GIORNI, dimentica, pulisciOrdini } from './conservazione.mjs';
+import { ORDINI_GIORNI, dimentica, pulisciOrdini, chiaveEmail } from './conservazione.mjs';
+import { leggiCodice, dimenticaTentativi } from './codici.mjs';
 
 const S = configuratore.scheda;
 /** Gli id dei tessuti che esistono: un tessuto che non è nel catalogo non si ordina. */
@@ -78,7 +79,9 @@ for (const c of S.camicia.campi) {
 for (const m of MISURE) metti(m.nome, 12);
 for (const c of S.dati.campi) metti(c.nome, c.massimo || 160);
 metti('spedizione');
+metti('paese', 4);
 for (const c of S.spedizione.indirizzo.campi) metti(c.nome, Math.max(c.massimo || 160, 8));
+metti('codice', 64);
 metti('privacy', 8);
 // i campi di una camicia, per le camicie dell'elenco `camicie` (più camicie in un ordine, 2026-11-28)
 const CAMPO_CAMICIA = new Map(CAMPI_CAMICIA.map((n) => [n, MASSIMI.get(n) || 64]));
@@ -90,6 +93,8 @@ const ETICHETTE = {
   ...Object.fromEntries(S.dati.campi.map((c) => [c.nome, c.etichetta])),
   ...Object.fromEntries(S.spedizione.indirizzo.campi.map((c) => [c.nome, c.etichetta])),
   spedizione: S.passi.find((p) => p.id === 'spedizione')?.nome || 'Spedizione',
+  paese: S.spedizione.paese?.etichetta || 'Paese',
+  codice: S.pagamento.codice?.etichetta || 'Codice sconto',
   privacy: 'Privacy',
 };
 
@@ -264,16 +269,31 @@ export function sessioneStripe(ordine, { id, numero, origine }) {
   p.set('mode', 'payment');
   p.set('locale', 'it');
   // una riga per camicia, al prezzo già scontato (i conti sono in centesimi: src/configuratore/ordine.mjs)
-  const sconto = c.sconto?.percento ? ` · ${c.sconto.promo ? `${PROMO.nome}: ` : ''}sconto ${c.sconto.percento}% compreso` : '';
+  const kc = c.codice && c.codice.applicato !== false ? c.codice : null;
+  const parole = [
+    c.sconto?.percento ? `${c.sconto.promo ? `${PROMO.nome}: ` : ''}sconto ${c.sconto.percento}%` : '',
+    kc && kc.importo ? `codice ${kc.codice}` : '',
+  ].filter(Boolean);
+  const sconto = parole.length ? ` · ${parole.join(', ')} compreso` : '';
   let k = 0;
-  c.righe.forEach((riga, i) => {
+  if (kc?.tipo === 'importo' && kc.importo) {
+    // il codice a importo fisso non si divide in centesimi giusti fra le camicie: una riga sola, con il totale scontato
     p.set(`line_items[${k}][price_data][currency]`, 'eur');
-    p.set(`line_items[${k}][price_data][unit_amount]`, String(riga.unitario));
-    p.set(`line_items[${k}][price_data][product_data][name]`, c.righe.length > 1 ? `Camicia su misura Endero ${i + 1}` : 'Camicia su misura Endero');
+    p.set(`line_items[${k}][price_data][unit_amount]`, String(c.capi));
+    p.set(`line_items[${k}][price_data][product_data][name]`, c.quantita > 1 ? `Camicie su misura Endero (${c.quantita})` : 'Camicia su misura Endero');
     p.set(`line_items[${k}][price_data][product_data][description]`, `Ordine ${numero}${sconto}`);
-    p.set(`line_items[${k}][quantity]`, String(riga.quantita));
+    p.set(`line_items[${k}][quantity]`, '1');
     k++;
-  });
+  } else {
+    c.righe.forEach((riga, i) => {
+      p.set(`line_items[${k}][price_data][currency]`, 'eur');
+      p.set(`line_items[${k}][price_data][unit_amount]`, String(riga.unitario));
+      p.set(`line_items[${k}][price_data][product_data][name]`, c.righe.length > 1 ? `Camicia su misura Endero ${i + 1}` : 'Camicia su misura Endero');
+      p.set(`line_items[${k}][price_data][product_data][description]`, `Ordine ${numero}${sconto}`);
+      p.set(`line_items[${k}][quantity]`, String(riga.quantita));
+      k++;
+    });
+  }
   if (c.spedizione > 0) {
     const modo = S.spedizione.opzioni.find((s) => s.id === ordine.spedizione.modo);
     p.set(`line_items[${k}][price_data][currency]`, 'eur');
@@ -376,6 +396,25 @@ export async function ordine(request, env, ctx) {
     return vuoleJson ? json({ ok: true, pagamento: 'non_attivo' }) : paginaSemplice('Pagamento non attivo', [senzaSegnaposto(T.non_attivo)], 200);
   }
 
+  // il codice sconto, se c'è (2026-12-08): esiste, è acceso, non è scaduto né esaurito, il cliente non l'ha già usato, e
+  // la spesa arriva al suo minimo. Prima dell'antispam: un codice che non vale si dice senza sprecare il gettone. L'ora
+  // è quella del Worker, e la pagina la riceve con il totale: a cavallo della fine della Promo, o con l'orologio del
+  // telefono sbagliato, la pagina può aver mostrato un altro totale, e così lo sa (revisione del 2026-11-29)
+  const adesso = Date.now();
+  let codice = null;
+  if (d.codice) {
+    const KC = S.pagamento.codice;
+    const x = await leggiCodice(env, d.codice, { email: d.email, adesso });
+    let frase = x.errore ? (KC.errori[x.errore] || KC.errori.non_valido) : '';
+    if (x.errore === 'rete') return sbaglio(503, senzaSegnaposto(T.errore));
+    if (!frase) {
+      const prova = contiDi(d, { adesso, codice: x.codice });
+      if (prova.codice?.applicato === false) frase = prova.codice.motivo === 'totale' ? KC.errori.totale : KC.errori.minimo.replace('{minimo}', euro(prova.codice.minimo));
+    }
+    if (frase) return vuoleJson ? json({ ok: false, errori: { codice: frase } }, 422) : paginaSemplice('Ordine non inviato', [`${ETICHETTE.codice}: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}`], 422);
+    codice = x.codice;
+  }
+
   // antispam, come per i moduli: obbligatorio appena la chiave segreta è configurata
   if (env.TURNSTILE_SECRET) {
     let superata = false;
@@ -391,11 +430,8 @@ export async function ordine(request, env, ctx) {
     if (!superata) return sbaglio(403, 'La verifica antispam non è riuscita. Riprova.');
   }
 
-  // l'ordine come lo vuole il reparto: pulito, con il prezzo rifatto qui e la taglia di partenza. L'ora è quella del
-  // Worker, e la pagina la riceve con il totale: a cavallo della fine della Promo, o con l'orologio del telefono
-  // sbagliato, la pagina può aver mostrato un altro totale, e così lo sa (revisione del 2026-11-29)
-  const adesso = Date.now();
-  const o = ordinePulito(d, { adesso });
+  // l'ordine come lo vuole il reparto: pulito, con il prezzo rifatto qui (all'ora di sopra) e la taglia di partenza
+  const o = ordinePulito(d, { adesso, codice });
   const t = await taglia(env, o.misure);
   const id = casuale();
   const c = o.conti;
@@ -413,6 +449,14 @@ export async function ordine(request, env, ctx) {
   } catch (errore) {
     console.error('ordine non salvato', errore);
     return sbaglio(500, senzaSegnaposto(T.errore));
+  }
+  // il codice sconto e chi l'ha usato, per contarne gli usi (worker/codici.mjs). A parte, come il gettone: su un database
+  // senza le colonne (db/codici.sql non ancora lanciato) l'ordine va avanti, e il codice resta scritto nell'ordine
+  const usato = o.conti.codice && o.conti.codice.applicato !== false ? o.conti.codice.codice : '';
+  try {
+    await env.DB.prepare('UPDATE ordini SET codice = ?, chiave_email = ? WHERE id = ?').bind(usato, chiaveEmail(o.cliente.email), id).run();
+  } catch (errore) {
+    console.error('codice dell\'ordine non salvato', numero, String(errore?.message || errore));
   }
   // il gettone con cui la pagina manda, subito dopo, la miniatura di ogni camicia (POST /api/miniatura): se non si
   // salva (un database senza la colonna) l'ordine va avanti lo stesso, senza miniature
@@ -689,7 +733,7 @@ export async function rimandaOrdini(env) {
  * rimasto, un ordine a metà invio o l'altra pulizia (verifica del 2026-11-29). Gli errori restano nei registri.
  */
 export function giroDelCron(evento, env) {
-  const lavori = [['ordini da rimandare', rimandaOrdini(env)]];
+  const lavori = [['ordini da rimandare', rimandaOrdini(env)], ['prove dei codici', dimenticaTentativi(env.DB)]];
   if (giroDellaNotte(evento)) lavori.push(['richieste vecchie', dimentica(env.DB)], ['ordini vecchi', pulisciOrdini(env.DB)]);
   return Promise.allSettled(lavori.map(([, lavoro]) => lavoro)).then((esiti) => esiti.forEach((esito, k) => {
     if (esito.status === 'rejected') console.error('lavoro del cron non riuscito:', lavori[k][0], String(esito.reason?.message || esito.reason));

@@ -35,6 +35,9 @@ const lavoro = join(cartella, 'anteprima.mjs');
 await build({ entryPoints: [join(RADICE, 'worker/anteprima.js')], bundle: true, format: 'esm', platform: 'neutral', outfile: lavoro, logLevel: 'silent', mainFields: ['module', 'main'],
   plugins: [{ name: 'manifesto', setup(b) { b.onResolve({ filter: /^__STATIC_CONTENT_MANIFEST$/ }, () => ({ path: 'm', namespace: 'm' })); b.onLoad({ filter: /.*/, namespace: 'm' }, () => ({ contents: 'export default "{}"' })); } }] });
 const anteprima = await import(pathToFileURL(lavoro));
+// i codici sconto (worker/codici.mjs), per provare da soli i loro pezzi
+await build({ entryPoints: [join(RADICE, 'worker/codici.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: join(cartella, 'codici.mjs'), logLevel: 'silent' });
+const codici = await import(pathToFileURL(join(cartella, 'codici.mjs')));
 // dal Worker (worker/ordine.mjs): il cron di ogni quarto d'ora, e il tetto alle miniature degli ordini non pagati
 const sorgenteOrdine = readFileSync(join(RADICE, 'worker/ordine.mjs'), 'utf8');
 const RIMANDA_CRON = /export const RIMANDA_CRON = '([^']+)'/.exec(sorgenteOrdine)?.[1];
@@ -832,22 +835,143 @@ console.log('L\'ordine del configuratore');
     try { await conservazione.pulisciOrdini(d1V); } catch { pulito = false; }
     controlla('database senza la colonna nuova: la pulizia della notte va lo stesso', pulito);
   }
-  // la migrazione: la tabella di prima più db/ordini-miniatura.sql fa la tabella di db/schema.sql
+  // i codici sconto (2026-12-08, worker/codici.mjs): POST /api/codice e il codice nell'ordine, con i limiti
+  {
+    console.log('Codici sconto');
+    const { db: dbC, d1: d1C } = nuovoDb();
+    const envC = { DB: d1C, RISERVATO, STRIPE_SECRET_KEY: 'sk_test_finta', STRIPE_WEBHOOK_SECRET: 'whsec_finta', STRIPE_API: `http://127.0.0.1:${porta}`,
+      RESEND_API_KEY: 'finta', EMAIL_ORDINI: 'reparto@esempio.it', EMAIL_DESTINATARIO: 'altro@esempio.it', EMAIL_MITTENTE: 'Endero <noreply@endero.men>' };
+    const metti = (codice, tipo, valore, altro = {}) => dbC.prepare('INSERT INTO codici (codice, tipo, valore, attivo, scadenza, usi_massimi, spesa_minima, uno_per_cliente) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(codice, tipo, valore, altro.attivo ?? 1, altro.scadenza ?? null, altro.usi ?? null, altro.minimo ?? 0, altro.uno ?? 0);
+    metti('PROVA10', 'percento', 10);
+    metti('MENO15', 'importo', 1500);
+    metti('SPEDISCI', 'spedizione', 0);
+    metti('SPENTO', 'percento', 10, { attivo: 0 });
+    metti('VECCHIO', 'percento', 10, { scadenza: '2020-01-01' });
+    metti('FUTURO', 'percento', 10, { scadenza: '2099-12-31' });
+    metti('UNO', 'percento', 5, { usi: 1 });
+    metti('MIO', 'percento', 5, { uno: 1 });
+    metti('MINIMO', 'percento', 10, { minimo: 50000 });
+    metti('TUTTO', 'importo', 100000);
+    const prova = (corpo, { ip = '203.0.113.1', origine = SITO, metodo = 'POST', env: e = envC } = {}) => worker.default.fetch(new Request(`${SITO}/api/codice`, {
+      method: metodo, ...(metodo === 'POST' ? { body: typeof corpo === 'string' ? corpo : JSON.stringify(corpo) } : {}),
+      headers: { 'Content-Type': 'application/json', Origin: origine, 'CF-Connecting-IP': ip },
+    }), e, { waitUntil: () => {} });
+    let r = await prova({ codice: ' prova10 ' });
+    let j = await r.json();
+    controlla('un codice giusto, scritto in minuscolo con spazi: com\'è fatto', r.status === 200 && j.ok && j.codice.codice === 'PROVA10' && j.codice.tipo === 'percento' && j.codice.valore === 10 && j.codice.minimo === 0, JSON.stringify(j));
+    controlla('la risposta non va in cache e non si indicizza', r.headers.get('Cache-Control') === 'no-store' && r.headers.get('X-Robots-Tag') === 'noindex, nofollow');
+    for (const [codice, errore] of [['NIENTE', 'non_valido'], ['SPENTO', 'non_valido'], ['VECCHIO', 'scaduto'], ['x!', 'non_valido'], ['', 'non_valido']]) {
+      j = await (await prova({ codice })).json();
+      controlla(`codice «${codice}»: ${errore}`, j.ok === false && j.errore === errore, JSON.stringify(j));
+    }
+    j = await (await prova({ codice: 'FUTURO' })).json();
+    controlla('con la scadenza lontana vale', j.ok === true);
+    r = await prova({ codice: 'PROVA10' }, { origine: 'https://altro.example' });
+    controlla('da un altro sito: rifiutato', r.status === 403);
+    r = await prova(null, { metodo: 'GET' });
+    controlla('solo POST', r.status === 405);
+    r = await prova('[1]');
+    controlla('JSON che non è un oggetto: rifiutato', r.status === 400);
+    r = await prova('x'.repeat(5000));
+    controlla('troppo grande: rifiutato', r.status === 413);
+    // troppe prove dallo stesso indirizzo di rete: dopo 20 in dieci minuti, «troppi»; un altro indirizzo va avanti
+    let ultimo;
+    for (let i = 0; i < 21; i++) ultimo = await prova({ codice: `PROVA-${i}` }, { ip: '198.51.100.7' });
+    controlla('la 21ª prova in dieci minuti dallo stesso indirizzo: 429 «troppi»', ultimo.status === 429 && (await ultimo.json()).errore === 'troppi');
+    j = await (await prova({ codice: 'PROVA10' }, { ip: '198.51.100.8' })).json();
+    controlla('… un altro indirizzo no', j.ok === true);
+    controlla('l\'indirizzo di rete non è scritto in chiaro', !dbC.prepare('SELECT chiave FROM tentativi').all().some((x) => /198|203/.test(x.chiave) && x.chiave.includes('.')));
+
+    // il codice nell'ordine: il Worker lo rilegge e rifà i conti
+    const ordina = (altro) => manda(envC, { ...ORDINE, ...altro });
+    const ultimaRiga = () => dbC.prepare('SELECT * FROM ordini ORDER BY n DESC').get();
+    r = await ordina({ codice: 'prova10' });
+    j = await r.json();
+    let riga = ultimaRiga();
+    controlla('ordine con −10%: 72 €, con il codice e l\'email salvati', r.status === 200 && j.ok && riga?.totale_centesimi === 7200 && riga.codice === 'PROVA10' && riga.chiave_email !== '' && JSON.parse(riga.ordine).conti.codice.codice === 'PROVA10', JSON.stringify({ j, t: riga?.totale_centesimi, c: riga?.codice }));
+    controlla('… e a Stripe va il prezzo scontato', aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === '7200');
+    const quante = () => dbC.prepare('SELECT COUNT(*) AS n FROM ordini').get().n;
+    let prima = quante();
+    j = await (await ordina({ codice: 'NIENTE' })).json();
+    controlla('codice che non c\'è: 422 sul campo del codice, niente salvato', j.ok === false && !!j.errori.codice && quante() === prima, JSON.stringify(j));
+    j = await (await ordina({ codice: 'MINIMO' })).json();
+    controlla('spesa minima non raggiunta: la frase dice da quanto vale', j.ok === false && /500/.test(j.errori.codice || ''), JSON.stringify(j));
+    j = await (await ordina({ codice: 'TUTTO' })).json();
+    controlla('codice che porta il totale a zero: rifiutato con la sua frase', j.ok === false && /WhatsApp/.test(j.errori.codice || ''), JSON.stringify(j));
+    r = await ordina({ codice: 'MENO15' });
+    controlla('importo fisso: 80 − 15 = 65 €, una riga sola a Stripe', (await r.json()).ok && ultimaRiga().totale_centesimi === 6500 && aStripe.at(-1).corpo.get('line_items[0][price_data][unit_amount]') === '6500' && !aStripe.at(-1).corpo.get('line_items[1][price_data][unit_amount]'));
+    r = await ordina({ ...SPEDIRE, codice: 'SPEDISCI' });
+    riga = ultimaRiga();
+    controlla('spedizione gratuita: 80 € con la consegna in 5 giorni', (await r.json()).ok && riga.spedizione_centesimi === 0 && riga.totale_centesimi === 8000, `${riga.spedizione_centesimi} ${riga.totale_centesimi}`);
+    // usi: UNO vale per un ordine (anche da pagare, per mezz'ora), MIO una volta per email
+    j = await (await ordina({ codice: 'UNO' })).json();
+    controlla('codice da un uso: il primo ordine passa', j.ok === true);
+    j = await (await prova({ codice: 'UNO' }, { ip: '192.0.2.1' })).json();
+    controlla('… poi è esaurito', j.ok === false && j.errore === 'esaurito', JSON.stringify(j));
+    j = await (await ordina({ codice: 'UNO', email: 'altra@esempio.it' })).json();
+    controlla('… anche nell\'ordine', j.ok === false && /disponibile/.test(j.errori.codice || ''), JSON.stringify(j));
+    dbC.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE codice = 'UNO'").run();
+    j = await (await prova({ codice: 'UNO' }, { ip: '192.0.2.1' })).json();
+    controlla('un ordine mai pagato dopo mezz\'ora libera il codice', j.ok === true, JSON.stringify(j));
+    dbC.prepare("UPDATE ordini SET stato = 'pagato' WHERE codice = 'UNO'").run();
+    j = await (await prova({ codice: 'UNO' }, { ip: '192.0.2.1' })).json();
+    controlla('un ordine pagato no, anche se vecchio', j.ok === false && j.errore === 'esaurito');
+    j = await (await ordina({ codice: 'MIO' })).json();
+    controlla('codice da un uso per cliente: il primo ordine passa', j.ok === true);
+    j = await (await prova({ codice: 'MIO', email: ' Mario@Esempio.IT ' }, { ip: '192.0.2.2' })).json();
+    controlla('… la stessa email (scritta diversa) l\'ha già usato', j.ok === false && j.errore === 'usato', JSON.stringify(j));
+    j = await (await prova({ codice: 'MIO', email: 'luigi@esempio.it' }, { ip: '192.0.2.2' })).json();
+    controlla('… un\'altra email no', j.ok === true);
+    j = await (await ordina({ codice: 'MIO' })).json();
+    controlla('… e l\'ordine della stessa email è rifiutato', j.ok === false && !!j.errori.codice);
+    // spedizione nell'Unione: Paese salvato, provincia no, il CAP del Paese
+    r = await ordina({ paese: 'DE', spedizione: 'ue_quindici', destinatario: 'Max Prova', indirizzo: 'Erfundene Straße 1', cap: '10115', citta: 'Berlin' });
+    riga = ultimaRiga();
+    const ind = JSON.parse(riga.ordine).spedizione.indirizzo;
+    controlla('ordine per la Germania: 80 + 30 €, Paese DE, senza provincia', (await r.json()).ok && riga.totale_centesimi === 11000 && ind.paese === 'DE' && ind.provincia === '', JSON.stringify(ind));
+    j = await (await ordina({ paese: 'ES', spedizione: 'ue_quindici', destinatario: 'Max Prova', indirizzo: 'Calle 1', cap: '35001', citta: 'Las Palmas' })).json();
+    controlla('Canarie: non ci si spedisce', j.ok === false && !!j.errori.cap, JSON.stringify(j));
+    j = await (await ordina({ paese: 'DE', spedizione: 'cinque', destinatario: 'Max Prova', indirizzo: 'Erfundene Straße 1', cap: '10115', citta: 'Berlin' })).json();
+    controlla('Germania con la spedizione per l\'Italia: rifiutato', j.ok === false && !!j.errori.spedizione, JSON.stringify(j));
+    // un database senza le tabelle dei codici (db/codici.sql non ancora lanciato)
+    const { db: dbS, d1: d1S } = nuovoDb();
+    dbS.exec('DROP INDEX ordini_per_codice; ALTER TABLE ordini DROP COLUMN codice; ALTER TABLE ordini DROP COLUMN chiave_email; DROP TABLE codici; DROP TABLE tentativi;');
+    const envS = { ...envC, DB: d1S };
+    r = await prova({ codice: 'PROVA10' }, { env: envS });
+    controlla('database senza i codici: /api/codice risponde «rete» (503), senza crollare', r.status === 503 && (await r.json()).errore === 'rete');
+    j = await (await manda(envS, ORDINE)).json();
+    controlla('… e un ordine senza codice parte lo stesso', j.ok === true && dbS.prepare('SELECT COUNT(*) AS n FROM ordini').get().n === 1, JSON.stringify(j));
+    // il cron svuota le prove vecchie
+    dbC.prepare('INSERT INTO tentativi (chiave, finestra, n) VALUES (?, ?, ?)').run('vecchia', 1, 3);
+    await codici.dimenticaTentativi(d1C);
+    controlla('il cron toglie le prove più vecchie di un\'ora', !dbC.prepare("SELECT 1 FROM tentativi WHERE chiave = 'vecchia'").get() && dbC.prepare('SELECT COUNT(*) AS n FROM tentativi').get().n > 0);
+  }
+  // la migrazione: la tabella di prima più db/ordini-miniatura.sql, db/ordini-camicie.sql e db/codici.sql fa le
+  // tabelle di db/schema.sql
   {
     const { DatabaseSync } = await import('node:sqlite');
     const prima = new DatabaseSync(':memory:');
-    // la tabella del 27 novembre: senza immagine, gettone e la tabella delle miniature
+    // la tabella del 27 novembre: senza immagine, gettone, codice e chiave_email, senza le tabelle delle miniature,
+    // dei codici e dei tentativi
     const vecchio = readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')
-      .replace(/,\s*--[^\n]*\n\s*--[^\n]*\n\s*immagine\s+TEXT[^\n]*,\n\s*--[^\n]*\n\s*--[^\n]*\n\s*gettone\s+TEXT[^\n]*\n\);/, '\n);')
-      .replace(/CREATE TABLE IF NOT EXISTS miniature \([\s\S]*?\n\);\n/, '');
+      .replace(/,\s*--[^\n]*\n\s*--[^\n]*\n\s*immagine\s+TEXT[\s\S]*?\n\);/, '\n);')
+      .replace(/CREATE INDEX IF NOT EXISTS ordini_per_codice[^\n]*\n/, '')
+      .replace(/CREATE TABLE IF NOT EXISTS miniature \([\s\S]*?\n\);\n/, '')
+      .replace(/\n-- I codici sconto[\s\S]*$/, '\n');
     prima.exec(vecchio);
-    const senza = prima.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('ordini') WHERE name IN ('immagine', 'gettone')").get().n + prima.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'miniature'").get().n;
+    const tabelle = (d) => d.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((x) => x.name).join(' ');
+    const senza = prima.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('ordini') WHERE name IN ('immagine', 'gettone', 'codice', 'chiave_email')").get().n
+      + prima.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('miniature', 'codici', 'tentativi', 'ordini_per_codice')").get().n;
     prima.exec(readFileSync(join(RADICE, 'db/ordini-miniatura.sql'), 'utf8'));
     prima.exec(readFileSync(join(RADICE, 'db/ordini-camicie.sql'), 'utf8'));
+    prima.exec(readFileSync(join(RADICE, 'db/codici.sql'), 'utf8'));
     const colonne = (d, tabella = 'ordini') => d.prepare(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info('${tabella}') ORDER BY cid`).all().map((x) => Object.values(x).join(' ')).join('|');
     const nuova = new DatabaseSync(':memory:');
     nuova.exec(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8'));
-    controlla('db/ordini-miniatura.sql e db/ordini-camicie.sql portano le tabelle di prima a quelle di db/schema.sql', senza === 0 && colonne(prima) === colonne(nuova) && colonne(prima, 'miniature') === colonne(nuova, 'miniature') && !!colonne(nuova, 'miniature'));
+    controlla('db/ordini-miniatura.sql, db/ordini-camicie.sql e db/codici.sql portano le tabelle di prima a quelle di db/schema.sql', senza === 0
+      && ['ordini', 'miniature', 'codici', 'tentativi'].every((t) => !!colonne(nuova, t) && colonne(prima, t) === colonne(nuova, t))
+      && tabelle(prima) === tabelle(nuova), `${tabelle(prima)} / ${tabelle(nuova)}`);
   }
   // un pagamento con le chiavi di prova di Stripe (livemode false) arriva a Endero segnato PROVA
   {
@@ -884,6 +1008,11 @@ console.log('L\'ordine del configuratore');
   controlla('db/ordini.sql e db/schema.sql fanno la stessa tabella ordini', colonne(readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8')) === colonne(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')));
   const colonneM = (sql) => { const x = new DatabaseSync(':memory:'); x.exec(sql); return JSON.stringify(x.prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info('miniature')").all()); };
   controlla('… e la stessa tabella miniature', colonneM(readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8')) === colonneM(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')) && colonneM(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8')) !== '[]');
+  {
+    const colonneT = (sql, t) => { const x = new DatabaseSync(':memory:'); x.exec(sql); return JSON.stringify(x.prepare(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info('${t}')`).all()); };
+    const o = readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8'), sc = readFileSync(join(RADICE, 'db/schema.sql'), 'utf8');
+    controlla('… e le stesse tabelle dei codici e dei tentativi', ['codici', 'tentativi'].every((t) => colonneT(o, t) === colonneT(sc, t) && colonneT(sc, t) !== '[]'));
+  }
   controlla('la pulizia dei 24 mesi non tocca gli ordini', !/ordini/.test(conservazione.DIMENTICA));
   controlla('la pulizia degli ordini non tocca quelli pagati davvero', /stato <> 'pagato' OR pagamento = 'prova'/.test(conservazione.PULISCI_ORDINI));
 

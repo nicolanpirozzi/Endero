@@ -1579,6 +1579,96 @@ html:not(.js) .scegli {
   clear: both;
 }
 
+/* il Paese di consegna, sopra i modi (2026-12-08): la tendina sulla riga del nome, come il collo */
+.voce--paese {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+/* --- il codice sconto (2026-12-08), sotto i conti: con lo script si apre da «Hai un codice sconto?» */
+.codice {
+  margin-top: 12px;
+}
+
+.codice__apri,
+.codice__togli {
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.codice__togli {
+  padding: 6px 0;
+  color: var(--tenue);
+}
+
+.codice__apri:focus-visible,
+.codice__togli:focus-visible {
+  outline: 2px solid var(--filo);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.codice__box {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0 2px;
+}
+
+.codice__nome {
+  float: none;
+}
+
+.codice__riga {
+  display: flex;
+  gap: 8px;
+}
+
+.codice__casella {
+  flex: 1;
+  min-width: 0;
+}
+
+.codice__casella input {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.codice__applica {
+  flex: none;
+  height: 44px;
+}
+
+.codice__fatto {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #c9f2d4;
+}
+
+.codice__fatto span {
+  margin-right: 6px;
+}
+
+/* il codice c'è ma per ora non vale (spesa minima, o totale troppo basso): lo stesso rosa degli avvisi */
+.codice__fatto--no {
+  color: #ffc9c0;
+}
+
+/* con display proprio, `hidden` non basta: le spedizioni dell'altra zona e le parti del codice chiuse */
+.modo[hidden],
+.codice__box[hidden],
+.codice__apri[hidden],
+.codice__applica[hidden] {
+  display: none;
+}
+
 /* --- pagamento: il riepilogo, i conti, il consenso */
 .riepilogo {
   display: grid;

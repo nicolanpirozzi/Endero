@@ -293,12 +293,35 @@ console.log('Ordine del configuratore (dati inventati)');
   controlla('senza la chiave di Resend non parte nulla', !es.endero && spedite2.length === 0);
 }
 
+console.log('Spedizione nell\'Unione Europea e codice sconto (2026-12-08)');
+{
+  const { ordinePerEndero, ordinePerCliente } = await import(pathToFileURL(uscita).href);
+  const camicia = { quantita: 5, tessuto: 't0501', collo: 'francese', taschino: null, asola: null, bottone: 'tinta', filato_bottone: null, iniziali: null, interno_collo: null, interno_polso: null, polsino: null, fintone: null };
+  const misure = { giro_collo: 41, spalla: 47, spallina: 16.5, torace: 56, pancia: 51, bacino: 54, lunghezza_manica: 61, braccio: 19.25, avambraccio: 15.5, polso: 11, lunghezza_davanti: 69, lunghezza_dietro: 80.5 };
+  const base = { camicie: [camicia], misure, cliente: { nome: 'Max Prova', telefono: '+49 30 0000000', email: 'max@esempio.de' },
+    spedizione: { modo: 'ue_sette', indirizzo: { destinatario: 'Max Prova', indirizzo: 'Erfundene Straße 1', cap: '10115', citta: 'Berlin', provincia: '', paese: 'DE', note: '' } },
+    conti: { righe: [{ personalizzazioni: [], prezzo: 80, quantita: 5, unitario: 4800, importo: 24000 }], quantita: 5, sconto: { percento: 30, promo: true, importo: 12000 }, percento: 40,
+      codice: { codice: 'NATALE10', tipo: 'percento', valore: 10, importo: 4000, spedizione: false }, pieno: 40000, capi: 24000, risparmio: 16000, spedizione: 5000, gratis: false, totale: 29000 } };
+  const dati = { numero: 'E-2026-000099', ordine: base, pagato: new Date('2026-12-08T10:00:00Z'), pagatoCentesimi: 29000, totaleCentesimi: 29000, emailCliente: 'max@esempio.de', tessutiVeri: {} };
+  const a = ordinePerEndero(dati), b = ordinePerCliente(dati);
+  for (const [chi, e] of [['a Endero', a], ['al cliente', b]]) {
+    controlla(`${chi}: l'indirizzo in Germania, senza provincia tra parentesi`, /10115 Berlin/.test(e.testo) && /Germania/.test(e.testo) && !/Berlin \(/.test(e.testo) && /Germania/.test(e.html), e.testo.split('\n').filter((x) => /Berlin|Germania/.test(x)).join(' | '));
+    controlla(`${chi}: la spedizione in 7 giorni lavorativi nell'Unione, 50 €`, /7 giorni lavorativi/.test(e.testo) && /50\s€/.test(e.testo));
+    controlla(`${chi}: lo sconto della Promo (120 €) e la riga del codice (40 €), poi il totale`, /Sconto Promo Natale 30%[^\n]*−120\s€/.test(e.testo) && /Codice NATALE10 · 10%[^\n]*−40\s€/.test(e.testo) && /290\s€/.test(e.testo), e.testo.split('\n').filter((x) => /Sconto|Codice|Totale/.test(x)).join(' | '));
+  }
+  const g = ordinePerCliente({ ...dati, ordine: { ...base, spedizione: { modo: 'sette', indirizzo: { ...base.spedizione.indirizzo, paese: 'IT', cap: '80100', citta: 'Napoli', provincia: 'NA' } },
+    conti: { ...base.conti, codice: { codice: 'SPEDISCI', tipo: 'spedizione', valore: 0, importo: 0, spedizione: true }, percento: 30, capi: 28000, spedizione: 0, gratis: true, totale: 28000 } } });
+  controlla('codice di spedizione gratuita: la voce lo dice, «Gratis», nessuna riga di sconto del codice', /Spedizione \(codice SPEDISCI\)[^\n]*Gratis/.test(g.testo) && !/Codice SPEDISCI/.test(g.testo) && /80100 Napoli \(NA\)/.test(g.testo) && !/Italia/.test(g.testo.split('\n').filter((x) => /Napoli/.test(x)).join('')), g.testo.split('\n').filter((x) => /Spedizione|Codice|Napoli/.test(x)).join(' | '));
+  const n = ordinePerEndero({ ...dati, ordine: { ...base, conti: { ...base.conti, codice: { codice: 'MINIMO', tipo: 'percento', valore: 10, importo: 0, spedizione: false, applicato: false, minimo: 50000 } } } });
+  controlla('un codice che non valeva non compare negli importi', !/Codice MINIMO/.test(n.testo));
+}
+
 console.log('Testi nuovi da far vedere al proprietario');
 {
   // le frasi nostre del 2026-11-29 hanno accanto la loro nota (una voce che comincia per «_», con il nome della frase o
   // che la cita fra «»): finché il proprietario non le ha viste. Quando le approva, via la nota e via da qui
   const T = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/email.json'), 'utf8'));
-  const nuove = [['ordine.a_endero.voci', 'promo'], ['ordine.prova', 'pagato'], ['ordine.prova', 'pagamento'], ['ordine.al_cliente', 'alt_camicia_n'], ['ordine.al_cliente', 'piede_camicie']];
+  const nuove = [['ordine.a_endero.voci', 'promo'], ['ordine.a_endero.voci', 'codice'], ['ordine.a_endero.voci', 'spedizione_codice'], ['ordine.prova', 'pagato'], ['ordine.prova', 'pagamento'], ['ordine.al_cliente', 'alt_camicia_n'], ['ordine.al_cliente', 'piede_camicie']];
   for (const [dove, chiave] of nuove) {
     const oggetto = dove.split('.').reduce((x, k) => x?.[k], T) || {};
     const note = Object.entries(oggetto).filter(([k, v]) => k.startsWith('_') && typeof v === 'string' && (k === `_${chiave}` || v.includes(`«${chiave}»`)));

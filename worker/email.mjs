@@ -21,7 +21,7 @@ import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
 import promo from '../contenuti/it/promo.json';
 import { numeroInternazionale, controlla } from '../src/controlli.mjs';
-import { ordineDiOggi } from '../src/configuratore/ordine.mjs';
+import { ordineDiOggi, nomePaese } from '../src/configuratore/ordine.mjs';
 
 const BLU = '#0f285e', CARTA = '#faf9f7', PANNELLO = '#eceae5', FILO = '#fbf9f4', TENUE = '#5b6b8c';
 const CARATTERE = `'Archivo', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
@@ -382,7 +382,9 @@ export function consegna(o, { note = true } = {}) {
   const a = o.spedizione?.indirizzo;
   if (a) {
     out.push([v.destinatario, a.destinatario]);
-    out.push([v.indirizzo, `${a.indirizzo}\n${a.cap} ${a.citta} (${a.provincia})`]);
+    // (la provincia solo in Italia, il Paese solo fuori: 2026-12-08, spedizioni nell'Unione Europea)
+    const paese = a.paese && a.paese !== 'IT' ? `\n${nomePaese(a.paese) || a.paese}` : '';
+    out.push([v.indirizzo, `${a.indirizzo}\n${a.cap} ${a.citta}${a.provincia ? ` (${a.provincia})` : ''}${paese}`]);
     if (note && a.note) out.push([v.note, a.note]);
   }
   return out.filter(([, x]) => x);
@@ -408,9 +410,17 @@ export function importi(o, { dettagli = true, totaleCentesimi = null } = {}) {
   });
   if (c.sconto?.percento) {
     const voce = c.sconto.promo ? riempi(v.promo, { nome: promo.nome, percento: c.sconto.percento }) : riempi(v.sconto, { percento: c.sconto.percento, quante: c.quantita });
-    out.push([voce, `−${euro((c.risparmio || 0) / 100)}`]);
+    // (dal 2026-12-08 lo sconto ha il suo importo, a parte quello del codice; gli ordini di prima hanno solo il risparmio)
+    out.push([voce, `−${euro((Number.isInteger(c.sconto.importo) ? c.sconto.importo : c.risparmio || 0) / 100)}`]);
   }
-  if (o.spedizione?.modo !== 'ritiro') out.push([v.spedizione, c.spedizione ? euro(c.spedizione / 100) : v.gratis]);
+  // il codice sconto, se è stato applicato
+  const kc = c.codice && c.codice.applicato !== false ? c.codice : null;
+  if (kc && kc.importo > 0) {
+    out.push([`${riempi(v.codice, { codice: kc.codice })}${kc.tipo === 'percento' ? ` · ${kc.valore}%` : ''}`, `−${euro(kc.importo / 100)}`]);
+  }
+  if (o.spedizione?.modo !== 'ritiro') {
+    out.push([kc?.spedizione ? riempi(v.spedizione_codice, { codice: kc.codice }) : v.spedizione, c.spedizione ? euro(c.spedizione / 100) : v.gratis]);
+  }
   out.push([v.totale, euro((Number.isInteger(totaleCentesimi) ? totaleCentesimi : c.totale || 0) / 100)]);
   return out;
 }

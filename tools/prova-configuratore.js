@@ -1511,6 +1511,136 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await contesto.close();
   }
 
+  // ------------------------------------------------ Paese, spedizioni nell'Unione Europea e codice sconto (2026-12-08)
+  console.log('\nPaese di consegna, spedizioni nell\'Unione Europea e codice sconto');
+  for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
+    const { contesto, page, errori } = await nuovo(opzioni);
+    let corpo = null, rispostaOrdine = null;
+    const provati = [];
+    const CODICI = { PROVA10: { tipo: 'percento', valore: 10, minimo: 0 }, MINIMO: { tipo: 'percento', valore: 10, minimo: 50000 }, SPEDISCI: { tipo: 'spedizione', valore: 0, minimo: 0 }, MENO15: { tipo: 'importo', valore: 1500, minimo: 0 } };
+    await page.route('**/api/codice', async (r) => {
+      const d = JSON.parse(r.request().postData() || '{}');
+      provati.push(d);
+      const k = CODICI[d.codice];
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(k ? { ok: true, codice: { codice: d.codice, ...k } } : { ok: false, errore: d.codice === 'SCADUTO' ? 'scaduto' : 'non_valido' }) });
+    });
+    await page.route('**/api/ordine', async (r) => {
+      corpo = JSON.parse(r.request().postData() || '{}');
+      const x = rispostaOrdine || { status: 200, body: { ok: true, pagamento: 'non_attivo' } };
+      return r.fulfill({ status: x.status, contentType: 'application/json', body: JSON.stringify(x.body) });
+    });
+    await page.goto(PAGINA + '?senza-passi', { waitUntil: 'networkidle' });
+    await tessuto(page, 'tessuto', 0);
+    await page.selectOption('#campo-collo', 'francese');
+    await avanti(page);
+    for (const [k, x] of Object.entries(MISURE)) await page.fill(`#campo-${k}`, x);
+    await esci(page);
+    await avanti(page);
+    await page.fill('#campo-nome', 'Max Prova');
+    await page.fill('#campo-telefono', '333 123 4567');
+    await page.fill('#campo-email', 'max.prova@gmail.com');
+    await avanti(page);
+    const modi = () => page.evaluate(() => ({
+      paese: document.querySelector('#campo-paese').value,
+      visibili: [...document.querySelectorAll('label.modo')].filter((x) => x.offsetHeight > 0).map((x) => x.querySelector('input').value),
+      scelto: document.querySelector('[name="spedizione"]:checked')?.value || '',
+      prezzi: Object.fromEntries([...document.querySelectorAll('[data-prezzo-modo]')].map((x) => [x.dataset.prezzoModo, x.textContent.replace(/\s/g, ' ')])),
+      provincia: document.querySelector('#campo-provincia')?.closest('[data-se]')?.hidden ?? 'manca',
+      totale: document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' '),
+      largo: document.documentElement.scrollWidth <= innerWidth,
+    }));
+    let m = await modi();
+    controlla(`${formato}: Paese Italia di partenza; si vedono ritiro, 7 e 5 giorni (15 € e 30 €)`, m.paese === 'IT' && m.visibili.join() === 'ritiro,sette,cinque' && m.prezzi.sette === euro(15) && m.prezzi.cinque === euro(30), JSON.stringify(m));
+    await sceglieRadio(page, 'spedizione', 'cinque');
+    await page.selectOption('#campo-paese', 'DE');
+    await page.waitForTimeout(150);
+    m = await modi();
+    controlla(`${formato}: Germania: ritiro, 15 e 7 giorni (30 € e 50 €); la scelta «5 giorni» passa a «7 giorni» nell'Unione; via la provincia`, m.visibili.join() === 'ritiro,ue_quindici,ue_sette' && m.prezzi.ue_quindici === euro(30) && m.prezzi.ue_sette === euro(50) && m.scelto === 'ue_sette' && m.provincia === true && m.totale === euro(130) && m.largo, JSON.stringify(m));
+    await page.selectOption('#campo-paese', 'IT');
+    await page.waitForTimeout(150);
+    m = await modi();
+    controlla(`${formato}: di nuovo Italia: «7 giorni» dell'Unione torna «5 giorni», la provincia ricompare`, m.scelto === 'cinque' && m.provincia === false && m.totale === euro(110), JSON.stringify(m));
+    await page.selectOption('#campo-paese', 'DE');
+    await page.waitForTimeout(150);
+    await sceglieRadio(page, 'spedizione', 'ue_quindici');
+    await page.fill('#campo-indirizzo', 'Erfundene Straße 1');
+    await page.fill('#campo-cap', '123');
+    await page.fill('#campo-citta', 'Berlin');
+    await avanti(page);
+    let v = await avviso(page, 'cap');
+    const esempioDE = leggiJson('contenuti/it/configuratore.json').scheda.spedizione.paesi.find((x) => x.id === 'DE').cap;
+    controlla(`${formato}: CAP tedesco sbagliato → «${v.testo}», con l'esempio`, v.invalido && v.testo.includes(esempioDE), JSON.stringify(v));
+    await page.fill('#campo-cap', '10115');
+    await esci(page);
+    await avanti(page);
+    let s = await stato(page);
+    let rp = await page.evaluate(() => ({ testo: document.querySelector('[data-riepilogo]').innerText, conti: [...document.querySelectorAll('[data-conti-righe] .conti__riga')].map((x) => x.textContent.replace(/\s+/g, ' ').trim()) }));
+    controlla(`${formato}: riepilogo con «10115 Berlin, Germania», spedizione 30 €, totale 110 €`, s.passi.join() === 'pagamento' && /10115 Berlin/.test(rp.testo) && /Germania/.test(rp.testo) && !/Berlin \(/.test(rp.testo) && s.totale === euro(110), JSON.stringify({ s, rp }).slice(0, 500));
+    // il codice sconto: chiuso dietro «Hai un codice sconto?»
+    const cod = () => page.evaluate(() => ({
+      apri: !document.querySelector('[data-codice-apri]').hidden, box: !document.querySelector('[data-codice-box]').hidden,
+      fatto: document.querySelector('[data-codice-fatto]').hidden ? '' : document.querySelector('[data-codice-frase]').textContent,
+      no: document.querySelector('[data-codice-fatto]').classList.contains('codice__fatto--no'),
+      errore: document.getElementById('campo-codice-errore').textContent, fuoco: document.activeElement?.id || document.activeElement?.className || '',
+      nascosto: document.querySelector('[data-codice] input[type=hidden][name="codice"]')?.value ?? 'manca',
+      totale: document.querySelector('[data-conto-totale]').textContent.replace(/\s/g, ' '),
+      conti: [...document.querySelectorAll('[data-conti-righe] .conti__riga')].map((x) => x.textContent.replace(/\s+/g, ' ').trim()),
+      largo: document.documentElement.scrollWidth <= innerWidth,
+    }));
+    let k = await cod();
+    controlla(`${formato}: «Hai un codice sconto?» in vista, la casella no`, k.apri && !k.box && k.nascosto === '' && k.largo, JSON.stringify(k));
+    await page.click('[data-codice-apri]');
+    k = await cod();
+    controlla(`${formato}: toccato: si apre la casella con il fuoco dentro`, !k.apri && k.box && k.fuoco === 'campo-codice', JSON.stringify(k));
+    await page.fill('#campo-codice', 'niente');
+    await page.click('[data-codice-applica]');
+    await page.waitForTimeout(250);
+    k = await cod();
+    controlla(`${formato}: codice che non c'è → «${k.errore}», nessuno sconto`, /non è valido/.test(k.errore) && k.totale === euro(110) && k.nascosto === '' && provati.at(-1)?.codice === 'NIENTE' && provati.at(-1)?.email === 'max.prova@gmail.com', JSON.stringify({ k, p: provati.at(-1) }));
+    await page.fill('#campo-codice', ' prova10 ');
+    await page.press('#campo-codice', 'Enter');
+    await page.waitForTimeout(250);
+    k = await cod();
+    controlla(`${formato}: Invio nella casella prova il codice (non manda l'ordine): «${k.fatto}», 72 + 30 = 102 €`, /PROVA10/.test(k.fatto) && !k.no && k.totale === euro(102) && k.nascosto === 'PROVA10' && corpo === null && k.conti.some((x) => /Codice PROVA10 · −10%/.test(x) && /8 €/.test(x)), JSON.stringify(k));
+    await page.click('[data-codice-togli]');
+    k = await cod();
+    controlla(`${formato}: «Togli»: niente codice, il totale torna 110 €, il fuoco su «Hai un codice sconto?»`, k.apri && !k.box && !k.fatto && k.totale === euro(110) && k.nascosto === '' && /codice__apri/.test(k.fuoco), JSON.stringify(k));
+    await page.click('[data-codice-apri]');
+    await page.fill('#campo-codice', 'MINIMO');
+    await page.click('[data-codice-applica]');
+    await page.waitForTimeout(250);
+    k = await cod();
+    controlla(`${formato}: spesa minima non raggiunta: «${k.fatto}», in rosa, non parte con l'ordine`, /500/.test(k.fatto) && k.no && k.totale === euro(110) && k.nascosto === '', JSON.stringify(k));
+    await page.click('[data-codice-togli]');
+    await page.click('[data-codice-apri]');
+    await page.fill('#campo-codice', 'SPEDISCI');
+    await page.click('[data-codice-applica]');
+    await page.waitForTimeout(250);
+    k = await cod();
+    controlla(`${formato}: codice di spedizione gratuita: 80 €, la riga della spedizione lo dice`, k.totale === euro(80) && k.conti.some((x) => /SPEDISCI/.test(x) && /Gratis/.test(x)), JSON.stringify(k));
+    if (formato === 'computer' || formato === 'telefono') await foto(page, `configuratore-codice-${formato}`);
+    await page.locator('.configura__consenso label').click({ position: { x: 10, y: 10 } });
+    await avanti(page);
+    await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 3000 }).catch(() => {});
+    controlla(`${formato}: l'ordine parte con Paese DE, spedizione 15 giorni e il codice applicato`, corpo?.paese === 'DE' && corpo?.spedizione === 'ue_quindici' && corpo?.codice === 'SPEDISCI' && corpo?.cap === '10115', JSON.stringify(corpo || {}).slice(0, 200));
+    // il Worker dice che il codice non vale più: via dai conti, l'avviso sotto la casella
+    rispostaOrdine = { status: 422, body: { ok: false, errori: { codice: 'Questo codice è scaduto.' } } };
+    await avanti(page);
+    await page.waitForTimeout(300);
+    k = await cod();
+    const esito = await page.evaluate(() => document.querySelector('[data-esito]').textContent);
+    controlla(`${formato}: codice rifiutato dal Worker: tolto, avviso «${k.errore}», totale di nuovo 110 € detto nell'avviso`, /scaduto/.test(k.errore) && k.box && k.nascosto === '' && k.totale === euro(110) && esito.includes('110'), JSON.stringify({ k, esito }));
+    // ricaricando, il codice non si ricorda (si riprova, così il Worker lo ricontrolla); il Paese sì
+    await page.reload({ waitUntil: 'networkidle' });
+    k = await cod();
+    m = await modi();
+    controlla(`${formato}: dopo una ricarica il Paese resta, il codice no`, m.paese === 'DE' && k.nascosto === '' && !k.fatto, JSON.stringify({ m, k }));
+    // (la risposta 422 voluta qui sopra il browser la scrive nella console: non è un errore della pagina)
+    const veri = errori.filter((x) => !/status of 422/.test(x));
+    controlla(`${formato}: nessun errore nella console`, !veri.length, veri.join(' | ').slice(0, 300));
+    await contesto.close();
+  }
+
   await revisione();
 
   // ------------------------------------------------ senza JavaScript

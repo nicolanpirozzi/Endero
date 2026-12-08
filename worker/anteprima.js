@@ -6,6 +6,7 @@ import { getAssetFromKV, mapRequestToAsset, NotFoundError, MethodNotAllowedError
 import manifestJSON from '__STATIC_CONTENT_MANIFEST';
 import { contatto } from './index.js';
 import { ordine, stripe, pagamentoProva, miniaturaCamicia, giroDelCron } from './ordine.mjs';
+import { provaCodice } from './codici.mjs';
 import { INTESTAZIONI } from './intestazioni.mjs';
 import { destinazione } from './reindirizzamenti.mjs';
 
@@ -82,6 +83,14 @@ export default {
       const risposta = url.pathname === '/api/ordine' ? await ordine(request, env, ctx)
         : url.pathname === '/api/miniatura' ? await miniaturaCamicia(request, env) : await stripe(request, env, ctx);
       // le risposte del modulo non passano dalle pagine: almeno queste due intestazioni le portano sempre
+      const r = new Response(risposta.body, risposta);
+      r.headers.set('X-Robots-Tag', 'noindex, nofollow');
+      r.headers.set('X-Content-Type-Options', 'nosniff');
+      return r;
+    }
+    // il codice sconto provato al passo Pagamento (worker/codici.mjs). Nell'anteprima, senza database, nessun codice vale
+    if (url.pathname === '/api/codice') {
+      const risposta = await provaCodice(request, env);
       const r = new Response(risposta.body, risposta);
       r.headers.set('X-Robots-Tag', 'noindex, nofollow');
       r.headers.set('X-Content-Type-Options', 'nosniff');
