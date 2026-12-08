@@ -25,7 +25,15 @@
       "orari_titolo": "Orari",
       "orari": "Dal lunedì al venerdì, 9:00–18:00",
       "contatti_titolo": "Contatti",
-      "indicazioni": "Indicazioni"
+      "indicazioni": "Indicazioni",
+      "chiusure": {
+        "_nota": "Le chiusure della sede scritte dal backoffice (Azienda e orari): compaiono in cima al pannello finché non sono passate. Frasi nostre (2026-12-08), da far vedere al proprietario.",
+        "titolo": "Chiusure",
+        "giorno": "Chiusi il {giorno}",
+        "periodo": "Chiusi dal {dal} al {al}",
+        "fino": "Chiusi fino al {al}",
+        "oggi": "Oggi siamo chiusi"
+      }
     }
   },
   "contatti": {
