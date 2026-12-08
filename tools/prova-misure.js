@@ -938,41 +938,107 @@ const FORMATI = [
     await a.contesto.close();
   }
 
-  // ---- dalla verifica indipendente del 2026-12-08 (massimi nuovi): con la tastiera aperta, dopo «Continua», l'avviso
-  // del campo sbagliato («Scrivi un numero tra 7 e 18.») finiva sotto la barra con «Continua». La tastiera si imita
-  // accorciando la finestra, come sopra; il riquadro, il campo e il suo avviso stanno fra la testata e la barra.
+  // ---- dalle verifiche indipendenti del 2026-12-08 (massimi nuovi): con la tastiera aperta, dopo «Continua», l'avviso
+  // del campo sbagliato («Scrivi un numero tra 7 e 18.») finiva sotto la barra o sotto la tastiera. La tastiera si imita
+  // in due modi: come su iPhone (la finestra resta intera, si accorcia solo la parte visibile, `visualViewport`, e la
+  // tastiera è già aperta quando si scrive e quando si tocca «Continua»), e accorciando la finestra dopo «Continua». I
+  // tocchi sono del dito alle coordinate: il tap di Playwright prima porta il tasto «in vista» e fa scorrere la pagina.
   console.log('Telefono: con la tastiera aperta l\'avviso del campo resta in vista');
+  function tastieraFinta() {
+    const vero = window.visualViewport;
+    const finta = new EventTarget();
+    let h = null;
+    Object.defineProperties(finta, {
+      height: { get: () => (h == null ? vero.height : h) }, width: { get: () => vero.width },
+      offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, pageTop: { get: () => scrollY }, pageLeft: { get: () => 0 }, scale: { get: () => 1 },
+    });
+    Object.defineProperty(window, 'visualViewport', { get: () => finta, configurable: true });
+    window.__tastiera = (x) => { h = x; finta.dispatchEvent(new Event('resize')); };
+  }
+  // Safari: un tocco su un tasto non gli dà il fuoco (il campo resta attivo e la tastiera aperta)
+  function comeSafari() { document.addEventListener('mousedown', (e) => { if (e.target.closest?.('button')) e.preventDefault(); }, true); }
+  const dito = async (page, sel) => { const b = await page.locator(sel).first().boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
+  const buone = { giro_collo: '41', spalla: '46', spallina: '15,5', torace: '54', pancia: '50', bacino: '52', lunghezza_manica: '64', braccio: '19', avambraccio: '14', polso: '11', lunghezza_davanti: '78', lunghezza_dietro: '80' };
+  const dopoContinua = (page, nome) => page.evaluate((nome) => {
+    const R = (b) => [Math.round(b.top), Math.round(b.bottom)];
+    const riga = document.getElementById(`campo-${nome}-errore`).getBoundingClientRect();
+    const campo = document.getElementById(`campo-${nome}`).getBoundingClientRect();
+    const barra = document.querySelector('[data-fondo]').getBoundingClientRect();
+    const promo = document.querySelector('[data-promo-barra]');
+    const vv = window.visualViewport;
+    const c = document.querySelector('.misura-lente'), r = c && !c.hidden ? c.getBoundingClientRect() : null;
+    // (si guarda dentro la casella, a sinistra: vale per la colonna di destra come per quella di sinistra)
+    const sopra = document.elementFromPoint(campo.left + 12, riga.top + riga.height / 2);
+    return {
+      testo: document.getElementById(`campo-${nome}-errore`).textContent, fuoco: document.activeElement?.id || '',
+      avviso: R(riga), campo: R(campo), lente: r ? R(r) : null, promo: promo ? Math.round(promo.getBoundingClientRect().bottom) : 0,
+      fondo: Math.round(Math.min(barra.top, vv.offsetTop + vv.height)), visto: !!sopra && document.getElementById(`campo-${nome}-errore`).contains(sopra),
+    };
+  }, nome);
+  const giudica = (s, cosa, avviso) => {
+    controlla(`${cosa}: dopo «Continua» l'avviso è sopra la barra e la tastiera, e si legge`, s.testo === avviso && s.fuoco === s.atteso && s.avviso[1] <= s.fondo && s.visto, JSON.stringify(s));
+    controlla(`${cosa}: il riquadro resta sopra il campo, senza coprirlo, e non va sotto la barra della promozione`, !!s.lente && s.lente[1] <= s.campo[0] + 1 && s.lente[0] >= s.promo - 1, JSON.stringify(s));
+  };
+  // a) come su iPhone: la tastiera si apre dopo il tocco sul campo e resta aperta (anche col tocco di Safari)
+  for (const [alto, safari, nome, valore, avviso] of [[320, false, 'polso', '18,5', 'Scrivi un numero tra 7 e 18.'], [364, false, 'polso', '18,5', 'Scrivi un numero tra 7 e 18.'], [430, false, 'polso', '18,5', 'Scrivi un numero tra 7 e 18.'], [364, true, 'polso', '18,5', 'Scrivi un numero tra 7 e 18.'], [364, true, 'giro_collo', '46', 'Scrivi un numero tra 30 e 45.']]) {
+    const a = await nuovo(FORMATI.find((f) => f[0] === 'telefono')[1]), { page } = a;
+    await a.contesto.addInitScript(tastieraFinta);
+    if (safari) await a.contesto.addInitScript(comeSafari);
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    for (const [k, v] of Object.entries(buone)) await page.fill(`#campo-${k}`, v);
+    await page.evaluate(() => document.activeElement?.blur());
+    await tocca(page, `#campo-${nome}`);
+    await page.waitForTimeout(400);
+    await page.evaluate((h) => window.__tastiera(h), alto);
+    await page.waitForTimeout(900);
+    await page.fill(`#campo-${nome}`, '');
+    await page.keyboard.type(valore, { delay: 30 });
+    await dito(page, '[data-avanti]');
+    await page.waitForTimeout(1800);
+    const s = { ...(await dopoContinua(page, nome)), atteso: `campo-${nome}` };
+    giudica(s, `telefono con la tastiera come su iPhone (${alto} px${safari ? ', tocco di Safari' : ''}, ${nome})`, avviso);
+    controlla(`telefono con la tastiera come su iPhone (${alto} px${safari ? ', tocco di Safari' : ''}, ${nome}): nessun errore`, a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  // b) la finestra che si accorcia dopo «Continua» (Chrome per Android che ridimensiona la pagina)
   for (const alto of [364, 430]) {
     const a = await nuovo(FORMATI.find((f) => f[0] === 'telefono')[1]), { page } = a;
     await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
     await page.waitForTimeout(600);
-    const buone = { giro_collo: '41', spalla: '46', spallina: '15,5', torace: '54', pancia: '50', bacino: '52', lunghezza_manica: '64', braccio: '19', avambraccio: '14', polso: '11', lunghezza_davanti: '78', lunghezza_dietro: '80' };
     for (const [k, v] of Object.entries(buone)) await page.fill(`#campo-${k}`, v);
     await page.evaluate(() => document.activeElement?.blur());
     await tocca(page, '#campo-polso');
     await page.waitForTimeout(500);
     await page.fill('#campo-polso', '');
     await page.keyboard.type('18,5', { delay: 30 });
-    await page.locator('[data-avanti]').first().tap();
+    await dito(page, '[data-avanti]');
     await page.waitForTimeout(1500);
     await page.setViewportSize({ width: 390, height: alto });
     await page.waitForTimeout(1800);
+    const s = { ...(await dopoContinua(page, 'polso')), atteso: 'campo-polso' };
+    giudica(s, `telefono con la finestra accorciata (${alto} px)`, 'Scrivi un numero tra 7 e 18.');
+    controlla(`telefono con la finestra accorciata (${alto} px): nessun errore`, a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  // c) il riquadro più su della testata e il campo sotto la barra (Lunghezza davanti, finestra a 364): la pagina sale
+  {
+    const a = await nuovo(FORMATI.find((f) => f[0] === 'telefono')[1]), { page } = a;
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    await page.setViewportSize({ width: 390, height: 364 });
+    await page.waitForTimeout(600);
+    await tocca(page, '#campo-lunghezza_davanti');
+    await page.waitForTimeout(1500);
     const s = await page.evaluate(() => {
-      const riga = document.getElementById('campo-polso-errore').getBoundingClientRect();
-      const campo = document.getElementById('campo-polso').getBoundingClientRect();
+      const campo = document.getElementById('campo-lunghezza_davanti').getBoundingClientRect();
       const barra = document.querySelector('[data-fondo]').getBoundingClientRect();
       const c = document.querySelector('.misura-lente'), r = c && !c.hidden ? c.getBoundingClientRect() : null;
-      // (il polso sta nella colonna di destra: si guarda al centro della sua riga)
-      const sopra = document.elementFromPoint(campo.left + 12, riga.top + riga.height / 2);
-      return {
-        testo: document.getElementById('campo-polso-errore').textContent, fuoco: document.activeElement?.id || '',
-        avviso: [Math.round(riga.top), Math.round(riga.bottom)], barra: Math.round(barra.top), lente: r ? [Math.round(r.top), Math.round(r.bottom)] : null,
-        campo: [Math.round(campo.top), Math.round(campo.bottom)], visto: !!sopra && document.getElementById('campo-polso-errore').contains(sopra),
-      };
+      const promo = document.querySelector('[data-promo-barra]');
+      return { campo: [Math.round(campo.top), Math.round(campo.bottom)], barra: Math.round(barra.top), lente: r ? [Math.round(r.top), Math.round(r.bottom)] : null, promo: promo ? Math.round(promo.getBoundingClientRect().bottom) : 0 };
     });
-    controlla(`telefono con la tastiera (${alto} px): dopo «Continua» l'avviso del polso è sopra la barra, e si legge`, s.testo === 'Scrivi un numero tra 7 e 18.' && s.fuoco === 'campo-polso' && s.avviso[1] <= s.barra && s.visto, JSON.stringify(s));
-    controlla(`telefono con la tastiera (${alto} px): il riquadro resta sopra il campo, senza coprirlo`, !!s.lente && s.lente[1] <= s.campo[0] + 1, JSON.stringify(s));
-    controlla(`telefono con la tastiera (${alto} px): nessun errore`, a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    controlla('telefono a 364 px, Lunghezza davanti: il campo resta sopra la barra, con il riquadro sopra e sotto la promozione', s.campo[1] <= s.barra && !!s.lente && s.lente[1] <= s.campo[0] + 1 && s.lente[0] >= s.promo - 1, JSON.stringify(s));
+    controlla('telefono a 364 px, Lunghezza davanti: nessun errore', a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
     await a.contesto.close();
   }
 

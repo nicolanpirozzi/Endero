@@ -221,7 +221,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (!el || !visibile(el)) return;
     requestAnimationFrame(() => {
       const r = el.getBoundingClientRect(), riga = (el.closest('.voce') || el).getBoundingClientRect();
-      const su = Math.max(testata(), 0) + 16, giu = (fondo?.getBoundingClientRect().top || innerHeight) - 12;
+      const su = Math.max(testata(), 0) + 16, giu = fondoLibero();
       const di = Math.min(r.bottom - giu, riga.top - su);
       if (di > 1) scorri(di);
     });
@@ -798,6 +798,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     const lente = document.querySelector('.dettaglio-lente:not([hidden])');
     return Math.max(testata(), lente ? lente.getBoundingClientRect().bottom : 0, 0) + 16;
   };
+  /** Dove finisce lo schermo libero: sopra il fondo con i tasti e, sul telefono, sopra la tastiera (che su iPhone
+   *  accorcia solo la parte visibile, `visualViewport`, e copre il fondo: verifica del 2026-12-08). */
+  const fondoLibero = () => {
+    const vv = window.visualViewport;
+    return Math.min(fondo?.getBoundingClientRect().top || innerHeight, vv ? vv.offsetTop + vv.height : innerHeight) - 12;
+  };
   /** Porta in vista e dà il fuoco a un campo (o al suo primo radio), sopra il fondo con i tasti. */
   function vaiAlCampo(nome) {
     const el = campoDi(nome);
@@ -807,7 +813,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     bersaglio?.focus({ preventScroll: true });
     const r = blocco.getBoundingClientRect();
     const su = cimaLibera();
-    const giu = (fondo?.getBoundingClientRect().top || innerHeight) - 12;
+    const giu = fondoLibero();
     if (r.top < su) scorri(r.top - su);
     else if (r.bottom > giu) scorri(Math.min(r.bottom - giu, r.top - su));
   }
@@ -815,7 +821,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   function portaInVista(blocco) {
     const r = blocco.getBoundingClientRect();
     const su = cimaLibera();
-    const giu = (fondo?.getBoundingClientRect().top || innerHeight) - 12;
+    const giu = fondoLibero();
     if (r.top < su) scorri(r.top - su);
     else if (r.bottom > giu) scorri(Math.min(r.bottom - giu, r.top - su));
   }
@@ -1115,7 +1121,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (!frase) return;
     requestAnimationFrame(() => {
       const r = esito.getBoundingClientRect();
-      const su = Math.max(testata(), 0) + 16, giu = (fondo?.getBoundingClientRect().top || innerHeight) - 12;
+      const su = Math.max(testata(), 0) + 16, giu = fondoLibero();
       if (r.bottom > giu) scorri(r.bottom - giu); else if (r.top < su) scorri(r.top - su);
     });
   }

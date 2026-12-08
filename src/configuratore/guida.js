@@ -892,13 +892,34 @@ export function guida(palco, camicia) {
     const cima = m.getBoundingClientRect().top - parseFloat(carta.style.height) - 10;
     const fondo = fondoCampo(m);
     let di = 0;
-    if (cima < su) di = -Math.min(su - cima, Math.max(0, giu - fondo));       // la pagina scende, il campo non va sotto la tastiera
-    // la pagina sale, il riquadro non va sotto la testata. Se non c'è posto per tutto (tastiera aperta su un telefono
-    // basso), prima il campo con il suo avviso: il riquadro può salire nel posto della testata, che salendo la pagina
-    // si nasconde, ma non sotto la barra della promozione, che resta sempre (verifica del 2026-12-08)
-    else if (fondo > giu) di = Math.min(fondo - giu, cima - fisso);
+    // il campo (con il suo avviso) sotto la tastiera o la barra: la pagina sale. Se non c'è posto per tutto (tastiera
+    // aperta su un telefono basso), prima il campo: il riquadro può salire nel posto della testata, che salendo la pagina
+    // si nasconde, ma non sotto la barra della promozione, che resta sempre. Vale anche quando il riquadro è già più su
+    // della testata (verifiche del 2026-12-08)
+    if (fondo > giu) di = Math.max(0, Math.min(fondo - giu, cima - fisso));
+    else if (cima < su) di = -Math.min(su - cima, giu - fondo);              // la pagina scende, il campo non va sotto la tastiera
     if (Math.abs(di) > 1) scorri(di, true);
   }
+  // l'avviso che compare sotto il campo in cui si sta scrivendo (dopo «Continua», con la tastiera già aperta: nessun
+  // fuoco nuovo e nessun cambio di misura della tastiera) allunga il campo: il campo con il suo avviso resta in vista.
+  // Solo quando compare o cresce: quando sparisce (si scrive il numero giusto) la pagina resta ferma (verifica del
+  // 2026-12-08)
+  let avvisoAperto = null, altoAvviso = 0;
+  const cresce = window.ResizeObserver ? new ResizeObserver(() => {
+    if (!avvisoAperto) return;
+    const h = avvisoAperto.textContent.trim() ? avvisoAperto.getBoundingClientRect().height : 0;
+    const prima = altoAvviso;
+    altoAvviso = h;
+    if (h > prima + 1 && aperta && aperta.contains(document.activeElement) && carta && !carta.hidden && !sulPalco()) inVista(aperta);
+  }) : null;
+  const seguiAvviso = (m) => {
+    const a = m ? m.querySelector('[id$="-errore"]') : null;
+    if (!cresce || a === avvisoAperto) return;
+    if (avvisoAperto) cresce.unobserve(avvisoAperto);
+    avvisoAperto = a;
+    altoAvviso = a && a.textContent.trim() ? a.getBoundingClientRect().height : 0;
+    if (a) cresce.observe(a);
+  };
   async function apriCarta(m) {
     preparaCarta();
     // anche sul palco, più su nella pagina, la camicia è stesa (se un campo è stato raggiunto senza passare dal passo,
@@ -911,6 +932,7 @@ export function guida(palco, camicia) {
     // aspettando è lo stesso, e la rotella non si spegne per riaccendersi (revisione del 2026-12-04)
     const stesso = aperta === m && !carta.hidden;
     aperta = m;
+    seguiAvviso(m);
     const contenitore = m.parentElement;
     const compare = carta.hidden || carta.parentElement !== contenitore;
     if (carta.parentElement !== contenitore) { contenitore.append(carta); quadro = null; }
@@ -966,6 +988,7 @@ export function guida(palco, camicia) {
   function chiudiCarta() {
     turno++;
     aperta = null;
+    seguiAvviso(null);
     attesaCarta.via();
     cancelAnimationFrame(scivola);
     if (carta) { carta.hidden = true; sopra.replaceChildren(); quadro = null; }
