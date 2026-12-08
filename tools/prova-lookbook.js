@@ -1,6 +1,6 @@
 // Controlla il lookbook della pagina /collezione/ e le foto messe in pagina iniziale: tutte le foto si caricano,
 // il filtro lascia un tipo solo, la foto si apre a tutto schermo e si chiude in ogni modo (tasto, Esc, fondo, dito,
-// Indietro del browser), le frecce e la tastiera cambiano foto, il tasto di WhatsApp porta l'indirizzo della foto,
+// Indietro del browser), le frecce e la tastiera cambiano foto, il tasto di WhatsApp porta l'indirizzo della pagina del capo,
 // e senza JavaScript resta tutto raggiungibile. In pagina iniziale i look della vetrina si aprono nello stesso
 // visore senza lasciare la pagina.
 //
@@ -118,7 +118,11 @@ const foto = async (page, nome) => { if (schermate) { fs.mkdirSync(schermate, { 
   const scritte = await page.evaluate(() => { const d = document.getElementById('visore'); return { alt: d.querySelector('[data-visore-img]').alt, chiedi: d.querySelector('[data-visore-chiedi]').href, letto: d.querySelector('.visore__conta').textContent.replace(/\s+/g, ' ').trim(), vivo: d.querySelector('.visore__conta').getAttribute('aria-live') }; });
   controlla('ha la descrizione, e chi usa un lettore di schermo la sente insieme al numero', scritte.alt.length > 8 && scritte.vivo === 'polite' && scritte.letto.includes(scritte.alt) && /3\D+\d+/.test(scritte.letto), scritte.letto);
   const testo = decodeURIComponent((scritte.chiedi.split('text=')[1] || ''));
-  controlla('«Richiedi disponibilità» scrive su WhatsApp cosa si vede e l\'indirizzo della foto', /wa\.me\/39\d+/.test(scritte.chiedi) && testo.includes(scritte.alt) && testo.includes(`/collezione/#${conta.nomi[2]}`) && !/\/collezione\/#[a-z0-9-]+#/.test(testo), testo.slice(0, 220));
+  // dal 2026-12-08 ogni foto è un prodotto: su WhatsApp vanno il suo nome e l'indirizzo della sua pagina, che «Vedi il capo» apre
+  const capo = await page.evaluate((n) => { const l = document.querySelector(`[data-look="${n}"]`), v = document.querySelector('#visore [data-visore-capo]'); return { titolo: l.dataset.titolo, pagina: l.dataset.capo, vedi: v && !v.hidden ? v.getAttribute('href') : '' }; }, conta.nomi[2]);
+  controlla('«Richiedi disponibilità» scrive su WhatsApp il nome del capo e l\'indirizzo della sua pagina', /wa\.me\/39\d+/.test(scritte.chiedi) && capo.titolo.length > 3 && testo.includes(capo.titolo) && /^\/collezione\/[a-z-]+\/[a-z0-9-]+\/$/.test(capo.pagina) && testo.endsWith(capo.pagina) && !testo.includes('#'), testo.slice(0, 220));
+  const paginaCapo = await fetch(base + capo.pagina).then(async (r) => ({ ok: r.status === 200, html: await r.text() }));
+  controlla('«Vedi il capo» porta alla pagina del prodotto, che ha la sua foto', capo.vedi === capo.pagina && paginaCapo.ok && paginaCapo.html.includes(`/foto/collezione/${conta.nomi[2]}-v-`), capo.vedi);
   await foto(page, 'computer-visore');
   await page.keyboard.press('ArrowRight');
   controlla('freccia destra: la foto dopo', (await a.stato()).numero === '4' && await a.pronta() && (await a.stato()).ancora === conta.nomi[3]);
@@ -391,8 +395,9 @@ const foto = async (page, nome) => { if (schermate) { fs.mkdirSync(schermate, { 
   // senza script «Tutti» resta nella pagina e ogni tipo porta alla sua pagina di categoria, che esiste
   const categorie = await Promise.all(nj.tasti.slice(1).map((l) => fetch(base + l).then((r) => r.status === 200 && /^\/collezione\/[a-z-]+\/$/.test(l))));
   controlla('senza JavaScript: i tasti del filtro portano alle pagine delle categorie', nj.tasti[0] === '#lookbook' && categorie.length === 4 && categorie.every(Boolean), nj.tasti.join(' '));
-  const grandi = await Promise.all(nj.link.slice(0, 6).map((l) => fetch(base + l).then((r) => r.status === 200 && (r.headers.get('content-type') || '').startsWith('image/'))));
-  controlla('senza JavaScript: ogni foto è un link alla sua versione grande', nj.link.length === N && grandi.every(Boolean));
+  // dal 2026-12-08 senza script ogni foto porta alla pagina del suo prodotto, dove la foto è grande
+  const grandi = await Promise.all(nj.link.slice(0, 6).map((l, i) => fetch(base + l).then(async (r) => r.status === 200 && (r.headers.get('content-type') || '').startsWith('text/html') && (await r.text()).includes(`/foto/collezione/${conta.nomi[i]}-v-`))));
+  controlla('senza JavaScript: ogni foto è un link alla pagina del suo prodotto, con la foto', nj.link.length === N && nj.link.every((l) => /^\/collezione\/[a-z-]+\/[a-z0-9-]+\/$/.test(l)) && grandi.every(Boolean), nj.link.slice(0, 2).join(' '));
   await a.contesto.close();
 
   // ---------------------------------------------------------------- 8. la pagina iniziale
@@ -427,7 +432,8 @@ const foto = async (page, nome) => { if (schermate) { fs.mkdirSync(schermate, { 
     controlla(`${nome}: la foto è la sua, intera, con la copia piccola sotto`, gh.riempie && gh.sua && gh.fondo && gh.larga >= 800, JSON.stringify(gh));
     const scritteHome = await page.evaluate(() => { const d = document.getElementById('visore'), t = d.querySelector('[data-visore-chiedi]'); return { testo: t.textContent.trim(), href: t.href }; });
     const messaggio = decodeURIComponent(scritteHome.href.split('text=')[1] || '');
-    controlla(`${nome}: il tasto dice «Richiedi disponibilità» e manda su WhatsApp l'indirizzo della foto nella collezione`, /^richiedi disponibilit/i.test(scritteHome.testo) && messaggio.includes(`/collezione/#${nomeTerzo}`) && /disponibilit/.test(messaggio), `${scritteHome.testo} | ${messaggio}`);
+    const capoHome = await page.evaluate(() => document.querySelectorAll('.griglia__voce--look a')[2].dataset.capo);
+    controlla(`${nome}: il tasto dice «Richiedi disponibilità» e manda su WhatsApp l'indirizzo della pagina del capo`, /^richiedi disponibilit/i.test(scritteHome.testo) && /^\/collezione\/[a-z-]+\/[a-z0-9-]+\/$/.test(capoHome) && messaggio.endsWith(capoHome) && /disponibilit/.test(messaggio), `${scritteHome.testo} | ${messaggio}`);
     if (nome === 'computer') { await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); } else { await page.locator('[data-visore-dopo]').tap(); await page.locator('[data-visore-dopo]').tap(); }
     s = await a.stato();
     controlla(`${nome}: le frecce passano agli altri look della vetrina`, s.numero === '5' && s.ancora === hm.look[4].split('#')[1] && s.percorso === '/' && await a.pronta(), JSON.stringify(s));
