@@ -14,7 +14,7 @@ function intesta(d) {
 /**
  * Le chiusure in arrivo (ferie, festivi), scritte dal backoffice: ben in vista in cima al pannello, la più vicina per
  * prima (al più tre). Le frasi stanno in dove-siamo.json (sede.pannello.chiusure); quelle passate non ci sono più
- * (build/pagine.mjs). Lo stile è qui, in linea: un riquadro chiaro sul vetro scuro.
+ * (worker/gestione/applica-sito.mjs). Lo stile è qui, in linea: un riquadro chiaro sul vetro scuro.
  */
 function chiusure(sito, frasi) {
   const elenco = (sito.chiusure || []).slice(0, 3);

@@ -10,7 +10,6 @@ import paginaRivenditori, { PERCORSO as PERCORSO_RIVENDITORI } from '../src/pagi
 import paginaDoveSiamo from '../src/pagine/dove-siamo.mjs';
 import paginaLegale from '../src/pagine/legale.mjs';
 import semplice from '../src/pagine/semplice.mjs';
-import { chiusureDa, giornoInItalia } from '../src/parti/orari.mjs';
 
 // gli elenchi delle foto, cartella per cartella: se cambiano le foto di una pagina, cambia la sua data (mappa del sito)
 export const FOTO = { collezione: 'public/foto/collezione/foto.json', artigianato: 'public/foto/artigianato/foto.json', sede: 'public/foto/sede/foto.json', suMisura: 'public/foto/su-misura/foto.json' };
@@ -25,13 +24,8 @@ export const promoInCima = (promo, adesso) => (promo?.attiva && promo.barra && a
  * @param {number} adesso  l'ora per la barra della promo (millisecondi)
  */
 export function pagineDelSito(c, adesso) {
-  const { testiHome, servizio, testi, prodotti, testiConfiguratore, tessuti, camicia, risorsa, anteprima } = c;
-  // le misure delle immagini di anteprima: nel build una funzione che legge il file; nel Worker (contesto.json) l'elenco
-  // di quelle lette dal build, che qui torna una funzione (senza, ogni pagina rifatta dal Worker si fermava con un errore)
-  const base = typeof c.base?.misure === 'function' ? c.base : { ...c.base, misure: (indirizzo) => c.base?.misure?.[indirizzo] || null };
+  const { testiHome, servizio, testi, prodotti, testiConfiguratore, tessuti, camicia, risorsa, base, anteprima } = c;
   const sito = { ...c.sito, promo: promoInCima(c.promo, adesso) };
-  // le chiusure della sede scritte dal backoffice (worker/gestione/applica-sito.mjs): solo quelle che non sono finite
-  if (c.sito.chiusure) Object.assign(sito, { oggi: giornoInItalia(adesso), chiusure: chiusureDa(c.sito.chiusure, giornoInItalia(adesso)) });
   const uscita = [];
   const genera = (percorso, html, fonti = [], { mappa = true, file = '' } = {}) => uscita.push({ percorso, file: file || (percorso === '/' ? 'index.html' : percorso.slice(1) + 'index.html'), html, fonti, mappa });
   genera('/', home({

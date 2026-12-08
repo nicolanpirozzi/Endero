@@ -7,7 +7,7 @@
 // Ciò che non è nel database resta com'è nei testi del sito (contenuti/it).
 import { applicaAzienda } from './azienda.mjs';
 import { applicaTesti } from './sito-testi.mjs';
-import { orariPerSito, scriviOrari } from '../../src/parti/orari.mjs';
+import { orariPerSito, scriviOrari, chiusureDa, giornoInItalia } from '../../src/parti/orari.mjs';
 
 /** Gli orari (impostazione «orari»: { settimana }) nel contesto: dati per Google, piè di pagina, Dove siamo. */
 export function applicaOrari(c, orari) {
@@ -25,8 +25,12 @@ export function applica(c, dati) {
   const imp = dati?.impostazioni || {};
   if (imp.azienda && typeof imp.azienda === 'object') applicaAzienda(c, imp.azienda);
   applicaOrari(c, imp.orari);
-  // le chiusure: tutte quelle salvate; quelle passate le toglie build/pagine.mjs, guardando il giorno
-  if (Array.isArray(imp.chiusure)) c.sito.chiusure = imp.chiusure;
+  // le chiusure non ancora finite, guardando il giorno di Roma: le pagine si rifanno a ogni giorno nuovo (worker/pagine.mjs),
+  // così una chiusura passata sparisce da sola (src/parti/sede.mjs e sezioni.mjs le mostrano)
+  if (Array.isArray(imp.chiusure)) {
+    const oggi = giornoInItalia();
+    Object.assign(c.sito, { oggi, chiusure: chiusureDa(imp.chiusure, oggi) });
+  }
   applicaTesti(c, imp.testi, imp.domande);
   return null;
 }

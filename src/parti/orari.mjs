@@ -1,6 +1,6 @@
 // Orari e chiusure della sede (backoffice, «Azienda e orari»: proprietario, 2026-12-08). Funzioni pure, senza file né
-// orologio: le usano il build e il Worker (build/pagine.mjs, worker/pagine.mjs), i pezzi delle pagine
-// (src/parti/sede.mjs, src/parti/sezioni.mjs) e il backoffice (worker/gestione/applica-sito.mjs).
+// orologio: le usano il Worker (worker/pagine.mjs, worker/gestione/applica-sito.mjs), i pezzi delle pagine
+// (src/parti/sede.mjs, src/parti/sezioni.mjs) e il backoffice (worker/gestione/sito.mjs, src/gestione/sezioni/sito.js).
 //
 // La settimana: { lun: [{ apre: '09:00', chiude: '13:00' }, { apre: '15:00', chiude: '19:00' }], …, dom: [] }
 // (un giorno senza fasce è chiuso; al più due fasce, per la pausa pranzo). Le chiusure: [{ id, dal, al, frase }],

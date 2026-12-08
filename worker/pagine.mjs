@@ -49,6 +49,9 @@ export async function paginaDinamica(request, env, ora = Date.now()) {
   if (fatte?.chiave !== chiave) {
     const dati = await leggiDati(env);
     const { contesto: c, ritocca } = applica(contesto, dati);
+    // (nel contesto le misure delle immagini sono una tabella; le pagine le chiedono con una funzione, come nel build)
+    const misure = c.base?.misure;
+    if (misure && typeof misure === 'object') c.base = { ...c.base, misure: (indirizzo) => misure[indirizzo] || null };
     const elenco = pagineDelSito(c, ora);
     const pagine = new Map(elenco.filter((p) => p.percorso !== '/404').map((p) => [p.percorso, ritocca(p.percorso, p.html)]));
     const introvabile = ritocca('/404', elenco.find((p) => p.percorso === '/404')?.html || '');

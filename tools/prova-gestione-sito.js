@@ -197,6 +197,13 @@ async function proveAzienda(page, telefono) {
   const reg = await registro(page, 'sito');
   controlla('registro: «Azienda: Partita IVA … → …»', reg.some((f) => /^Azienda: .*Partita IVA .* → 12345678903/.test(f)), reg[0]);
 
+  // Instagram vuoto: sparisce dal sito (piè di pagina e dati per Google)
+  if (!telefono) {
+    await api(page, 'PUT', 'sito/azienda', { ...prima, instagram: '' });
+    const via = await aspettaPagina(page, '/', (h) => !h.includes('instagram.com/'));
+    const sameAs = [].concat(negozio(await html(page, '/dove-siamo/'))?.sameAs || []);
+    controlla('Instagram vuoto: sparisce dalle pagine e dai dati per Google', via && !sameAs.some((x) => /instagram/.test(x)), JSON.stringify(sameAs));
+  }
   // si rimette com'era
   const r = await api(page, 'PUT', 'sito/azienda', prima);
   controlla('rimessa l\'azienda di partenza', r.ok());
@@ -256,12 +263,13 @@ async function proveOrari(page, telefono) {
   controlla('un\'ora assurda (25:00): rifiutata', r.status() === 422);
 
   // Salva, con il doppio clic
-  const quanti = (await registro(page, 'sito')).filter((f) => f.startsWith('Orari:')).length;
+  const primaId = (await apiJson(page, 'GET', 'registro?cosa=sito')).voci?.[0]?.id || 0;
   await salva.dblclick();
   await page.waitForTimeout(1200);
   controlla(`Salva: «${await ultimoAvviso(page)}»`, /Salvato/.test(await ultimoAvviso(page)));
-  const reg = (await registro(page, 'sito')).filter((f) => f.startsWith('Orari:'));
-  controlla('doppio clic: una modifica sola nel registro', reg.length === quanti + 1, reg.slice(0, 2).join(' | '));
+  const nuove = ((await apiJson(page, 'GET', 'registro?cosa=sito')).voci || []).filter((v) => v.id > primaId);
+  const reg = nuove.map((v) => v.frase).filter((f) => f.startsWith('Orari:'));
+  controlla('doppio clic: una modifica sola nel registro', reg.length === 1, reg.join(' | '));
   controlla(`registro: «${reg[0]}»`, reg[0] === 'Orari: lun–ven 9:00–18:00 → lun 9:00–13:00, 15:00–19:00 · mar–ven 9:00–18:00 · sab 10:00–13:00');
   const ok = await aspettaPagina(page, '/dove-siamo/', (h) => testoDi(h).includes('Sabato, 10:00–13:00'));
   const dove = await html(page, '/dove-siamo/');
@@ -449,11 +457,17 @@ async function proveTesti(page, telefono) {
   controlla('di nuovo il testo di partenza sulla pagina', await aspettaPagina(page, '/', (h) => titoloDi(h) === partenza));
 
   if (telefono) return;
+  // virgolette e & in una descrizione: la pagina resta giusta
+  const strana = 'Camicie "su misura" & abbigliamento uomo: una descrizione di prova con le virgolette e la e commerciale.';
+  let r = await api(page, 'PUT', 'sito/testi', { valori: { 'home:meta.descrizione': strana } });
+  const conVirgolette = r.ok() && await aspettaPagina(page, '/', (h) => h.includes('name="description" content="Camicie &quot;su misura&quot; &amp; abbigliamento'));
+  controlla('virgolette e & nella descrizione: scritte bene nella pagina', conVirgolette);
+  await api(page, 'PUT', 'sito/testi', { valori: { 'home:meta.descrizione': home.testi.find((t) => t.id === 'home:meta.descrizione').partenza } });
   // ogni testo dell'elenco arriva nella sua pagina (con l'API: uno diverso per testo)
   const valori = {}, attese = [];
   let n = 0;
   for (const p of pagine) for (const t of p.testi) { n++; valori[t.id] = finto(t, n); attese.push([dovesiVede(p, t), t, valori[t.id]]); }
-  let r = await api(page, 'PUT', 'sito/testi', { valori });
+  r = await api(page, 'PUT', 'sito/testi', { valori });
   controlla(`tutti i ${n} testi salvati insieme`, r.ok(), await r.text());
   await aspettaPagina(page, '/', (h) => h.includes('Zeta1x'));
   const pagineFatte = {};

@@ -532,7 +532,7 @@ export function datiBase(sito, meta) {
       hasMap: c.mappa,
       // gli orari, quando Endero li conferma (sito.json, "orari": [{ giorni: ['Monday', …], apre: '09:00', chiude: '13:00' }])
       ...(sito.orari?.length ? { openingHoursSpecification: sito.orari.map((o) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: o.giorni, opens: o.apre, closes: o.chiude })) } : {}),
-      // le chiusure scritte dal backoffice (ferie, festivi), finché non sono passate (build/pagine.mjs)
+      // le chiusure scritte dal backoffice (ferie, festivi), finché non sono passate (worker/gestione/applica-sito.mjs)
       ...(sito.chiusure?.length ? { specialOpeningHoursSpecification: chiusurePerGoogle(sito.chiusure) } : {}),
       telephone: c.whatsapp_internazionale,
       email: c.email,
