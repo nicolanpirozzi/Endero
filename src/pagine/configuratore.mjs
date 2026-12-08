@@ -137,7 +137,10 @@ function campoMisura(c, s) {
   // la frase su dove si misura non si vede (proprietario, 2026-11-22: «elimina il testo che compare sotto ogni box…
   // Non serve»): resta per chi usa un lettore di schermo, che la sente entrando nel campo
   const dove = c.guida ? `<span class="misura__dove nascosto" id="${id(c.nome)}-dove">${t(c.guida)}</span>` : '';
-  const messaggio = s.errore_misura.replace('{min}', c.min).replace('{max}', c.max);
+  // con la virgola, come `erroreMisura` in src/configuratore/ordine.mjs (che qui non si può importare: legge il JSON
+  // con un import che Node da solo non accetta): «Scrivi un numero tra 5 e 24,5.»
+  const cifra = (n) => String(n).replace('.', ',');
+  const messaggio = s.errore_misura.replace('{min}', cifra(c.min)).replace('{max}', cifra(c.max));
   const guida = c.guida ? ` data-guida="${esc(c.nome)}" data-vista="${esc(c.vista || 'davanti')}"` : '';
   return `<div class="misura"${guida}>
         <label class="misura__nome" for="${id(c.nome)}">${esc(c.etichetta)}</label>

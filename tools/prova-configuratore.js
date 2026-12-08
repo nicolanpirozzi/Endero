@@ -999,7 +999,20 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.fill('#campo-torace', '500');
     await page.locator('#campo-torace').blur();
     v = await avviso(page, 'torace');
-    controlla(`${formato}: torace 500 → uscendo «${v.testo}»`, /tra 30 e 90/.test(v.testo) && v.invalido, JSON.stringify(v));
+    controlla(`${formato}: torace 500 → uscendo «${v.testo}»`, /tra 30 e 95\b/.test(v.testo) && v.invalido, JSON.stringify(v));
+    // i massimi del proprietario (2026-12-08) hanno il mezzo centimetro: l'avviso lo scrive con la virgola, e il
+    // massimo stesso si può scrivere sia con la virgola sia con il punto
+    await page.fill('#campo-spallina', '25');
+    await page.locator('#campo-spallina').blur();
+    v = await avviso(page, 'spallina');
+    controlla(`${formato}: spallina 25 → «${v.testo}», con la virgola`, v.testo === 'Scrivi un numero tra 5 e 24,5.' && v.invalido, JSON.stringify(v));
+    for (const x of ['24,5', '24.5']) {
+      await page.fill('#campo-spallina', x);
+      await page.locator('#campo-spallina').blur();
+      v = await avviso(page, 'spallina');
+      controlla(`${formato}: spallina «${x}», il massimo, va`, !v.testo && !v.invalido, JSON.stringify(v));
+    }
+    await page.fill('#campo-spallina', MISURE.spallina);
     await page.fill('#campo-torace', MISURE.torace);
     v = await avviso(page, 'torace');
     controlla(`${formato}: correggendo l'avviso sparisce subito`, !v.testo && !v.invalido, JSON.stringify(v));

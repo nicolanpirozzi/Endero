@@ -78,6 +78,16 @@ export function provincia(v) {
   return PROVINCE.has(s) ? s : (PER_NOME.get(soloLettere(v)) || '');
 }
 
+/**
+ * L'avviso di una misura fuori dai limiti, con i decimali scritti all'italiana («tra 5 e 24,5»: i massimi del
+ * proprietario, 2026-12-08, hanno il mezzo centimetro). Lo stesso testo lo scrive il build nella pagina
+ * (`campoMisura` in src/pagine/configuratore.mjs): le due scritture devono restare uguali.
+ */
+export function erroreMisura(m) {
+  const cifra = (n) => String(n).replace('.', ',');
+  return S.misure.errore_misura.replace('{min}', cifra(m.min)).replace('{max}', cifra(m.max));
+}
+
 /** Un numero scritto con la virgola o con il punto; NaN se non è un numero. */
 export function numero(v) {
   const s = pulito(v).replace(',', '.');
@@ -264,7 +274,7 @@ export function controllaOrdine(d, { passo = '', tessuti = null } = {}) {
       const v = pulito(d[m.nome]);
       if (!v) { e[m.nome] = E.misura_vuota; continue; }
       const n = numero(v);
-      if (!(n >= m.min && n <= m.max)) e[m.nome] = S.misure.errore_misura.replace('{min}', m.min).replace('{max}', m.max);
+      if (!(n >= m.min && n <= m.max)) e[m.nome] = erroreMisura(m);
     }
   }
   if (tutto || passo === 'dati') {

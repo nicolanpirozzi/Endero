@@ -424,7 +424,7 @@
           "etichetta": "Giro collo",
           "unita": "cm",
           "min": 30,
-          "max": 55,
+          "max": 45,
           "vista": "davanti",
           "guida": "[[Colletto abbottonato: il giro tutto intorno al colletto.]]"
         },
@@ -442,7 +442,7 @@
           "etichetta": "Spallina",
           "unita": "cm",
           "min": 5,
-          "max": 30,
+          "max": 24.5,
           "vista": "davanti",
           "guida": "[[Lungo la spalla: dal colletto alla cucitura della manica.]]"
         },
@@ -451,7 +451,7 @@
           "etichetta": "Torace",
           "unita": "cm",
           "min": 30,
-          "max": 90,
+          "max": 95,
           "giro": true,
           "vista": "davanti",
           "guida": "[[Da un'ascella all'altra, in linea retta.]]"
@@ -461,7 +461,7 @@
           "etichetta": "Pancia",
           "unita": "cm",
           "min": 25,
-          "max": 90,
+          "max": 94.5,
           "giro": true,
           "vista": "davanti",
           "guida": "[[All'altezza del terzo bottone dal fondo, da un fianco all'altro.]]"
@@ -471,7 +471,7 @@
           "etichetta": "Bacino",
           "unita": "cm",
           "min": 30,
-          "max": 90,
+          "max": 96,
           "giro": true,
           "vista": "davanti",
           "guida": "[[All'altezza del primo bottone dal fondo, da un fianco all'altro.]]"
@@ -481,7 +481,7 @@
           "etichetta": "Lunghezza manica",
           "unita": "cm",
           "min": 40,
-          "max": 95,
+          "max": 76,
           "vista": "davanti",
           "guida": "[[Dalla cucitura della spalla al fondo del polsino.]]"
         },
@@ -490,7 +490,7 @@
           "etichetta": "Braccio",
           "unita": "cm",
           "min": 8,
-          "max": 40,
+          "max": 28.5,
           "giro": true,
           "vista": "davanti",
           "guida": "[[La larghezza della manica, da un bordo all'altro, 10 cm sotto l'ascella.]]"
@@ -500,7 +500,7 @@
           "etichetta": "Avambraccio",
           "unita": "cm",
           "min": 6,
-          "max": 30,
+          "max": 22,
           "giro": true,
           "vista": "davanti",
           "guida": "[[La larghezza della manica, da un bordo all'altro, 15 cm sopra il polsino.]]"
@@ -520,7 +520,7 @@
           "etichetta": "Lunghezza totale davanti",
           "unita": "cm",
           "min": 50,
-          "max": 120,
+          "max": 82,
           "vista": "davanti",
           "guida": "[[Al centro, lungo i bottoni: dalla base del colletto al fondo della camicia.]]"
         },
@@ -529,7 +529,7 @@
           "etichetta": "Lunghezza totale dietro",
           "unita": "cm",
           "min": 50,
-          "max": 120,
+          "max": 96,
           "vista": "dietro",
           "guida": "[[Sul retro: dalla cucitura del colletto, al centro, al fondo della camicia.]]"
         }

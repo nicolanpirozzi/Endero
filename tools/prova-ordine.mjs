@@ -210,8 +210,18 @@ for (const m of MIS) {
   const sotto = errori(ordineCon({ [m.nome]: String(m.min - 1) }))[m.nome];
   const sopra = errori(ordineCon({ [m.nome]: String(m.max + 1) }))[m.nome];
   const ai = !errori(ordineCon({ [m.nome]: String(m.min) }))[m.nome] && !errori(ordineCon({ [m.nome]: String(m.max) }))[m.nome];
-  controlla(`${m.nome}: fuori da ${m.min}–${m.max} no, ai limiti sì`, !!sotto && !!sopra && ai && sotto.includes(String(m.min)) && sotto.includes(String(m.max)));
+  const cifra = (n) => String(n).replace('.', ',');
+  controlla(`${m.nome}: fuori da ${m.min}–${m.max} no, ai limiti sì`, !!sotto && !!sopra && ai && sotto === `Scrivi un numero tra ${cifra(m.min)} e ${cifra(m.max)}.`, sotto);
 }
+// I massimi dal foglio del proprietario (2026-12-08; giro collo dalla taglia più grande, la 45; polso e minimi come
+// prima). Le larghezze (torace, pancia, bacino, braccio, avambraccio, polso) sono quelle della camicia stesa.
+const MASSIMI = { giro_collo: 45, spalla: 70, spallina: 24.5, torace: 95, pancia: 94.5, bacino: 96, lunghezza_manica: 76, braccio: 28.5, avambraccio: 22, polso: 18, lunghezza_davanti: 82, lunghezza_dietro: 96 };
+controlla('i dodici massimi sono quelli del foglio del proprietario', MIS.every((m) => m.max === MASSIMI[m.nome]), JSON.stringify(Object.fromEntries(MIS.map((m) => [m.nome, m.max]))));
+for (const [nome, va, no] of [['spallina', ['24,5', '24.5', '24,49'], ['24,51', '24,6', '25']], ['pancia', ['94,5'], ['94,51', '95']], ['braccio', ['28,5'], ['28,6', '29']], ['giro_collo', ['45'], ['45,5', '46']], ['lunghezza_davanti', ['82'], ['82,5']], ['lunghezza_dietro', ['96'], ['96,01']]]) {
+  for (const v of va) controlla(`${nome} «${v}» va`, !errori(ordineCon({ [nome]: v }))[nome], errori(ordineCon({ [nome]: v }))[nome]);
+  for (const v of no) controlla(`${nome} «${v}» no`, !!errori(ordineCon({ [nome]: v }))[nome]);
+}
+controlla('l\'avviso scrive il mezzo centimetro con la virgola', errori(ordineCon({ spallina: '30' })).spallina === 'Scrivi un numero tra 5 e 24,5.', errori(ordineCon({ spallina: '30' })).spallina);
 for (const [v, giusto] of [['41,5', true], ['41.5', true], ['41,25', true], ['41,255', false], ['41 cm', false], ['NaN', false], ['Infinity', false], ['4e1', false], ['-41', false], ['', false], ['0x29', false]]) {
   controlla(`giro collo «${v}» ${giusto ? 'va' : 'no'}`, giusto ? !errori(ordineCon({ giro_collo: v })).giro_collo : !!errori(ordineCon({ giro_collo: v })).giro_collo);
 }
