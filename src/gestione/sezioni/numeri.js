@@ -25,10 +25,10 @@ export default {
     dove.append(zonaTesta, zonaFiltri, corpo);
     let giro = 0;
     const disegnaFiltri = () => {
-      const f = filtri(PERIODI, stato.periodo, (id) => { stato.periodo = id; disegnaFiltri(); carica(); });
+      const f = filtri(PERIODI, stato.periodo, (id) => { stato.periodo = id; disegnaFiltri(); ricarica(); });
       f.setAttribute('aria-label', 'Periodo');
       const prove = h('label', { class: 'go-interruttore' },
-        interruttore(stato.prove, async (acceso) => { stato.prove = acceso; await carica(); }, 'Mostra le prove'), h('span', {}, 'Mostra le prove'));
+        interruttore(stato.prove, async (acceso) => { stato.prove = acceso; await ricarica(); }, 'Mostra le prove'), h('span', {}, 'Mostra le prove'));
       metti(zonaFiltri, f, prove);
     };
     async function carica() {
@@ -40,8 +40,10 @@ export default {
       metti(zonaTesta, testa('Vendite', { sotto: `${p.nome} · ${dal === al ? dal : `dal ${dal} al ${al}`}` }));
       metti(corpo, disegna(r));
     }
+    // (anche cambiando periodo: un errore diventa la frase, mai un errore lasciato a metà)
+    const ricarica = () => carica().catch((e) => { if (e?.name === 'AbortError') return; errore(e); metti(corpo, vuoto('I numeri non si sono caricati. Riprova.')); });
     disegnaFiltri();
-    try { await carica(); } catch (e) { errore(e); metti(corpo, vuoto('I numeri non si sono caricati. Riprova.')); }
+    await ricarica();
   },
 };
 

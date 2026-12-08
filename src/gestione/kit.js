@@ -99,7 +99,10 @@ export async function api(percorso, { metodo, corpo, segnale } = {}) {
     if (e?.name === 'AbortError') throw e;
     throw new ErroreApi('Nessuna connessione. Riprova.', 0);
   }
-  const x = await r.json().catch(() => ({}));
+  // (se si cambia schermata mentre arriva la risposta, la lettura si ferma con AbortError: deve restare un AbortError,
+  // non diventare una risposta vuota che la schermata di prima prova a disegnare)
+  const x = await r.json().catch((e) => { if (e?.name === 'AbortError' || segnale?.aborted) throw e; return {}; });
+  if (segnale?.aborted) throw Object.assign(new Error('annullato'), { name: 'AbortError' });
   if (r.status === 401) { suUscita(); throw new ErroreApi(x.errore || 'Entra con la tua email.', 401); }
   if (!r.ok || x.ok === false) throw new ErroreApi(x.errore || 'Qualcosa non ha funzionato. Riprova.', r.status, x.campo);
   return x;
