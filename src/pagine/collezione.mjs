@@ -1,6 +1,7 @@
 // Pagina /collezione/: il lookbook, cioè le foto vere dei capi divise per tipo, e sotto (quando arriveranno con
 // nome e prezzo in contenuti/it/prodotti.json) i capi, ognuno con la sua pagina. Niente carrello: si chiede su WhatsApp.
 import { esc, t, piano, attesa, fotoIntera, fotoGrande, icona, euro, indirizzoCapo, indirizzoCategoria } from '../parti/base.mjs';
+import { accorcia } from '../catalogo.mjs';
 import { pagina, briciola } from '../parti/telaio.mjs';
 import { eroePagina, intesta, datiBase, datiLook, datiVisore, visore, larga } from '../parti/sezioni.mjs';
 
@@ -19,13 +20,18 @@ function schedaCapo(capo, sito) {
       </a></li>`;
 }
 
-/** Una foto del lookbook: un riquadro due per tre (quattro riquadri se è "grande"), che è un link alla sua versione grande. */
+/**
+ * Una foto del lookbook: un riquadro due per tre (quattro riquadri se è "grande"). Ogni foto è un prodotto
+ * (proprietario, 2026-12-08): senza script il riquadro porta alla pagina del prodotto; con lo script si apre grande
+ * nel visore, che ha il tasto per la pagina del prodotto. Un look senza prodotto porta alla sua versione grande.
+ */
 function voceLook(k, archivio, attributi = '', pigra = true) {
   // la foto grande occupa due colonne: le serve una grandezza in più
   const w = (riquadro) => `${larga(k, archivio, riquadro)}vw`;
   const sizes = k.grande ? `(max-width: 699px) ${w(100)}, (max-width: 959px) ${w(67)}, (max-width: 1299px) ${w(50)}, ${w(40)}` : `(max-width: 699px) ${w(50)}, (max-width: 959px) ${w(34)}, (max-width: 1299px) ${w(25)}, ${w(20)}`;
+  const grande = fotoGrande(k, archivio);
   return `<li class="look${k.grande ? ' look--grande' : ''}" id="${esc(k.file)}">
-          <a class="look__link" href="${esc(fotoGrande(k, archivio))}" ${datiLook(k, archivio)}${attributi}>${fotoIntera(k, archivio, { sizes, pigra })}</a>
+          <a class="look__link" href="${esc(k.capo || grande)}" ${datiLook(k, archivio)} data-grande="${esc(grande)}"${attributi}>${fotoIntera(k, archivio, { sizes, pigra })}</a>
         </li>`;
 }
 
@@ -192,5 +198,64 @@ export function paginaCapo({ sito, testi: c, capo, risorse, anteprima }) {
   return pagina({
     sito, meta, percorso: indirizzoCapo(capo), corpo, risorse, anteprima, dati, classe: 'pagina-chiara pagina-capo',
     briciole: [briciola(sito, '/collezione/'), briciola(sito, indirizzoCapo(capo), capo.nome)],
+  });
+}
+
+/**
+ * La pagina di un prodotto della collezione (proprietario, 2026-12-08: «Ogni foto è un prodotto», con una pagina sua):
+ * /collezione/<categoria>/<prodotto>/. Le foto a sinistra (sul telefono si scorrono di lato), a destra il percorso,
+ * il titolo, il prezzo se c'è (vuoto: non si vede), la descrizione, colori e taglie, e «Richiedi disponibilità» su
+ * WhatsApp con il nome e l'indirizzo del prodotto. Niente carrello.
+ * @param {object} o.testi     i testi della collezione rifatti dal catalogo (src/catalogo.mjs, collezioneDalCatalogo)
+ * @param {object} o.prodotto  uno di `testi.prodotti`: { id, titolo, descrizione, categoria, nomeCategoria, prezzo, taglie, colori, foto, indirizzo }
+ */
+export function paginaProdotto({ sito, testi: c, prodotto: p, risorse, anteprima }) {
+  const s = c.scheda, l = c.lookbook, v = l.visore, archivio = sito.foto.collezione;
+  const categoria = c.categorie[p.categoria];
+  const dove = indirizzoCategoria(p.categoria);
+  const d = sito.dominio;
+  const immagini = p.foto.map((f, i) => `<div class="prodotto__immagine">${fotoIntera(f, archivio, { sizes: '(max-width: 959px) 86vw, 52vw', pigra: i > 0 })}</div>`).join('\n    ');
+  const whatsapp = `${sito.contatti.whatsapp_link}?text=${encodeURIComponent(`${v.messaggio}${p.titolo}\n${d}${p.indirizzo}`)}`;
+  const elenco = (titolo, voci) => (voci?.length ? `<div class="prodotto__voce"><h2 class="vetro__sezione">${esc(titolo)}</h2><ul class="prodotto__scelte">${voci.map((x) => `<li class="chip">${esc(x)}</li>`).join('')}</ul></div>` : '');
+  const prezzo = typeof p.prezzo === 'number' && p.prezzo > 0 ? euro(p.prezzo / 100) : '';
+  const corpo = `<main class="prodotto" id="contenuto" tabindex="-1">
+  <div class="prodotto__foto">
+    ${immagini}
+  </div>
+  <div class="prodotto__testo">
+    <nav class="briciole prodotto__briciole" aria-label="${esc(l.percorso)}"><ol><li><a href="/">${esc(sito.nome)}</a></li><li><a href="/collezione/">${esc(l.collezione)}</a></li><li><a href="${esc(dove)}">${esc(p.nomeCategoria)}</a></li></ol></nav>
+    <h1 class="titolo prodotto__titolo">${esc(p.titolo)}</h1>
+    ${prezzo ? `<p class="prodotto__prezzo">${esc(prezzo)}</p>` : ''}
+    ${p.descrizione ? p.descrizione.split(/\n+/).filter(Boolean).map((x) => `<p class="testo">${esc(x)}</p>`).join('\n    ') : ''}
+    ${elenco(s.colori, p.colori)}
+    ${elenco(s.taglie, p.taglie)}
+    <a class="pillola pillola--blu pillola--grande prodotto__chiedi" href="${esc(whatsapp)}" target="_blank" rel="noopener">${esc(v.chiedi)}</a>
+    <a class="collegamento collegamento--indietro" href="${esc(dove)}">${icona.sinistra}${esc(p.nomeCategoria)}</a>
+  </div>
+</main>`;
+  const meta = {
+    titolo: `${accorcia(p.titolo, 51)} · ${sito.nome}`,
+    descrizione: accorcia(p.descrizione ? p.descrizione.replace(/\s+/g, ' ') : s.descrizione.replace('{titolo}', p.titolo.replace(/[.\s]+$/, '')), 160),
+    // l'anteprima per i social è quella della categoria (1200 x 630): le foto dei capi sono in verticale
+    immagine: categoria?.meta?.immagine || c.meta.immagine,
+    immagine_alt: categoria?.meta?.immagine_alt || c.meta.immagine_alt,
+  };
+  // Scelta prudente per Google: un prodotto senza prezzo non si dichiara come Product (lo segnerebbe come scheda
+  // incompleta) ma come pagina con le sue foto; con il prezzo, Product con l'offerta in euro. Niente disponibilità:
+  // non c'è carrello, si chiede su WhatsApp.
+  const foto = p.foto.map((f) => ({ '@type': 'ImageObject', contentUrl: d + fotoGrande(f, archivio), caption: f.alt }));
+  const dati = [
+    ...datiBase(sito, meta),
+    prezzo ? {
+      '@context': 'https://schema.org', '@type': 'Product', name: p.titolo, url: d + p.indirizzo,
+      ...(p.descrizione ? { description: p.descrizione } : {}),
+      image: foto.map((x) => x.contentUrl), category: p.nomeCategoria,
+      brand: { '@type': 'Brand', name: sito.nome },
+      offers: { '@type': 'Offer', price: (p.prezzo / 100).toFixed(2), priceCurrency: 'EUR', url: d + p.indirizzo },
+    } : { '@context': 'https://schema.org', '@type': 'ItemPage', url: d + p.indirizzo, image: foto },
+  ];
+  return pagina({
+    sito, meta, percorso: p.indirizzo, corpo, risorse, anteprima, dati, classe: 'pagina-chiara pagina-capo pagina-prodotto',
+    briciole: [briciola(sito, '/collezione/'), briciola(sito, dove, p.nomeCategoria), briciola(sito, p.indirizzo, p.titolo)],
   });
 }

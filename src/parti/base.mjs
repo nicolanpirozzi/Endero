@@ -66,19 +66,23 @@ export function foto(f, archivio, { sizes = '100vw', verticale = true, pigra = t
  */
 export function fotoIntera(f, archivio, { sizes = '50vw', pigra = true, classe = 'foto' } = {}) {
   const g = archivio?.indice?.[f?.file];
-  if (!g?.v) return '';
+  const webp = g?.vWebp || g?.v;
+  if (!webp?.length) return '';
   const v = impronta(archivio, f.file);
   const serie = (larghe, tipo) => larghe.map((w) => `${archivio.cartella}${f.file}-v-${w}.${tipo}${v} ${w}w`).join(', ');
-  const webp = g.vWebp || g.v, media = webp[webp.length - 1];
-  return `<picture class="${esc(classe)}"><source type="image/avif" srcset="${esc(serie(g.v, 'avif'))}" sizes="${esc(sizes)}"><img src="${archivio.cartella}${f.file}-v-${media}.webp${v}" srcset="${esc(serie(webp, 'webp'))}" sizes="${esc(sizes)}" width="${media}" height="${Math.round(media / (g.forma || 2 / 3))}" alt="${esc(f.alt)}"${pigra ? ' loading="lazy"' : ' fetchpriority="high"'} decoding="async"></picture>`;
+  // le foto caricate dal backoffice possono non avere l'AVIF (lo fa solo qualche browser) e avere il JPEG al posto del
+  // WebP: `formato` dice quale (src/catalogo.mjs, indiceFoto)
+  const media = webp[webp.length - 1], tipo = g.formato || 'webp';
+  const avif = g.v?.length ? `<source type="image/avif" srcset="${esc(serie(g.v, 'avif'))}" sizes="${esc(sizes)}">` : '';
+  return `<picture class="${esc(classe)}">${avif}<img src="${archivio.cartella}${f.file}-v-${media}.${tipo}${v}" srcset="${esc(serie(webp, tipo))}" sizes="${esc(sizes)}" width="${media}" height="${Math.round(media / (g.forma || 2 / 3))}" alt="${esc(f.alt)}"${pigra ? ' loading="lazy"' : ' fetchpriority="high"'} decoding="async"></picture>`;
 }
 
 /** L'indirizzo della grandezza maggiore di una foto della collezione: è il link di chi non ha gli script. */
 export function fotoGrande(f, archivio) {
   const g = archivio?.indice?.[f?.file];
-  if (!g?.v) return '';
-  const webp = g.vWebp || g.v;
-  return `${archivio.cartella}${f.file}-v-${webp[webp.length - 1]}.webp${impronta(archivio, f.file)}`;
+  const webp = g?.vWebp || g?.v;
+  if (!webp?.length) return '';
+  return `${archivio.cartella}${f.file}-v-${webp[webp.length - 1]}.${g.formato || 'webp'}${impronta(archivio, f.file)}`;
 }
 
 /** Disegno vettoriale del logo, preso dal foglio di simboli in fondo alla pagina. */

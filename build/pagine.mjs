@@ -4,12 +4,13 @@
 import home from '../src/pagine/home.mjs';
 import paginaSuMisura from '../src/pagine/su-misura.mjs';
 import paginaConfiguratore from '../src/pagine/configuratore.mjs';
-import paginaCollezione, { paginaCapo, paginaCategoria, indirizzoCapo, indirizzoCategoria } from '../src/pagine/collezione.mjs';
+import paginaCollezione, { paginaCapo, paginaCategoria, paginaProdotto, indirizzoCapo, indirizzoCategoria } from '../src/pagine/collezione.mjs';
 import paginaCultura, { PERCORSO as PERCORSO_CULTURA } from '../src/pagine/chi-siamo.mjs';
 import paginaRivenditori, { PERCORSO as PERCORSO_RIVENDITORI } from '../src/pagine/rivenditori.mjs';
 import paginaDoveSiamo from '../src/pagine/dove-siamo.mjs';
 import paginaLegale from '../src/pagine/legale.mjs';
 import semplice from '../src/pagine/semplice.mjs';
+import { catalogoDiPartenza, collezioneDalCatalogo, ID } from '../src/catalogo.mjs';
 
 // gli elenchi delle foto, cartella per cartella: se cambiano le foto di una pagina, cambia la sua data (mappa del sito)
 export const FOTO = { collezione: 'public/foto/collezione/foto.json', artigianato: 'public/foto/artigianato/foto.json', sede: 'public/foto/sede/foto.json', suMisura: 'public/foto/su-misura/foto.json' };
@@ -24,8 +25,16 @@ export const promoInCima = (promo, adesso) => (promo?.attiva && promo.barra && a
  * @param {number} adesso  l'ora per la barra della promo (millisecondi)
  */
 export function pagineDelSito(c, adesso) {
-  const { testiHome, servizio, testi, prodotti, testiConfiguratore, tessuti, camicia, risorsa, base, anteprima } = c;
+  const { testiHome, servizio, prodotti, testiConfiguratore, tessuti, camicia, risorsa, anteprima } = c;
   const sito = { ...c.sito, promo: promoInCima(c.promo, adesso) };
+  // le misure delle immagini di anteprima: il build le legge dai file (una funzione), il Worker le ritrova nel contesto
+  // (un oggetto, worker/generato/contesto.json)
+  const misure = c.base.misure;
+  const base = typeof misure === 'function' ? c.base : { ...c.base, misure: (indirizzo) => misure?.[indirizzo] || null };
+  // la collezione: il catalogo (categorie e prodotti) fatto dai look dei testi o, dal Worker, dal database
+  // (src/catalogo.mjs, worker/gestione/applica-catalogo.mjs); i testi della collezione si rifanno da lì
+  const collezione = collezioneDalCatalogo(c.testi.collezione, c.catalogo || catalogoDiPartenza(c.testi.collezione), c.sito.foto?.collezione);
+  const testi = { ...c.testi, collezione };
   const uscita = [];
   const genera = (percorso, html, fonti = [], { mappa = true, file = '' } = {}) => uscita.push({ percorso, file: file || (percorso === '/' ? 'index.html' : percorso.slice(1) + 'index.html'), html, fonti, mappa });
   genera('/', home({
@@ -64,6 +73,11 @@ export function pagineDelSito(c, adesso) {
     visti.add(capo.slug);
   }
   for (const capo of prodotti) genera(indirizzoCapo(capo), paginaCapo({ sito, testi: testi.collezione, capo, risorse: base, anteprima }), ['prodotti.json']);
+  // «Ogni foto è un prodotto» (proprietario, 2026-12-08): una pagina per ogni prodotto in vista, sotto la sua categoria
+  for (const prodotto of collezione.prodotti) {
+    if (!ID.test(prodotto.id)) throw new Error(`catalogo: nome non valido per un indirizzo: "${prodotto.id}"`);
+    genera(prodotto.indirizzo, paginaProdotto({ sito, testi: collezione, prodotto, risorse: base, anteprima }), ['collezione.json', FOTO.collezione]);
+  }
   genera(PERCORSO_CULTURA, paginaCultura({ sito, testi: testi.cultura, nastro: testiHome.nastro, richiamo: testi.rivenditori.richiami.cultura, risorse: base, anteprima }), ['chi-siamo.json', FOTO.artigianato]);
   genera(PERCORSO_RIVENDITORI, paginaRivenditori({ sito, testi: testi.rivenditori, nastro: testiHome.nastro, risorse: base, anteprima }), ['diventa-rivenditore.json', FOTO.sede]);
   genera('/dove-siamo/', paginaDoveSiamo({ sito, testi: testi.doveSiamo, risorse: base, anteprima }), ['dove-siamo.json', FOTO.sede]);
