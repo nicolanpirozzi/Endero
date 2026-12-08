@@ -864,8 +864,7 @@ export function guida(palco, camicia) {
     // la pagina non la raggiunge prima: prova delle misure del 2026-12-08, Lunghezza davanti con la pagina in fondo)
     const sopraBarra = barra && barra.getClientRects().length ? Math.max(barra.getBoundingClientRect().top, innerHeight - barra.offsetHeight) : Infinity;
     const cima = vv ? vv.offsetTop : 0;
-    // (`fisso`: solo ciò che resta sempre in cima, la barra della promozione: la testata, salendo la pagina, si nasconde)
-    return { su: cima + alta + 8, fisso: cima + (promo ? promo.offsetHeight : 0) + 8, giu: Math.min(vv ? vv.offsetTop + vv.height : innerHeight, sopraBarra) - 8 };
+    return { su: cima + alta + 8, giu: Math.min(vv ? vv.offsetTop + vv.height : innerHeight, sopraBarra) - 8 };
   }
   /** Il fondo del campo, sullo schermo: la casella in cui si scrive e, se c'è, il suo avviso («Scrivi un numero tra…»),
    *  che resta in vista sopra la tastiera e la barra in fondo come la casella (revisione del 2026-12-08: con la tastiera
@@ -873,7 +872,15 @@ export function guida(palco, camicia) {
   const fondoCampo = (m) => {
     const casella = (m.querySelector('input') || m).getBoundingClientRect().bottom;
     const avviso = m.querySelector('[id$="-errore"]');
-    return avviso?.textContent.trim() && avviso.getClientRects().length ? Math.max(casella, avviso.getBoundingClientRect().bottom) : casella;
+    if (!avviso?.textContent.trim() || !avviso.getClientRects().length) return casella;
+    // dove arriva, non dove sta entrando: l'animazione `avviso-entra` (sito.css) lo tiene 3 punti più su per 180 ms, e
+    // misurato lì la pagina saliva 3 punti meno del dovuto e poi, scrivendo, sobbalzava (verifica del 2026-12-08)
+    let entra = 0;
+    try {
+      const t = getComputedStyle(avviso).transform;
+      if (t && t !== 'none' && window.DOMMatrixReadOnly) entra = new DOMMatrixReadOnly(t).m42 || 0;
+    } catch { /* senza la traslazione si misura dov'è */ }
+    return Math.max(casella, avviso.getBoundingClientRect().bottom - entra);
   };
   /** Il riquadro va sopra il campo `m`, più stretto del modulo: sopra il campo, non in mezzo. Le misure si prendono
    *  dallo schermo, così vale qualunque sia l'elemento che contiene il campo. */
@@ -889,39 +896,53 @@ export function guida(palco, camicia) {
   }
   /** Il riquadro e il campo in vista insieme, anche con la tastiera aperta. Il riquadro si misura dove
    *  arriva (dal campo), non dove sta ancora scivolando. */
-  function inVista(m) {
+  function inVista(m, subito = true) {
     if (!carta || carta.hidden) return;
-    const { su, giu, fisso } = libero();
+    const { su, giu } = libero();
     const cima = m.getBoundingClientRect().top - parseFloat(carta.style.height) - 10;
     const fondo = fondoCampo(m);
     let di = 0;
-    // il campo (con il suo avviso) sotto la tastiera o la barra: la pagina sale. Se non c'è posto per tutto (tastiera
-    // aperta su un telefono basso), prima il campo: il riquadro può salire nel posto della testata, che salendo la pagina
-    // si nasconde, ma non sotto la barra della promozione, che resta sempre. Vale anche quando il riquadro è già più su
-    // della testata (verifiche del 2026-12-08)
-    if (fondo > giu) di = Math.max(0, Math.min(fondo - giu, cima - fisso));
+    // il campo (con il suo avviso) sotto la tastiera o la barra: la pagina sale, anche portando il riquadro nel posto
+    // della testata, che salendo la pagina si nasconde. Se non c'è posto per tutto (tastiera aperta su un telefono
+    // basso), vince sempre il campo con il suo avviso, da qualunque parte arrivi: il riquadro può finire con la cima
+    // sotto la barra della promozione. Una regola sola, la stessa di `vaiAlCampo` in scheda.js (verifiche del 2026-12-08:
+    // con due regole il risultato cambiava a seconda di chi scorreva per ultimo e da dove arrivava il campo)
+    if (fondo > giu) di = fondo - giu;
     else if (cima < su) di = -Math.min(su - cima, giu - fondo);              // la pagina scende, il campo non va sotto la tastiera
-    if (Math.abs(di) > 1) scorri(di, true);
+    if (Math.abs(di) > 1) scorri(di, subito);
   }
+  /** Per scheda.js («Continua» che porta al campo sbagliato): sul telefono, con il riquadro aperto su quel campo, lo
+   *  scorrimento lo fa `inVista`, morbido, così riquadro, campo e avviso restano in vista con una regola sola. */
+  const tieniInVista = (m) => {
+    if (!carta || carta.hidden || aperta !== m || sulPalco()) return false;
+    inVista(m, false);
+    return true;
+  };
   // l'avviso che compare sotto il campo in cui si sta scrivendo (dopo «Continua», con la tastiera già aperta: nessun
   // fuoco nuovo e nessun cambio di misura della tastiera) allunga il campo: il campo con il suo avviso resta in vista.
-  // Solo quando compare o cresce: quando sparisce (si scrive il numero giusto) la pagina resta ferma (verifica del
-  // 2026-12-08)
+  // Solo quando compare o cresce: quando sparisce (si scrive il numero giusto) la pagina resta ferma. E l'avviso del
+  // campo appena lasciato, nella riga sopra, che compare un attimo dopo il passaggio al campo nuovo («successivo» sulla
+  // tastiera) e lo spinge giù: il riquadro torna sopra il campo e il campo torna in vista (si guarda per questo anche
+  // l'elenco dei campi). Lo scorrimento è morbido: dopo «Continua» non interrompe con un salto quello già partito
+  // (verifiche del 2026-12-08)
   let avvisoAperto = null, altoAvviso = 0;
   const cresce = window.ResizeObserver ? new ResizeObserver(() => {
     if (!avvisoAperto) return;
     const h = avvisoAperto.textContent.trim() ? avvisoAperto.getBoundingClientRect().height : 0;
     const prima = altoAvviso;
     altoAvviso = h;
-    if (h > prima + 1 && aperta && aperta.contains(document.activeElement) && carta && !carta.hidden && !sulPalco()) inVista(aperta);
+    if (!aperta || !carta || carta.hidden || sulPalco()) return;
+    const era = carta.style.top;
+    posaCarta(aperta, parseFloat(carta.style.height), parseFloat(carta.style.width));
+    if ((carta.style.top !== era || h > prima + 1) && aperta.contains(document.activeElement)) inVista(aperta, false);
   }) : null;
   const seguiAvviso = (m) => {
     const a = m ? m.querySelector('[id$="-errore"]') : null;
     if (!cresce || a === avvisoAperto) return;
-    if (avvisoAperto) cresce.unobserve(avvisoAperto);
+    cresce.disconnect();
     avvisoAperto = a;
     altoAvviso = a && a.textContent.trim() ? a.getBoundingClientRect().height : 0;
-    if (a) cresce.observe(a);
+    if (a) { cresce.observe(a); if (m.parentElement) cresce.observe(m.parentElement); }
   };
   async function apriCarta(m) {
     preparaCarta();
@@ -1074,5 +1095,5 @@ export function guida(palco, camicia) {
     setTimeout(() => { if (film.hidden) preparaFilm(); }, 0);
   });
   // per dettagli.js: lo zoom su una parte nel passo Camicia; per scheda.js: la camicia sul tavolo nel passo Misure
-  return { sulPalco, area, inquadra, lascia, azzera: () => { if (dettaglio) azzeraPalco(); }, libero, stendi, appendi };
+  return { sulPalco, area, inquadra, lascia, azzera: () => { if (dettaglio) azzeraPalco(); }, libero, stendi, appendi, tieniInVista };
 }

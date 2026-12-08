@@ -1045,6 +1045,101 @@ const FORMATI = [
     controlla('telefono a 364 px, Lunghezza davanti: nessun errore', a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
     await a.contesto.close();
   }
+  // (dalla terza verifica del 2026-12-08) gli scorrimenti chiesti dal configuratore si contano dentro la pagina
+  function contaScorri() { window.__scorri = []; document.addEventListener('endero:scorri', (e) => window.__scorri.push(e.detail), true); }
+  // d) numero sbagliato nella colonna di destra, poi «successivo» (Invio) al campo della riga sotto: l'avviso del campo
+  // lasciato compare dopo e spinge giù il campo nuovo, che deve restare sopra la tastiera con il riquadro attaccato sopra
+  for (const [alto, da, verso] of [[364, 'spalla', 'spallina'], [320, 'torace', 'pancia'], [430, 'polso', 'lunghezza_davanti']]) {
+    const a = await nuovo(FORMATI.find((f) => f[0] === 'telefono')[1]), { page } = a;
+    await a.contesto.addInitScript(tastieraFinta);
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    for (const [k, v] of Object.entries(buone)) if (k !== verso) await page.fill(`#campo-${k}`, v);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(400);
+    await tocca(page, `#campo-${da}`);
+    await page.waitForTimeout(400);
+    await page.evaluate((h) => window.__tastiera(h), alto);
+    await page.waitForTimeout(900);
+    await page.fill(`#campo-${da}`, '');
+    await page.keyboard.type('200', { delay: 30 });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(1600);
+    const s = await page.evaluate(([da, verso]) => {
+      const R = (b) => [Math.round(b.top), Math.round(b.bottom)];
+      const casella = document.getElementById(`campo-${verso}`), blocco = casella.closest('.misura');
+      const c = document.querySelector('.misura-lente'), r = c && !c.hidden ? c.getBoundingClientRect() : null;
+      return {
+        fuoco: document.activeElement?.id || '', avvisoLasciato: document.getElementById(`campo-${da}-errore`).textContent,
+        casella: R(casella.getBoundingClientRect()), blocco: Math.round(blocco.getBoundingClientRect().top), lente: r ? R(r) : null,
+        vista: Math.round(window.visualViewport.offsetTop + window.visualViewport.height),
+      };
+    }, [da, verso]);
+    const cosa = `telefono con la tastiera come su iPhone (${alto} px), ${da} sbagliato e «successivo» a ${verso}`;
+    controlla(`${cosa}: il campo nuovo resta sopra la tastiera`, s.fuoco === `campo-${verso}` && /^Scrivi un numero/.test(s.avvisoLasciato) && s.casella[1] <= s.vista, JSON.stringify(s));
+    controlla(`${cosa}: il riquadro resta attaccato sopra il campo nuovo`, !!s.lente && Math.abs(s.lente[1] - (s.blocco - 10)) <= 2, JSON.stringify(s));
+    controlla(`${cosa}: nessun errore`, a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  // e) dopo «Continua» (tocco di Safari: il campo resta attivo) la pagina scorre morbida, senza salti, e correggendo il
+  // numero una cifra alla volta, col tasto cancella, non sobbalza (l'avviso misurato mentre entrava, 3 punti più su)
+  for (const [alto, nome, sbagliato, giusto] of [[364, 'giro_collo', '50', '41'], [430, 'giro_collo', '50', '41'], [364, 'torace', '200', '54']]) {
+    const a = await nuovo(FORMATI.find((f) => f[0] === 'telefono')[1]), { page } = a;
+    await a.contesto.addInitScript(tastieraFinta);
+    await a.contesto.addInitScript(comeSafari);
+    await a.contesto.addInitScript(contaScorri);
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    for (const [k, v] of Object.entries(buone)) await page.fill(`#campo-${k}`, v);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(400);
+    await tocca(page, `#campo-${nome}`);
+    await page.waitForTimeout(400);
+    await page.evaluate((h) => window.__tastiera(h), alto);
+    await page.waitForTimeout(900);
+    await page.fill(`#campo-${nome}`, '');
+    await page.keyboard.type(sbagliato, { delay: 30 });
+    await page.evaluate(() => { window.__scorri = []; });
+    await dito(page, '[data-avanti]');
+    await page.waitForTimeout(1500);
+    const dopo = await page.evaluate(() => window.__scorri.slice());
+    const s = { ...(await dopoContinua(page, nome)), atteso: `campo-${nome}` };
+    const cosa = `telefono con la tastiera come su iPhone (${alto} px, tocco di Safari, ${nome})`;
+    controlla(`${cosa}: dopo «Continua» l'avviso è in vista e la pagina scorre morbida, senza salti`, s.avviso[1] <= s.fondo && s.visto && dopo.every((d) => !d.subito), JSON.stringify({ ...s, dopo }));
+    await page.evaluate(() => { window.__scorri = []; });
+    for (let i = 0; i < sbagliato.length; i++) await page.keyboard.press('Backspace', { delay: 40 });
+    await page.waitForTimeout(300);
+    await page.keyboard.type(giusto, { delay: 120 });
+    await page.waitForTimeout(800);
+    const correggendo = await page.evaluate(() => window.__scorri.slice());
+    controlla(`${cosa}: correggendo il numero una cifra alla volta la pagina resta ferma`, correggendo.length === 0, JSON.stringify(correggendo));
+    controlla(`${cosa}, correzione: nessun errore`, a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+  // f) telefono piccolo (320 × 568) con poco posto sopra la tastiera: vince sempre il campo con il suo avviso, da
+  // qualunque campo si arrivi (una regola sola: prima il risultato dipendeva da chi scorreva per ultimo)
+  for (const [alto, fuoco] of [[240, 'polso'], [240, 'spalla'], [260, 'lunghezza_dietro']]) {
+    const a = await nuovo({ viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }), { page } = a;
+    await a.contesto.addInitScript(tastieraFinta);
+    await a.contesto.addInitScript(comeSafari);
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    for (const [k, v] of Object.entries(buone)) await page.fill(`#campo-${k}`, v);
+    await page.fill('#campo-polso', '18,5');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(400);
+    await tocca(page, `#campo-${fuoco}`);
+    await page.waitForTimeout(400);
+    await page.evaluate((h) => window.__tastiera(h), alto);
+    await page.waitForTimeout(900);
+    await dito(page, '[data-avanti]');
+    await page.waitForTimeout(1800);
+    const s = { ...(await dopoContinua(page, 'polso')), atteso: 'campo-polso' };
+    const cosa = `telefono 320 × 568 con la tastiera a ${alto} px, fuoco in ${fuoco}, Polso sbagliato`;
+    controlla(`${cosa}: dopo «Continua» campo e avviso sono sopra la tastiera, con il riquadro sopra il campo`, s.fuoco === s.atteso && s.avviso[1] <= s.fondo && s.visto && !!s.lente && s.lente[1] <= s.campo[0] + 1, JSON.stringify(s));
+    controlla(`${cosa}: nessun errore`, a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
 
   // ---------------------------------------------------------------- 4. movimento ridotto e senza JavaScript
   console.log('Movimento ridotto e senza JavaScript');

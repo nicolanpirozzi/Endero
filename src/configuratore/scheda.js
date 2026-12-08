@@ -802,7 +802,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
    *  accorcia solo la parte visibile, `visualViewport`, e copre il fondo: verifica del 2026-12-08). */
   const fondoLibero = () => {
     const vv = window.visualViewport;
-    return Math.min(fondo?.getBoundingClientRect().top || innerHeight, vv ? vv.offsetTop + vv.height : innerHeight) - 12;
+    // (sopra la tastiera lo stesso margine di `libero` in guida.js, così i due scorrimenti non si correggono a vicenda)
+    return Math.min((fondo?.getBoundingClientRect().top || innerHeight) - 12, (vv ? vv.offsetTop + vv.height : innerHeight) - 8);
   };
   /** Porta in vista e dà il fuoco a un campo (o al suo primo radio), sopra il fondo con i tasti. */
   function vaiAlCampo(nome) {
@@ -811,6 +812,10 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     const bersaglio = el.matches('fieldset') ? (el.querySelector('input:checked') || el.querySelector('input')) : el;
     const blocco = el.closest('.voce, .misura, .consenso__riga') || el;
     bersaglio?.focus({ preventScroll: true });
+    // sul telefono, con il riquadro della guida alle misure aperto su questo campo, lo porta in vista la guida, con il
+    // riquadro sopra (verifica del 2026-12-08: con due scorrimenti e due regole il riquadro finiva sotto la promozione
+    // o l'avviso sotto la tastiera, a seconda di chi arrivava per ultimo)
+    if (tavolo()?.tieniInVista?.(blocco)) return;
     const r = blocco.getBoundingClientRect();
     const su = cimaLibera();
     const giu = fondoLibero();
