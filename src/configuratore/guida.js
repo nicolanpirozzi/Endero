@@ -859,7 +859,10 @@ export function guida(palco, camicia) {
     const alta = (testata ? testata.offsetHeight : 0) + (promo ? promo.offsetHeight : 0);
     // (in basso ci si ferma alla barra con il prezzo e i tasti, che sta sempre in fondo allo schermo)
     const barra = document.querySelector('[data-fondo]');
-    const sopraBarra = barra && barra.getClientRects().length ? barra.getBoundingClientRect().top : Infinity;
+    // (la barra sta attaccata al fondo dello schermo, `sticky`, finché il modulo continua sotto: in fondo al modulo sta
+    // più su e scende con la pagina. Si conta dove sta quando è attaccata, perché il campo, che le sta sopra, scendendo
+    // la pagina non la raggiunge prima: prova delle misure del 2026-12-08, Lunghezza davanti con la pagina in fondo)
+    const sopraBarra = barra && barra.getClientRects().length ? Math.max(barra.getBoundingClientRect().top, innerHeight - barra.offsetHeight) : Infinity;
     const cima = vv ? vv.offsetTop : 0;
     // (`fisso`: solo ciò che resta sempre in cima, la barra della promozione: la testata, salendo la pagina, si nasconde)
     return { su: cima + alta + 8, fisso: cima + (promo ? promo.offsetHeight : 0) + 8, giu: Math.min(vv ? vv.offsetTop + vv.height : innerHeight, sopraBarra) - 8 };
