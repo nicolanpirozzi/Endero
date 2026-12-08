@@ -1,0 +1,784 @@
+// Prova la parte «sito» del backoffice sul banco (tools/gestione-banco.mjs): Azienda e orari (azienda, orari, chiusure),
+// Testi e domande (testi delle pagine, domande frequenti), Codici sconto. Con i gesti veri, su computer (1366×800) e
+// iPhone 14: ogni schermata, i casi sbagliati (campo vuoto, numero assurdo, doppio clic su Salva) e che il sito
+// pubblico cambia davvero dopo Salva. Alla fine rimette il banco com'era (azienda, orari, testi, domande).
+//
+//   BANCO=/tmp/endero-banco-d node tools/gestione-banco.mjs 8794 --nuovo      (in un altro terminale)
+//   BANCO=/tmp/endero-banco-d node tools/prova-gestione-sito.js http://127.0.0.1:8794
+//
+// Usa i dati finti di tools/banco/sito.sql (codici …ESEMPIO). Le schermate vanno in $BANCO/sito-*.png.
+const { chromium, devices } = require('playwright');
+const { readFileSync, existsSync } = require('node:fs');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const { pathToFileURL } = require('node:url');
+
+const BASE = (process.argv[2] || 'http://127.0.0.1:8790').replace(/\/$/, '');
+const CARTELLA = process.env.BANCO || join(tmpdir(), 'endero-banco');
+const EMAIL = 'prova@esempio.it';
+let passati = 0, falliti = 0;
+function controlla(nome, ok, dettaglio = '') {
+  if (ok) { passati++; console.log(`  ok  ${nome}`); } else { falliti++; console.log(`  NO  ${nome}${dettaglio ? `\n      ${String(dettaglio).slice(0, 400)}` : ''}`); }
+}
+const attendi = (ms) => new Promise((f) => setTimeout(f, ms));
+const leggiCodice = () => { try { return readFileSync(join(CARTELLA, 'codice.txt'), 'utf8').trim().split(' ')[1]; } catch { return ''; } };
+async function codice(primaDi) {
+  for (let i = 0; i < 60; i++) {
+    const f = join(CARTELLA, 'codice.txt');
+    if (existsSync(f)) {
+      const [email, c] = readFileSync(f, 'utf8').trim().split(' ');
+      if (c && c !== primaDi && email === EMAIL) return c;
+    }
+    await attendi(100);
+  }
+  return '';
+}
+async function entra(page) {
+  await page.goto(`${BASE}/gestione/`, { waitUntil: 'networkidle' });
+  await page.fill('#accesso-email', EMAIL);
+  const prima = leggiCodice();
+  await page.click('button[type=submit]');
+  await page.waitForSelector('#accesso-codice', { state: 'visible' });
+  await page.fill('#accesso-codice', await codice(prima));
+  await page.waitForSelector('.g-guscio', { timeout: 8000 });
+}
+
+// ------------------------------------------------------------------ aiuti
+
+const giorno = (piu = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + piu * 864e5));
+/** Un'API del backoffice dalla pagina (il cookie è «Secure»: page.request su http non lo manda). */
+async function api(page, metodo, percorso, data) {
+  const r = await page.evaluate(async ([m, p, d]) => {
+    const x = await fetch(`/gestione/api/${p}`, { method: m, headers: { 'X-Gestione': '1', ...(d === undefined ? {} : { 'Content-Type': 'application/json' }) }, body: d === undefined ? undefined : JSON.stringify(d) });
+    return { stato: x.status, testo: await x.text() };
+  }, [metodo, percorso, data]);
+  return { status: () => r.stato, ok: () => r.stato >= 200 && r.stato < 300, json: async () => JSON.parse(r.testo || '{}'), text: async () => r.testo };
+}
+const apiJson = async (...a) => (await api(...a)).json();
+const html = async (page, percorso) => (await page.request.get(`${BASE}${percorso}`)).text();
+/** Aspetta che la pagina pubblica `percorso` soddisfi `prova(html)` (le pagine si rifanno entro 3 s dal salvataggio). */
+async function aspettaPagina(page, percorso, prova, ms = 10000) {
+  const fine = Date.now() + ms;
+  let h = '';
+  while (Date.now() < fine) {
+    h = await html(page, percorso);
+    if (prova(h)) return true;
+    await attendi(500);
+  }
+  return false;
+}
+/** I dati per Google di una pagina: tutti i nodi dei blocchi ld+json. */
+function datiGoogle(h) {
+  const nodi = [];
+  for (const m of h.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    try { const j = JSON.parse(m[1]); for (const n of [j, ...(j['@graph'] || [])]) nodi.push(n); } catch {}
+  }
+  return nodi;
+}
+const negozio = (h) => datiGoogle(h).find((n) => /Store/.test(String(n['@type'])));
+const faq = (h) => datiGoogle(h).find((n) => n['@type'] === 'FAQPage');
+const testoDi = (h) => h.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&#39;|&apos;/g, '\'').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&nbsp;| /g, ' ').replace(/\s+/g, ' ');
+const titoloDi = (h) => ((h.match(/<title>([^<]*)<\/title>/) || [])[1] || '').replace(/&amp;/g, '&');
+
+/** Una casella di un modulo dentro `dove`, dalla sua etichetta. */
+const campo = (dove, etichetta) => dove.locator('.g-campo', { has: (typeof dove.page === 'function' ? dove.page() : dove).locator('.g-campo__etichetta', { hasText: etichetta }) }).first();
+const casella = (dove, etichetta) => campo(dove, etichetta).locator('input, textarea, select').first();
+const sbaglio = async (dove, etichetta) => ((await campo(dove, etichetta).locator('.g-campo__errore').textContent().catch(() => '')) || '').trim();
+const finestra = (page) => page.locator('dialog.g-finestra[open]').last();
+const ultimoAvviso = async (page) => ((await page.locator('.g-avviso').last().textContent({ timeout: 3000 }).catch(() => '')) || '').trim();
+const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+async function registro(page, cosa) {
+  const r = await apiJson(page, 'GET', `registro?cosa=${cosa}`);
+  return (r.voci || []).map((v) => v.frase);
+}
+/** Tocca (telefono) o clicca (computer). */
+const premi = (loc, telefono) => (telefono ? loc.tap() : loc.click());
+
+// ------------------------------------------------------------------ prove delle funzioni pure (orari e chiusure)
+
+async function provePure() {
+  console.log('\nfunzioni degli orari');
+  const o = await import(pathToFileURL(join(__dirname, '../src/parti/orari.mjs')).href);
+  const s = o.settimanaDa([{ giorni: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'], apre: '09:00', chiude: '18:00' }]);
+  controlla('orari di partenza: «Dal lunedì al venerdì, 9:00–18:00»', o.scriviOrari(s) === 'Dal lunedì al venerdì, 9:00–18:00', o.scriviOrari(s));
+  const p = { ...s, lun: [{ apre: '09:00', chiude: '13:00' }, { apre: '15:00', chiude: '19:00' }], sab: [{ apre: '10:00', chiude: '12:30' }] };
+  controlla('pausa e sabato, in breve', o.scriviOrari(p, { breve: true }) === 'lun 9:00–13:00, 15:00–19:00 · mar–ven 9:00–18:00 · sab 10:00–12:30', o.scriviOrari(p, { breve: true }));
+  const ch = [{ id: 'a', dal: '2026-01-01', al: '2026-01-06', frase: '' }, { id: 'b', dal: '2026-12-24', al: '2026-12-26', frase: '' }];
+  controlla('una chiusura passata sparisce da sola il giorno dopo', o.chiusureDa(ch, '2026-01-07').length === 1 && o.chiusureDa(ch, '2026-01-06').length === 2);
+  const frasi = { giorno: 'Chiusi il {giorno}', periodo: 'Chiusi dal {dal} al {al}', fino: 'Chiusi fino al {al}', oggi: 'Oggi siamo chiusi' };
+  controlla('le frasi delle chiusure', o.scriviChiusura({ dal: '2026-12-24', al: '2026-12-26' }, '2026-12-08', frasi) === 'Chiusi dal 24 al 26 dicembre'
+    && o.scriviChiusura({ dal: '2026-12-08', al: '2026-12-08' }, '2026-12-08', frasi) === 'Oggi siamo chiusi'
+    && /^Chiusi fino all'8 gennaio/.test(o.scriviChiusura({ dal: '2026-12-01', al: '2027-01-08' }, '2026-12-08', frasi)),
+  [o.scriviChiusura({ dal: '2026-12-24', al: '2026-12-26' }, '2026-12-08', frasi), o.scriviChiusura({ dal: '2026-12-01', al: '2027-01-08' }, '2026-12-08', frasi)].join(' | '));
+  controlla('per Google: un giorno di chiusura è 00:00–00:00', JSON.stringify(o.chiusurePerGoogle([{ dal: '2026-12-24', al: '2026-12-26' }])[0]) === JSON.stringify({ '@type': 'OpeningHoursSpecification', validFrom: '2026-12-24', validThrough: '2026-12-26', opens: '00:00', closes: '00:00' }));
+}
+
+// ------------------------------------------------------------------ azienda
+
+const FINTA = { ragione_sociale: 'Esempio Moda S.r.l.', partita_iva: '12345678903', email: 'info@esempio.it', via: 'Via delle Prove 1', cap: '80078', citta: 'Pozzuoli', provincia: 'na', whatsapp: '333 000 1234', instagram: 'esempio_prova' };
+const NOMI = { ragione_sociale: 'Ragione sociale', partita_iva: 'Partita IVA', email: 'Email pubblica', via: 'Indirizzo della sede', cap: 'CAP', citta: 'Città', provincia: 'Provincia', whatsapp: 'WhatsApp', instagram: 'Instagram' };
+
+async function proveAzienda(page, telefono) {
+  console.log('\nazienda');
+  await page.goto(`${BASE}/gestione/#/sito`);
+  const scheda = page.locator('.g-scheda', { hasText: 'Azienda e contatti' });
+  await scheda.waitFor();
+  const { azienda: prima } = await apiJson(page, 'GET', 'sito');
+  controlla('le caselle hanno i dati di adesso', (await casella(scheda, 'Partita IVA').inputValue()) === prima.partita_iva && (await casella(scheda, 'WhatsApp').inputValue()) === prima.whatsapp);
+  controlla('tre riquadri: azienda, orari, chiusure', (await page.locator('.g-scheda__titolo').allTextContents()).join('|') === 'Azienda e contatti|Orari della sede|Chiusure');
+  controlla('nessuna striscia di lato', await senzaStriscia(page));
+  const salva = scheda.locator('button[type=submit]');
+
+  // casi sbagliati
+  await casella(scheda, 'Ragione sociale').fill('');
+  await premi(salva, telefono);
+  controlla('ragione sociale vuota: «Da riempire.» sotto la casella', (await sbaglio(scheda, 'Ragione sociale')) === 'Da riempire.');
+  await casella(scheda, 'Ragione sociale').fill(prima.ragione_sociale);
+  const prove = [
+    ['Partita IVA', '12345678901', /non esiste/],
+    ['Partita IVA', '1234567890', /11 cifre/],
+    ['Email pubblica', 'info@esempio', /email/i],
+    ['CAP', '123', /5 cifre/],
+    ['Provincia', 'N1', /2 lettere/],
+    ['WhatsApp', '12', /numero/],
+    ['Instagram', 'nome con spazi', /profilo/],
+  ];
+  for (const [etichetta, valore, attesa] of prove) {
+    const c = casella(scheda, etichetta), vecchio = await c.inputValue();
+    await c.fill(valore);
+    await premi(salva, telefono);
+    await page.waitForTimeout(400);
+    const e = await sbaglio(scheda, etichetta);
+    controlla(`${etichetta} «${valore}»: «${e}»`, attesa.test(e) && !(await finestra(page).isVisible()), e);
+    await c.fill(vecchio);
+  }
+  // niente di cambiato: lo dice e non chiede conferme
+  await premi(salva, telefono);
+  await page.waitForTimeout(500);
+  controlla('Salva senza cambiare niente: «Niente da salvare»', /Niente da salvare/.test(await ultimoAvviso(page)) && !(await finestra(page).isVisible()));
+
+  // i dati nuovi: prima e dopo, Annulla non salva
+  for (const [k, v] of Object.entries(FINTA)) await casella(scheda, NOMI[k]).fill(v);
+  await salva.dblclick();
+  await finestra(page).waitFor();
+  const voci = await finestra(page).locator('.g-sito-cambi__voce').allTextContents();
+  controlla('doppio clic su Salva: una finestra sola', (await page.locator('dialog.g-finestra[open]').count()) === 1);
+  // (8: la provincia «na» è la stessa NA di prima)
+  controlla(`la conferma mostra prima e dopo (${voci.length} voci)`, voci.length === 8 && voci.some((x) => x.includes(prima.partita_iva) && x.includes('12345678903')), voci.join(' | '));
+  if (!telefono) { await page.waitForTimeout(400); await page.screenshot({ path: join(CARTELLA, 'sito-azienda-conferma.png') }); }
+  await premi(finestra(page).getByRole('button', { name: 'Annulla' }), telefono);
+  await page.waitForTimeout(300);
+  controlla('Annulla: niente salvato', (await apiJson(page, 'GET', 'sito')).azienda.partita_iva === prima.partita_iva);
+  await premi(salva, telefono);
+  await finestra(page).waitFor();
+  await premi(finestra(page).getByRole('button', { name: 'Salva' }), telefono);
+  await page.waitForTimeout(800);
+  const dopo = (await apiJson(page, 'GET', 'sito')).azienda;
+  controlla('Salva: salvato com\'è scritto sul sito (provincia in maiuscolo)', dopo.partita_iva === '12345678903' && dopo.provincia === 'NA' && dopo.instagram === 'esempio_prova', JSON.stringify(dopo));
+  controlla('la casella mostra la provincia come salvata', (await casella(scheda, 'Provincia').inputValue()) === 'NA');
+
+  // il sito pubblico
+  const ok = await aspettaPagina(page, '/', (h) => h.includes('333 000 1234'));
+  const casa = await html(page, '/');
+  controlla('pagina iniziale: il WhatsApp nuovo (testo e link), il vecchio non c\'è più', ok && casa.includes('wa.me/393330001234') && !/854 ?8712|393338548712/.test(casa));
+  controlla('pagina iniziale: Instagram nuovo nel piè di pagina', casa.includes('instagram.com/esempio_prova'));
+  const privacy = testoDi(await html(page, '/privacy/'));
+  controlla('privacy: ragione sociale, partita IVA e sede nuove', privacy.includes('Esempio Moda S.r.l.') && privacy.includes('12345678903') && privacy.includes('Via delle Prove 1') && !privacy.includes(prima.partita_iva));
+  const dove = await html(page, '/dove-siamo/');
+  const n = negozio(dove);
+  controlla('Dove siamo, dati per Google: indirizzo, telefono, email nuovi', n && n.address?.streetAddress === 'Via delle Prove 1' && n.address?.addressLocality === 'Pozzuoli' && /333 ?000 ?1234/.test(String(n.telephone)) && n.email === 'info@esempio.it', JSON.stringify(n && { a: n.address, t: n.telephone, e: n.email }));
+  controlla('Dove siamo: indirizzo nuovo in pagina, mappa che punta alla sede nuova', testoDi(dove).includes('Via delle Prove 1') && /maps[^"']*Via\+delle\+Prove\+1/.test(dove.replace(/&amp;/g, '&')));
+  let resti = [];
+  for (const p of ['/', '/camicie-su-misura/', '/collezione/', '/chi-siamo/', '/diventa-rivenditore/', '/dove-siamo/', '/privacy/', '/cookie/', '/condizioni-di-vendita/']) {
+    const t = await html(page, p);
+    for (const vecchio of [prima.partita_iva, prima.via, prima.email, '8548712', '854 8712']) if (t.includes(vecchio)) resti.push(`${p}: ${vecchio}`);
+  }
+  controlla('in nessuna pagina restano P.IVA, via, email o WhatsApp di prima', !resti.length, resti.join(' | '));
+  const reg = await registro(page, 'sito');
+  controlla('registro: «Azienda: Partita IVA … → …»', reg.some((f) => /^Azienda: .*Partita IVA .* → 12345678903/.test(f)), reg[0]);
+
+  // si rimette com'era
+  const r = await api(page, 'PUT', 'sito/azienda', prima);
+  controlla('rimessa l\'azienda di partenza', r.ok());
+  await aspettaPagina(page, '/', (h) => h.includes(prima.whatsapp));
+}
+
+// ------------------------------------------------------------------ orari
+
+async function proveOrari(page, telefono) {
+  console.log('\norari');
+  await page.goto(`${BASE}/gestione/#/sito`);
+  const scheda = page.locator('.g-scheda', { hasText: 'Orari della sede' });
+  await scheda.locator('.g-orari-giorno').first().waitFor();
+  const { orari: { settimana: prima } } = await apiJson(page, 'GET', 'sito');
+  const riga = (g) => scheda.locator(`.g-orari-giorno[data-giorno="${g}"]`);
+  const ore = (g) => riga(g).locator('input[type=time]');
+  const anteprima = () => scheda.locator('.g-orari-anteprima').textContent();
+  controlla('sette giorni', (await scheda.locator('.g-orari-giorno').count()) === 7);
+  controlla(`sotto, come si legge sul sito: «${await anteprima()}»`, (await anteprima()) === 'Sul sito: Dal lunedì al venerdì, 9:00–18:00');
+  controlla('sabato e domenica chiusi', await riga('sab').locator('.g-orari-stato').isVisible() && !(await ore('sab').first().isVisible()) && await riga('dom').locator('.g-orari-stato').isVisible());
+  const salva = scheda.locator('button[type=submit]');
+
+  // sabato aperto: prende le ore del venerdì, poi si cambiano
+  await premi(riga('sab').locator('[role=switch]'), telefono);
+  controlla('sabato aperto: prende le ore del venerdì', (await ore('sab').nth(0).inputValue()) === '09:00' && (await ore('sab').nth(1).inputValue()) === '18:00');
+  await ore('sab').nth(0).fill('10:00');
+  await ore('sab').nth(1).fill('13:00');
+  // lunedì con la pausa
+  await premi(riga('lun').getByRole('button', { name: '+ Pausa' }), telefono);
+  controlla('+ Pausa: 9:00–13:00 e 15:00–18:00', (await ore('lun').nth(1).inputValue()) === '13:00' && (await ore('lun').nth(2).inputValue()) === '15:00' && (await ore('lun').nth(3).inputValue()) === '18:00');
+  await ore('lun').nth(3).fill('19:00');
+  controlla(`l'anteprima cambia mentre si scrive: «${await anteprima()}»`, (await anteprima()) === 'Sul sito: Lunedì, 9:00–13:00 e 15:00–19:00 · Dal martedì al venerdì, 9:00–18:00 · Sabato, 10:00–13:00', await anteprima());
+
+  // casi sbagliati
+  await ore('mar').nth(1).fill('08:00');
+  await premi(salva, telefono);
+  await page.waitForTimeout(500);
+  let e = await riga('mar').locator('.g-campo__errore').textContent();
+  controlla(`martedì chiude prima di aprire: «${e}» sotto martedì`, /dopo quella di apertura/.test(e) && await riga('mar').locator('.g-campo__errore').isVisible());
+  await ore('mar').nth(1).fill('18:00');
+  controlla('scrivendo, l\'errore se ne va', !(await riga('mar').locator('.g-campo__errore').isVisible()));
+  await ore('mer').nth(0).fill('');
+  await premi(salva, telefono);
+  e = await riga('mer').locator('.g-campo__errore').textContent();
+  controlla(`un'ora vuota: «${e}»`, /Scrivi l'ora/.test(e));
+  await ore('mer').nth(0).fill('09:00');
+  await ore('lun').nth(2).fill('12:00');
+  await premi(salva, telefono);
+  await page.waitForTimeout(500);
+  e = await riga('lun').locator('.g-campo__errore').textContent();
+  controlla(`la pausa prima della fine della mattina: «${e}»`, /dopo la pausa/.test(e));
+  await ore('lun').nth(2).fill('15:00');
+  // tutti chiusi (via API: dalla pagina si spegne un giorno alla volta)
+  let r = await api(page, 'PUT', 'sito/orari', { settimana: { lun: [], mar: [], mer: [], gio: [], ven: [], sab: [], dom: [] } });
+  controlla('tutti i giorni chiusi: rifiutato', r.status() === 422 && /Almeno un giorno/.test((await r.json()).errore));
+  r = await api(page, 'PUT', 'sito/orari', { settimana: { ...prima, lun: [{ apre: '25:00', chiude: '26:00' }] } });
+  controlla('un\'ora assurda (25:00): rifiutata', r.status() === 422);
+
+  // Salva, con il doppio clic
+  const quanti = (await registro(page, 'sito')).filter((f) => f.startsWith('Orari:')).length;
+  await salva.dblclick();
+  await page.waitForTimeout(1200);
+  controlla(`Salva: «${await ultimoAvviso(page)}»`, /Salvato/.test(await ultimoAvviso(page)));
+  const reg = (await registro(page, 'sito')).filter((f) => f.startsWith('Orari:'));
+  controlla('doppio clic: una modifica sola nel registro', reg.length === quanti + 1, reg.slice(0, 2).join(' | '));
+  controlla(`registro: «${reg[0]}»`, reg[0] === 'Orari: lun–ven 9:00–18:00 → lun 9:00–13:00, 15:00–19:00 · mar–ven 9:00–18:00 · sab 10:00–13:00');
+  const ok = await aspettaPagina(page, '/dove-siamo/', (h) => testoDi(h).includes('Sabato, 10:00–13:00'));
+  const dove = await html(page, '/dove-siamo/');
+  controlla('Dove siamo: gli orari nuovi', ok);
+  controlla('piè di pagina: gli orari nuovi in breve', testoDi(await html(page, '/')).includes('lun 9:00–13:00, 15:00–19:00 · mar–ven 9:00–18:00 · sab 10:00–13:00'));
+  const spec = negozio(dove)?.openingHoursSpecification || [];
+  controlla('dati per Google: il sabato 10:00–13:00 e il lunedì in due fasce',
+    spec.some((s) => [].concat(s.dayOfWeek).some((d) => /Saturday/.test(d)) && s.opens === '10:00' && s.closes === '13:00')
+    && spec.filter((s) => [].concat(s.dayOfWeek).some((d) => /Monday/.test(d))).length === 2, JSON.stringify(spec));
+  // togliere la pausa: si chiude all'ora della sera
+  await premi(riga('lun').getByRole('button', { name: 'Togli la pausa' }), telefono);
+  controlla('Togli la pausa: lunedì 9:00–19:00', (await ore('lun').nth(1).inputValue()) === '19:00');
+  if (!telefono) await page.screenshot({ path: join(CARTELLA, 'sito-orari.png'), fullPage: true });
+
+  // com'era
+  r = await api(page, 'PUT', 'sito/orari', { settimana: prima });
+  controlla('rimessi gli orari di partenza', r.ok());
+}
+
+// ------------------------------------------------------------------ chiusure
+
+async function proveChiusure(page, telefono) {
+  console.log('\nchiusure');
+  await page.goto(`${BASE}/gestione/#/sito`);
+  const scheda = page.locator('.g-scheda', { hasText: 'Chiusure' }).last();
+  await scheda.locator('.g-chiusure__aggiungi').waitFor();
+  controlla('nessuna chiusura: lo dice', (await scheda.textContent()).includes('Nessuna chiusura in programma'));
+  const nuova = async () => { await premi(scheda.getByRole('button', { name: 'Aggiungi una chiusura' }), telefono); await finestra(page).waitFor(); return finestra(page); };
+
+  let f = await nuova();
+  controlla('finestra «Nuova chiusura»', (await f.locator('.g-finestra__titolo').textContent()) === 'Nuova chiusura');
+  await premi(f.locator('button[type=submit]'), telefono);
+  controlla('primo giorno vuoto: «Da riempire.»', (await sbaglio(f, 'Primo giorno')) === 'Da riempire.');
+  await casella(f, 'Primo giorno').fill(giorno(-3));
+  await premi(f.locator('button[type=submit]'), telefono);
+  await page.waitForTimeout(500);
+  controlla(`un giorno passato: «${await sbaglio(f, 'Ultimo giorno')}»`, /già passata/.test(await sbaglio(f, 'Ultimo giorno')));
+  await casella(f, 'Primo giorno').fill(giorno(5));
+  await casella(f, 'Ultimo giorno').fill(giorno(3));
+  await premi(f.locator('button[type=submit]'), telefono);
+  await page.waitForTimeout(500);
+  controlla(`l'ultimo giorno prima del primo: «${await sbaglio(f, 'Ultimo giorno')}»`, /viene dopo il primo/.test(await sbaglio(f, 'Ultimo giorno')));
+  await casella(f, 'Primo giorno').fill(giorno(3));
+  await casella(f, 'Ultimo giorno').fill(giorno(5));
+  await casella(f, 'Perché').fill('Inventario di prova');
+  await f.locator('button[type=submit]').dblclick();
+  await page.waitForTimeout(900);
+  controlla('Aggiungi (doppio clic): la finestra si chiude, una chiusura sola', !(await finestra(page).isVisible()) && (await scheda.locator('.g-chiusure__voce').count()) === 1);
+  const voce = await scheda.locator('.g-chiusure__voce').first().textContent();
+  controlla(`nell'elenco: «${voce.trim()}»`, /^Chiusi dal(l')? ?\d+/.test(voce.trim()) && voce.includes('Inventario di prova'));
+
+  // un giorno solo
+  f = await nuova();
+  await casella(f, 'Primo giorno').fill(giorno(20));
+  await premi(f.locator('button[type=submit]'), telefono);
+  await page.waitForTimeout(800);
+  const voci = await scheda.locator('.g-chiusure__voce strong').allTextContents();
+  controlla(`un giorno solo: «${voci[1]}»`, voci.length === 2 && /^Chiusi (il|l')/.test(voci[1]), voci.join(' | '));
+  // lo stesso periodo due volte: rifiutato
+  let r = await api(page, 'POST', 'sito/chiusure', { dal: giorno(20) });
+  controlla('la stessa chiusura due volte: rifiutata', r.status() === 422);
+  r = await api(page, 'POST', 'sito/chiusure', { dal: giorno(1), al: giorno(500) });
+  controlla('più di un anno: rifiutata', r.status() === 422);
+  r = await api(page, 'POST', 'sito/chiusure', { dal: giorno(1), frase: '<b>ciao</b>' });
+  controlla('con < >: rifiutata', r.status() === 422);
+
+  // il sito pubblico: il riquadro in Dove siamo e i dati per Google
+  const ok = await aspettaPagina(page, '/dove-siamo/', (h) => h.includes('Inventario di prova'));
+  const dove = await html(page, '/dove-siamo/');
+  controlla('Dove siamo: il riquadro delle chiusure, con la frase', ok && /pannello-sede__chiusure[^>]*role="note"/.test(dove));
+  const spec = negozio(dove)?.specialOpeningHoursSpecification || [];
+  controlla('dati per Google: specialOpeningHoursSpecification con i due periodi', spec.length === 2 && spec[0].validFrom === giorno(3) && spec[0].validThrough === giorno(5) && spec[0].opens === '00:00', JSON.stringify(spec));
+  if (!telefono) {
+    await page.goto(`${BASE}/dove-siamo/`);
+    const riquadro = page.locator('.pannello-sede__chiusure');
+    await riquadro.scrollIntoViewIfNeeded().catch(() => {});
+    controlla('il riquadro si vede nella pagina', await riquadro.isVisible());
+    await riquadro.screenshot({ path: join(CARTELLA, 'sito-chiusura-pagina.png') }).catch(() => {});
+    await page.goto(`${BASE}/gestione/#/sito`);
+    await scheda.locator('.g-chiusure__voce').first().waitFor();
+  }
+
+  // Cambia
+  await premi(scheda.locator('.g-chiusure__voce').first().getByRole('button', { name: 'Cambia' }), telefono);
+  f = finestra(page);
+  await f.waitFor();
+  controlla('Cambia: la finestra ha i giorni e la frase', (await casella(f, 'Primo giorno').inputValue()) === giorno(3) && (await casella(f, 'Perché').inputValue()) === 'Inventario di prova');
+  await casella(f, 'Perché').fill('Ferie di prova');
+  await premi(f.locator('button[type=submit]'), telefono);
+  await page.waitForTimeout(800);
+  controlla('Cambia: la frase nuova nell\'elenco', (await scheda.locator('.g-chiusure__voce').first().textContent()).includes('Ferie di prova'));
+  controlla('Cambia: la frase nuova in Dove siamo', await aspettaPagina(page, '/dove-siamo/', (h) => h.includes('Ferie di prova') && !h.includes('Inventario di prova')));
+  // Togli (tutte e due), con la conferma
+  for (let i = 0; i < 2; i++) {
+    await premi(scheda.locator('.g-chiusure__voce').first().getByRole('button', { name: 'Togli' }), telefono);
+    await page.locator('dialog.g-dialogo[open]').waitFor();
+    await premi(page.locator('dialog.g-dialogo[open]').getByRole('button', { name: 'Togli' }), telefono);
+    await page.waitForTimeout(700);
+  }
+  controlla('Togli: l\'elenco è vuoto', (await scheda.textContent()).includes('Nessuna chiusura in programma'));
+  controlla('Togli: Dove siamo senza riquadro', await aspettaPagina(page, '/dove-siamo/', (h) => !h.includes('pannello-sede__chiusure')));
+  const reg = await registro(page, 'sito');
+  controlla('registro: aggiunta, cambiata, tolta', reg.some((x) => x.startsWith('Chiusura aggiunta: Chiusi dal')) && reg.some((x) => x.startsWith('Chiusura cambiata:')) && reg.some((x) => x.startsWith('Chiusura tolta:')), reg.slice(0, 4).join(' | '));
+}
+
+// ------------------------------------------------------------------ testi
+
+const LEGALI = { privacy: '/privacy/', cookie: '/cookie/', condizioni: '/condizioni-di-vendita/' };
+function dovesiVede(pagina, t) {
+  if (pagina.id === 'legali') return LEGALI[t.id.split(':')[1].split('.')[0]];
+  return pagina.indirizzo;
+}
+function finto(t, n) {
+  const segno = `Zeta${n}x`;
+  if (t.tipo === 'google_titolo') return `Prova ${segno} · Endero`;
+  if (t.tipo === 'google_descrizione') return `Descrizione di prova ${segno} per vedere che il testo arriva davvero sulla pagina giusta del sito.`;
+  return `Testo ${segno}`;
+}
+
+async function proveTesti(page, telefono) {
+  console.log('\ntesti');
+  await page.goto(`${BASE}/gestione/#/testi`);
+  await page.locator('.g-elenco__voce').first().waitFor();
+  const schede = await page.locator('.g-scheda__titolo').allTextContents();
+  const voci = await page.locator('.g-elenco__titolo').allTextContents();
+  controlla('indice: testi delle pagine e domande frequenti', schede.join('|') === 'Testi delle pagine|Domande frequenti' && voci.length === 11, voci.join('|'));
+  controlla('nessuna striscia di lato', await senzaStriscia(page));
+  await premi(page.locator('.g-elenco__voce', { hasText: 'Pagina iniziale' }).first().locator('a'), telefono);
+  await page.locator('.g-testi-campo').first().waitFor();
+  const { pagine } = await apiJson(page, 'GET', 'sito/testi');
+  const home = pagine.find((p) => p.id === 'home');
+  controlla(`Pagina iniziale: ${home.testi.length} testi, ognuno con il contatore`, (await page.locator('.g-testi-campo').count()) === home.testi.length && (await page.locator('.g-testi-conta').count()) === home.testi.length);
+  controlla('«Apri la pagina» porta alla pagina', (await page.getByRole('link', { name: /Apri la pagina/ }).getAttribute('href')) === '/');
+  const titolo = casella(page.locator('.g-modulo'), 'Titolo su Google');
+  const descrizione = casella(page.locator('.g-modulo'), 'Descrizione su Google');
+  const salva = page.locator('.g-modulo button[type=submit]');
+  const partenza = home.testi.find((t) => t.id === 'home:meta.titolo').valore;
+  controlla(`il titolo di adesso: «${partenza}», contatore ${await campo(page, 'Titolo su Google').locator('.g-testi-conta').textContent()}`, (await titolo.inputValue()) === partenza);
+
+  // casi sbagliati
+  await titolo.fill('x'.repeat(61) + ' Endero');
+  controlla('troppo lungo: il contatore diventa rosso', await campo(page, 'Titolo su Google').locator('.g-testi-conta--fuori').isVisible());
+  await premi(salva, telefono);
+  controlla(`troppo lungo: «${await sbaglio(page, 'Titolo su Google')}»`, /Al più 60/.test(await sbaglio(page, 'Titolo su Google')));
+  await titolo.fill('');
+  await premi(salva, telefono);
+  controlla('vuoto: «Da riempire.»', (await sbaglio(page, 'Titolo su Google')) === 'Da riempire.');
+  await titolo.fill('Camicie su misura di prova');
+  await premi(salva, telefono);
+  await page.waitForTimeout(500);
+  controlla(`senza «Endero»: «${await sbaglio(page, 'Titolo su Google')}»`, /Endero/.test(await sbaglio(page, 'Titolo su Google')));
+  await titolo.fill('<b>Endero</b> prova');
+  await premi(salva, telefono);
+  controlla('con < >: rifiutato', /senza < e >/.test(await sbaglio(page, 'Titolo su Google')));
+  await titolo.fill(partenza);
+  await descrizione.fill('Troppo corta');
+  await premi(salva, telefono);
+  controlla(`descrizione troppo corta: «${await sbaglio(page, 'Descrizione su Google')}»`, /Almeno 70/.test(await sbaglio(page, 'Descrizione su Google')));
+  await premi(campo(page, 'Descrizione su Google').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
+  controlla('«Torna al testo di partenza» rimette il testo', (await descrizione.inputValue()) === home.testi.find((t) => t.id === 'home:meta.descrizione').partenza);
+  // un titolo uguale a quello di un'altra pagina
+  const altro = pagine.find((p) => p.id === 'su-misura').testi.find((t) => t.id === 'su-misura:meta.titolo').valore;
+  await titolo.fill(altro);
+  await premi(salva, telefono);
+  await page.waitForTimeout(500);
+  controlla(`un titolo che c'è già: «${await sbaglio(page, 'Titolo su Google')}»`, /c'è già/.test(await sbaglio(page, 'Titolo su Google')));
+
+  // Salva (doppio clic): il titolo della pagina cambia
+  await titolo.fill('Camicie su misura di prova · Endero');
+  await casella(page.locator('.g-modulo'), 'Riga sotto il titolo').fill('Una riga di prova sotto il titolo');
+  await salva.dblclick();
+  await page.waitForTimeout(1000);
+  controlla(`Salva: «${await ultimoAvviso(page)}»`, /Salvato/.test(await ultimoAvviso(page)));
+  controlla('compare «Torna al testo di partenza»', await campo(page, 'Titolo su Google').getByRole('button', { name: 'Torna al testo di partenza' }).isVisible());
+  const ok = await aspettaPagina(page, '/', (h) => titoloDi(h) === 'Camicie su misura di prova · Endero');
+  controlla('pagina iniziale: il titolo nuovo nella scheda del browser', ok, titoloDi(await html(page, '/')));
+  controlla('pagina iniziale: la riga nuova sotto il titolo', testoDi(await html(page, '/')).includes('Una riga di prova sotto il titolo'));
+  let reg = await registro(page, 'sito');
+  controlla(`registro: «${reg[0]}»`, /^Testi cambiati \(2\): Pagina iniziale · Titolo su Google, Pagina iniziale · Riga sotto il titolo$/.test(reg[0]) && !/^Testi cambiati/.test(reg[1] || ''), reg.slice(0, 2).join(' | '));
+  if (!telefono) await page.screenshot({ path: join(CARTELLA, 'sito-testi.png'), fullPage: true });
+  // indietro alla partenza
+  await premi(campo(page, 'Titolo su Google').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
+  await premi(campo(page, 'Riga sotto il titolo').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
+  await premi(salva, telefono);
+  controlla('di nuovo il testo di partenza sulla pagina', await aspettaPagina(page, '/', (h) => titoloDi(h) === partenza));
+
+  if (telefono) return;
+  // ogni testo dell'elenco arriva nella sua pagina (con l'API: uno diverso per testo)
+  const valori = {}, attese = [];
+  let n = 0;
+  for (const p of pagine) for (const t of p.testi) { n++; valori[t.id] = finto(t, n); attese.push([dovesiVede(p, t), t, valori[t.id]]); }
+  let r = await api(page, 'PUT', 'sito/testi', { valori });
+  controlla(`tutti i ${n} testi salvati insieme`, r.ok(), await r.text());
+  await aspettaPagina(page, '/', (h) => h.includes('Zeta1x'));
+  const pagineFatte = {};
+  const mancano = [];
+  for (const [indirizzo, t, v] of attese) {
+    pagineFatte[indirizzo] ||= await html(page, indirizzo);
+    const h = pagineFatte[indirizzo];
+    const visto = t.tipo === 'google_titolo' ? titoloDi(h) === v : t.tipo === 'google_descrizione' ? h.includes(`name="description" content="${v}"`) : testoDi(h).includes(v);
+    if (!visto) mancano.push(`${t.id} (${indirizzo})`);
+  }
+  controlla('ogni testo compare nella sua pagina (titoli nella scheda, descrizioni per Google, il resto in pagina)', !mancano.length, mancano.join(', '));
+  // e torna tutto com'era: i testi uguali alla partenza non restano salvati
+  const indietro = Object.fromEntries(pagine.flatMap((p) => p.testi.map((t) => [t.id, t.partenza])));
+  r = await api(page, 'PUT', 'sito/testi', { valori: indietro });
+  const dopo = await apiJson(page, 'GET', 'sito/testi');
+  controlla('tutto di nuovo come in partenza', r.ok() && dopo.pagine.every((p) => p.testi.every((t) => t.valore === t.partenza)));
+  reg = await registro(page, 'sito');
+  controlla(`registro: «${reg[0].slice(0, 60)}…»`, new RegExp(`^Testi cambiati \\(${n}\\)`).test(reg[0]));
+  await aspettaPagina(page, '/', (h) => !h.includes('Zeta'));
+}
+
+// ------------------------------------------------------------------ domande frequenti
+
+async function proveDomande(page, telefono) {
+  console.log('\ndomande frequenti');
+  await page.goto(`${BASE}/gestione/#/testi/domande/su-misura`);
+  await page.locator('.g-domande__voce').first().waitFor();
+  const partenza = (await apiJson(page, 'GET', 'sito/domande')).pagine.find((p) => p.id === 'su-misura').voci;
+  controlla(`Su misura: ${partenza.length} domande, come sulla pagina`, (await page.locator('.g-domande__voce').count()) === partenza.length);
+  controlla('la prima non sale, l\'ultima non scende', await page.locator('.g-domande__voce').first().locator('[data-su]').isDisabled() && await page.locator('.g-domande__voce').last().locator('[data-giu]').isDisabled());
+  controlla('nessuna striscia di lato', await senzaStriscia(page));
+
+  // Aggiungi: casi sbagliati, poi una buona
+  await premi(page.getByRole('button', { name: 'Aggiungi', exact: true }), telefono);
+  let f = finestra(page);
+  await f.waitFor();
+  await premi(f.locator('button[type=submit]'), telefono);
+  controlla('domanda vuota: «Da riempire.»', (await sbaglio(f, 'Domanda')) === 'Da riempire.');
+  await casella(f, 'Domanda').fill('Eh?');
+  await casella(f, 'Risposta').fill('Una risposta di prova.');
+  await premi(f.locator('button[type=submit]'), telefono);
+  await page.waitForTimeout(500);
+  controlla(`domanda troppo corta: «${await sbaglio(f, 'Domanda')}» sotto la sua casella`, /da 5 a 200/.test(await sbaglio(f, 'Domanda')));
+  await casella(f, 'Domanda').fill('Posso fare una domanda di prova?');
+  await casella(f, 'Risposta').fill('Sì: questa è la risposta di prova, che arriva subito sulla pagina.');
+  await f.locator('button[type=submit]').dblclick();
+  await page.waitForTimeout(1000);
+  controlla('Aggiungi (doppio clic): una domanda in più, in fondo', (await page.locator('.g-domande__voce').count()) === partenza.length + 1
+    && (await page.locator('.g-domande__domanda').last().textContent()) === 'Posso fare una domanda di prova?');
+  let ok = await aspettaPagina(page, '/camicie-su-misura/', (h) => h.includes('Posso fare una domanda di prova?'));
+  let h = await html(page, '/camicie-su-misura/');
+  controlla('la pagina ha la domanda nuova, e anche i dati per Google (FAQPage)', ok && (faq(h)?.mainEntity || []).some((q) => q.name === 'Posso fare una domanda di prova?'));
+
+  // ↑ con il doppio clic: sale di un posto solo
+  const ultima = page.locator('.g-domande__voce').last();
+  await ultima.locator('[data-su]').dblclick();
+  await page.waitForTimeout(1200);
+  const ordine = await page.locator('.g-domande__domanda').allTextContents();
+  controlla('↑ (doppio clic): sale di un posto', ordine[ordine.length - 2] === 'Posso fare una domanda di prova?', ordine.slice(-3).join(' | '));
+  ok = await aspettaPagina(page, '/camicie-su-misura/', (x) => {
+    const q = (faq(x)?.mainEntity || []).map((m) => m.name);
+    return q.indexOf('Posso fare una domanda di prova?') === q.length - 2;
+  });
+  controlla('anche sulla pagina e nei dati per Google è penultima', ok);
+
+  // Cambia la risposta
+  await premi(page.locator('.g-domande__voce', { hasText: 'Posso fare una domanda di prova?' }).getByRole('button', { name: 'Cambia' }), telefono);
+  f = finestra(page);
+  await f.waitFor();
+  await casella(f, 'Risposta').fill('Risposta cambiata di prova.');
+  await premi(f.locator('button[type=submit]'), telefono);
+  ok = await aspettaPagina(page, '/camicie-su-misura/', (x) => x.includes('Risposta cambiata di prova.'));
+  controlla('Cambia: la risposta nuova sulla pagina', ok);
+  // Togli, con la conferma
+  await premi(page.locator('.g-domande__voce', { hasText: 'Posso fare una domanda di prova?' }).getByRole('button', { name: 'Togli' }), telefono);
+  await page.locator('dialog.g-dialogo[open]').waitFor();
+  await premi(page.locator('dialog.g-dialogo[open]').getByRole('button', { name: 'Togli' }), telefono);
+  await page.waitForTimeout(800);
+  controlla('Togli: di nuovo quelle di partenza', (await page.locator('.g-domande__voce').count()) === partenza.length);
+  ok = await aspettaPagina(page, '/camicie-su-misura/', (x) => !x.includes('Posso fare una domanda di prova?'));
+  controlla('Togli: sparisce dalla pagina', ok);
+  let reg = await registro(page, 'sito');
+  controlla('registro: aggiunta, ordine, risposta, tolta', ['aggiunta «Posso', 'cambiato l\'ordine', 'cambiata la risposta', 'tolta «Posso'].every((x) => reg.some((f2) => f2.startsWith('Domande Su misura: ') && f2.includes(x))), reg.slice(0, 5).join(' | '));
+  // lo stesso ordine di partenza conta come «di partenza»: niente «Torna alle domande di partenza»
+  controlla('tornate uguali alla partenza: niente «Torna alle domande di partenza», niente salvato', !(await page.getByRole('button', { name: 'Torna alle domande di partenza' }).isVisible())
+    && !(await apiJson(page, 'GET', 'sito/domande')).pagine.find((p) => p.id === 'su-misura').cambiate);
+
+  if (telefono) return;
+  // le domande del configuratore hanno un link sotto una risposta: cambiando la domanda il link resta
+  await page.goto(`${BASE}/gestione/#/testi/domande/configuratore`);
+  await page.locator('.g-domande__voce').first().waitFor();
+  const conf = (await apiJson(page, 'GET', 'sito/domande')).pagine.find((p) => p.id === 'configuratore').voci;
+  const i = conf.findIndex((v) => v.link);
+  await page.locator('.g-domande__voce').nth(i).getByRole('button', { name: 'Cambia' }).click();
+  f = finestra(page);
+  await f.waitFor();
+  controlla('la finestra dice che il link resta', (await f.textContent()).includes(`resta il link «${conf[i].link.testo}»`));
+  await casella(f, 'Domanda').fill('Domanda col link, di prova?');
+  await f.locator('button[type=submit]').click();
+  ok = await aspettaPagina(page, '/camicie-su-misura/configuratore/', (x) => x.includes('Domanda col link, di prova?'));
+  h = await html(page, '/camicie-su-misura/configuratore/');
+  controlla('configuratore: la domanda cambiata, con il suo link', ok && h.includes(`href="${conf[i].link.href}"`));
+  // tutte tolte: non si può (almeno una)
+  let r = await api(page, 'PUT', 'sito/domande/configuratore', { voci: [] });
+  controlla('nessuna domanda: rifiutato', r.status() === 422);
+  r = await api(page, 'PUT', 'sito/domande/configuratore', { voci: [{ domanda: 'Un link fuori dal sito?', risposta: 'Non si può mettere.', link: { testo: 'Altrove', href: 'https://esempio.it/' } }] });
+  controlla('un link fuori dal sito: rifiutato', r.status() === 422);
+  r = await api(page, 'PUT', 'sito/domande/configuratore', { voci: Array.from({ length: 31 }, (_, k) => ({ domanda: `Domanda numero ${k}?`, risposta: 'Risposta di prova.' })) });
+  controlla('31 domande: troppe', r.status() === 422);
+  // Torna alle domande di partenza
+  await page.getByRole('button', { name: 'Torna alle domande di partenza' }).click();
+  await page.locator('dialog.g-dialogo[open]').getByRole('button', { name: 'Torna' }).click();
+  await page.waitForTimeout(800);
+  ok = await aspettaPagina(page, '/camicie-su-misura/configuratore/', (x) => !x.includes('Domanda col link, di prova?') && x.includes(conf[i].domanda.replace(/'/g, '&#39;')) || testoDi(x).includes(conf[i].domanda));
+  controlla('«Torna alle domande di partenza»: la pagina com\'era', ok && !(await page.getByRole('button', { name: 'Torna alle domande di partenza' }).isVisible()));
+  reg = await registro(page, 'sito');
+  controlla('registro: «Domande Configuratore: tornate quelle di partenza»', reg[0] === 'Domande Configuratore: tornate quelle di partenza', reg[0]);
+}
+
+// ------------------------------------------------------------------ codici sconto
+
+/** Prova un codice come il configuratore (/api/codice): vero se vale. */
+async function valePerIlSito(page, codice) {
+  const r = await page.request.post(`${BASE}/api/codice`, { headers: { Origin: BASE }, data: { codice, email: 'cliente@esempio.it' } });
+  const j = await r.json().catch(() => ({}));
+  return j.ok === true;
+}
+
+async function proveCodici(page, telefono) {
+  console.log('\ncodici sconto');
+  await page.goto(`${BASE}/gestione/#/codici`);
+  await page.locator('.g-elenco__voce').first().waitFor();
+  const riga = (c) => page.locator('.g-elenco__voce', { has: page.locator('.g-sconti-nome', { hasText: new RegExp(`^${c}$`) }) });
+  const esempio = await riga('ESEMPIO10').textContent();
+  controlla(`ESEMPIO10: «${esempio}»`, /−10%/.test(esempio) && /3 su 5/.test(esempio) && /Attivo/.test(esempio));
+  controlla('nei «Attivi» non ci sono lo scaduto e lo spento', !(await riga('SCADUTO-ESEMPIO').count()) && !(await riga('SPENTO-ESEMPIO').count()));
+  await premi(page.getByRole('tab', { name: /Non attivi/ }), telefono);
+  controlla('«Non attivi»: scaduto e spento, con la loro pillola', /Scaduto/.test(await riga('SCADUTO-ESEMPIO').textContent()) && /Spento/.test(await riga('SPENTO-ESEMPIO').textContent()));
+  await premi(page.getByRole('tab', { name: /Attivi/ }).first(), telefono);
+  controlla('EURO15-ESEMPIO: importo, scadenza e spesa minima', /−15\s€/.test(await riga('EURO15-ESEMPIO').textContent()) && /da 100\s€ di spesa/.test(await riga('EURO15-ESEMPIO').textContent()));
+  controlla('nessuna striscia di lato', await senzaStriscia(page));
+  if (!telefono) await page.screenshot({ path: join(CARTELLA, 'sito-codici.png'), fullPage: true });
+
+  // Nuovo codice: casi sbagliati
+  const nuovo = async () => { await premi(page.getByRole('button', { name: 'Nuovo codice' }), telefono); await finestra(page).waitFor(); return finestra(page); };
+  let f = await nuovo();
+  const crea = f.locator('button[type=submit]');
+  await premi(crea, telefono);
+  controlla('codice vuoto: «Da riempire.»', (await sbaglio(f, 'Codice')) === 'Da riempire.');
+  await casella(f, 'Codice').fill('ab');
+  await premi(crea, telefono);
+  controlla(`codice di 2 lettere: «${await sbaglio(f, 'Codice')}»`, /Da 3 a 24/.test(await sbaglio(f, 'Codice')));
+  await casella(f, 'Codice').fill('PROVA NUOVA');
+  controlla('il codice si scrive in maiuscolo', (await casella(f, 'Codice').inputValue()) === 'PROVA NUOVA');
+  await casella(f, 'Codice').fill('esempio10');
+  await casella(f, 'Quanto').fill('10');
+  await premi(crea, telefono);
+  await page.waitForTimeout(500);
+  controlla(`un codice che c'è già: «${await sbaglio(f, 'Codice')}»`, /c'è già/.test(await sbaglio(f, 'Codice')));
+  await premi(f.getByRole('button', { name: 'Genera un codice' }), telefono);
+  const generato = await casella(f, 'Codice').inputValue();
+  controlla(`«Genera un codice»: ${generato}`, /^[A-HJ-NP-Z2-9]{8}$/.test(generato));
+  await casella(f, 'Quanto').fill('150');
+  await premi(crea, telefono);
+  await page.waitForTimeout(500);
+  controlla(`150%: «${await sbaglio(f, 'Quanto')}»`, /Da 1 a 100/.test(await sbaglio(f, 'Quanto')));
+  await casella(f, 'Quanto').fill('');
+  await premi(crea, telefono);
+  controlla(`sconto vuoto: «${await sbaglio(f, 'Quanto')}»`, /percentuale/.test(await sbaglio(f, 'Quanto')));
+  await casella(f, 'Sconto').selectOption('importo');
+  controlla('importo fisso: la casella diventa «Quanto (€)»', /Quanto \(€\)/.test(await campo(f, 'Quanto').locator('.g-campo__etichetta').textContent()));
+  await casella(f, 'Quanto').fill('0');
+  await premi(crea, telefono);
+  await page.waitForTimeout(500);
+  controlla(`importo 0 €: «${await sbaglio(f, 'Quanto')}»`, /importo/.test(await sbaglio(f, 'Quanto')));
+  await casella(f, 'Quanto').fill('5000');
+  await premi(crea, telefono);
+  await page.waitForTimeout(500);
+  controlla(`importo 5.000 €: «${await sbaglio(f, 'Quanto')}»`, /1\.?000/.test(await sbaglio(f, 'Quanto')));
+  await casella(f, 'Quanto').fill('12,50');
+  await casella(f, 'Usi in tutto').fill('-3');
+  await premi(crea, telefono);
+  await page.waitForTimeout(500);
+  controlla(`usi -3: «${await sbaglio(f, 'Usi in tutto')}»`, /numero intero/.test(await sbaglio(f, 'Usi in tutto')));
+  await casella(f, 'Usi in tutto').fill('3');
+  await casella(f, 'Spesa minima').fill('tanti');
+  await premi(crea, telefono);
+  await page.waitForTimeout(500);
+  controlla(`spesa minima «tanti»: «${await sbaglio(f, 'Spesa minima')}»`, /importo/.test(await sbaglio(f, 'Spesa minima')));
+  await casella(f, 'Spesa minima').fill('50');
+  await casella(f, 'Vale fino al').fill(giorno(-1));
+  await premi(crea, telefono);
+  await page.waitForTimeout(500);
+  controlla(`scadenza ieri: «${await sbaglio(f, 'Vale fino al')}»`, /già passato/.test(await sbaglio(f, 'Vale fino al')));
+  await casella(f, 'Vale fino al').fill(giorno(30));
+  await premi(campo(f, 'Uno per cliente').locator('[role=switch]'), telefono);
+  await casella(f, 'Nota').fill('Creato dalla prova');
+  await crea.dblclick();
+  await page.waitForTimeout(1200);
+  controlla('Crea (doppio clic): la finestra si chiude, nessun errore', !(await finestra(page).isVisible()) && !(await page.locator('.g-avviso--errore').count()));
+  const lista = await apiJson(page, 'GET', 'codici');
+  const k = lista.codici.find((x) => x.codice === generato);
+  controlla('creato com\'era scritto', k && k.tipo === 'importo' && k.valore === 1250 && k.usi_massimi === 3 && k.spesa_minima === 5000 && k.uno_per_cliente && k.scadenza === giorno(30) && k.nota === 'Creato dalla prova', JSON.stringify(k));
+  controlla('una volta sola', lista.codici.filter((x) => x.codice === generato).length === 1);
+  const testo = await riga(generato).textContent();
+  controlla(`nell'elenco: «${testo}»`, /−12,50\s€/.test(testo) && /uno per cliente/.test(testo) && /0 su 3/.test(testo));
+  // il sito lo accetta
+  controlla('il configuratore lo accetta (/api/codice)', await valePerIlSito(page, generato));
+
+  // Cambia: da importo a percentuale serve il valore nuovo
+  await premi(riga(generato).locator('.g-elenco__tocca'), telefono);
+  f = finestra(page);
+  await f.waitFor();
+  controlla('la finestra del codice: stato, usi, Spegni e Togli', (await f.textContent()).includes('0 ordini pagati') && await f.getByRole('button', { name: 'Spegni' }).isVisible() && await f.getByRole('button', { name: 'Togli' }).isVisible());
+  controlla('la casella ha l\'importo scritto all\'italiana', (await casella(f, 'Quanto').inputValue()) === '12,50');
+  await casella(f, 'Sconto').selectOption('percento');
+  controlla('cambiando tipo la casella si svuota', (await casella(f, 'Quanto').inputValue()) === '');
+  await casella(f, 'Quanto').fill('20');
+  await premi(f.locator('button[type=submit]'), telefono);
+  await page.waitForTimeout(900);
+  controlla('Salva: −20% nell\'elenco', /−20%/.test(await riga(generato).textContent()));
+  let reg = await registro(page, 'codice');
+  controlla(`registro: «${reg[0]}»`, reg[0] === `Codice ${generato}: sconto −12,50 € → −20%`);
+  // niente di cambiato
+  await premi(riga(generato).locator('.g-elenco__tocca'), telefono);
+  await finestra(page).waitFor();
+  await premi(finestra(page).locator('button[type=submit]'), telefono);
+  await page.waitForTimeout(600);
+  controlla('Salva senza cambiare: «Niente da salvare»', /Niente da salvare/.test(await ultimoAvviso(page)));
+  // Spegni: il sito non lo accetta più; Riaccendi
+  await premi(riga(generato).locator('.g-elenco__tocca'), telefono);
+  await finestra(page).waitFor();
+  await premi(finestra(page).getByRole('button', { name: 'Spegni' }), telefono);
+  await page.waitForTimeout(900);
+  await premi(page.getByRole('tab', { name: /Tutti/ }), telefono);
+  controlla('Spegni: «Spento» nell\'elenco', /Spento/.test(await riga(generato).textContent()));
+  controlla('Spegni: il configuratore non lo accetta più', !(await valePerIlSito(page, generato)));
+  await premi(riga(generato).locator('.g-elenco__tocca'), telefono);
+  await finestra(page).waitFor();
+  await premi(finestra(page).getByRole('button', { name: 'Riaccendi' }), telefono);
+  await page.waitForTimeout(900);
+  controlla('Riaccendi: di nuovo attivo e accettato', /Attivo/.test(await riga(generato).textContent()) && await valePerIlSito(page, generato));
+  // Togli (mai usato): sparisce
+  await premi(riga(generato).locator('.g-elenco__tocca'), telefono);
+  await finestra(page).waitFor();
+  await premi(finestra(page).getByRole('button', { name: 'Togli' }), telefono);
+  await page.locator('dialog.g-dialogo[open]').waitFor();
+  await premi(page.locator('dialog.g-dialogo[open]').getByRole('button', { name: 'Togli' }), telefono);
+  await page.waitForTimeout(900);
+  controlla('Togli: sparito', !(await riga(generato).count()) && !(await apiJson(page, 'GET', 'codici')).codici.some((x) => x.codice === generato));
+  // un codice già usato: niente «Togli»; con l'API si spegne
+  await premi(riga('ESEMPIO10').locator('.g-elenco__tocca'), telefono);
+  f = finestra(page);
+  await f.waitFor();
+  const sch = await f.textContent();
+  controlla('ESEMPIO10: «2 ordini pagati · 1 di prova», senza «Togli»', sch.includes('2 ordini pagati') && sch.includes('1 di prova') && !(await f.getByRole('button', { name: 'Togli' }).count()) && sch.includes('si può spegnere, non togliere'), sch.slice(0, 200));
+  if (!telefono) { await page.waitForTimeout(400); await page.screenshot({ path: join(CARTELLA, 'sito-codice.png') }); }
+  await premi(f.getByRole('button', { name: 'Chiudi' }), telefono);
+  let r = await api(page, 'DELETE', 'codici/ESEMPIO10');
+  let j = await r.json();
+  controlla('ESEMPIO10 tolto con l\'API: spento, non tolto', j.spento === true && (await apiJson(page, 'GET', 'codici')).codici.some((x) => x.codice === 'ESEMPIO10' && !x.attivo));
+  r = await api(page, 'PATCH', 'codici/ESEMPIO10', { attivo: true });
+  controlla('… e si riaccende', r.ok());
+  // altri casi dall'API
+  r = await api(page, 'POST', 'codici', { codice: 'TROPPOLUNGO-1234567890ABCD', tipo: 'percento', valore: 10 });
+  controlla('codice di 26 caratteri: rifiutato', r.status() === 422);
+  r = await api(page, 'POST', 'codici', { codice: 'STRANO<>', tipo: 'percento', valore: 10 });
+  controlla('codice con < >: rifiutato', r.status() === 422);
+  r = await api(page, 'POST', 'codici', { codice: 'TIPO-STRANO', tipo: 'regalo', valore: 10 });
+  controlla('tipo sconosciuto: rifiutato', r.status() === 422);
+  r = await api(page, 'POST', 'codici', { codice: 'SPEDIZIONE-PROVA', tipo: 'spedizione', valore: 99 });
+  j = await r.json();
+  controlla('spedizione gratuita: il valore non conta (0)', r.ok() && j.codice?.valore === 0);
+  await api(page, 'DELETE', 'codici/SPEDIZIONE-PROVA');
+  reg = await registro(page, 'codice');
+  controlla('registro dei codici: creato, cambiato, spento, riacceso, tolto', [`Codice creato: ${generato}`, `Codice ${generato}: spento`, `Codice ${generato}: riacceso`, `Codice tolto: ${generato}`].every((x) => reg.some((y) => y.startsWith(x))), reg.slice(0, 8).join(' | '));
+}
+
+// ------------------------------------------------------------------ via
+
+(async () => {
+  await provePure();
+  const browser = await chromium.launch();
+  // (in italiano, come chi lo usa: le caselle delle ore a 24 ore)
+  for (const [formato, opzioni] of [['computer', { viewport: { width: 1366, height: 800 }, locale: 'it-IT' }], ['telefono', { ...devices['iPhone 14'], locale: 'it-IT' }]]) {
+    const telefono = formato === 'telefono';
+    console.log(`\n=== ${formato}`);
+    const contesto = await browser.newContext(opzioni);
+    contesto.setDefaultTimeout(8000);
+    const page = await contesto.newPage();
+    const errori = [];
+    page.on('pageerror', (e) => errori.push(String(e)));
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of (401|404|422)/.test(m.text())) errori.push(m.text()); });
+    await entra(page);
+    for (const prova of [proveAzienda, proveOrari, proveChiusure, proveTesti, proveDomande, proveCodici]) {
+      try { await prova(page, telefono); } catch (e) { controlla(`${prova.name}: si è fermata`, false, e.stack || e); }
+    }
+    if (telefono) {
+      // le schermate sul telefono: niente strisce di lato, il tasto Salva in vista sopra la barra
+      for (const indirizzo of ['sito', 'testi', 'testi/home', 'testi/domande/rivenditori', 'codici']) {
+        await page.goto(`${BASE}/gestione/#/${indirizzo}`);
+        await page.waitForTimeout(900);
+        controlla(`telefono, #/${indirizzo}: nessuna striscia di lato`, await senzaStriscia(page));
+        await page.screenshot({ path: join(CARTELLA, `sito-telefono-${indirizzo.replace(/\//g, '-')}.png`), fullPage: true });
+      }
+      await page.goto(`${BASE}/gestione/#/testi/home`);
+      await page.locator('.g-testi-campo').first().waitFor();
+      const tasto = page.locator('.g-modulo__tasti button[type=submit]');
+      const box = await tasto.boundingBox();
+      const barra = await page.locator('.g-barra').boundingBox();
+      controlla('telefono: «Salva» in vista sopra la barra in basso', box && barra && box.y + box.height <= barra.y + 1 && box.y > 0, JSON.stringify({ box, barra }));
+      await page.goto(`${BASE}/gestione/#/codici`);
+      await page.locator('.g-elenco__voce').first().waitFor();
+      await page.getByRole('button', { name: 'Nuovo codice' }).tap();
+      await finestra(page).waitFor();
+      const fb = await finestra(page).boundingBox();
+      controlla('telefono: la finestra prende tutta la larghezza', fb && fb.width >= 380, JSON.stringify(fb));
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(CARTELLA, 'sito-telefono-nuovo-codice.png') });
+      await finestra(page).getByRole('button', { name: 'Chiudi' }).tap();
+    }
+    controlla('nessun errore nella console', !errori.length, errori.join(' | '));
+    await contesto.close();
+  }
+  await browser.close();
+  console.log(`\n${passati} controlli passati, ${falliti} falliti`);
+  process.exit(falliti ? 1 : 0);
+})();

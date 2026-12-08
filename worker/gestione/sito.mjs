@@ -4,7 +4,8 @@
 // (applica-sito.mjs). Ciò che non è salvato vale come nei testi del sito (contenuti/it).
 //
 //   GET    /gestione/api/sito                      → { azienda, partenza, orari: { settimana }, chiusure, oggi }
-//   PUT    /gestione/api/sito/azienda              { ragione_sociale, partita_iva, via, cap, citta, provincia, whatsapp, email, instagram }
+//   PUT    /gestione/api/sito/azienda              { ragione_sociale, partita_iva, via, cap, citta, provincia, whatsapp, email, instagram, prova? }
+//                                                  (con prova: true solo il controllo → { cambi: [{ campo, nome, prima, dopo }] })
 //   PUT    /gestione/api/sito/orari                { settimana: { lun: [{ apre, chiude }], … } }
 //   POST   /gestione/api/sito/chiusure             { dal, al, frase }
 //   PUT    /gestione/api/sito/chiusure/<id>        { dal, al, frase }
@@ -74,6 +75,8 @@ async function salvaAzienda(r) {
   const prima = await aziendaAttuale(env);
   const dopo = x.valori;
   const cambiati = CAMPI_AZIENDA.filter((k) => (prima[k] || '') !== (dopo[k] || ''));
+  // { prova: true }: solo il controllo, e il prima e dopo da far confermare (niente si salva)
+  if (d.prova) return json({ ok: true, prova: true, cambi: cambiati.map((k) => ({ campo: k, nome: NOMI_AZIENDA[k], prima: prima[k] || '', dopo: dopo[k] || '' })), azienda: dopo });
   if (!cambiati.length) return json({ ok: true, cambiati: 0 });
   await scriviImpostazione(env, 'azienda', dopo, r.gestore.email);
   // i testi e le domande scritti a mano nominano l'azienda di prima: si aggiornano anche loro
@@ -307,7 +310,7 @@ async function domande(r, id) {
     await scriviImpostazione(env, 'domande', nuove, r.gestore.email);
     await r.tocca();
     await r.registra({ cosa: 'sito', rif: `domande:${id}`, frase: `Domande ${pagina.nome}: ${cosaCambia(prima, x.voci)}`, prima, dopo: x.voci });
-    return json({ ok: true, voci: x.voci, cambiati: 1 });
+    return json({ ok: true, voci: x.voci, cambiati: 1, cambiate: !!nuove[id] });
   }
   if (metodo === 'DELETE') {
     if (!salvate[id]) return json({ ok: true, voci: prima, cambiati: 0 });
