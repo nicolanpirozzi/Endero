@@ -759,7 +759,7 @@
         },
         {
           "id": "sette",
-          "nome": "Spedizione",
+          "nome": "Spedizione in Italia",
           "dettaglio": "7 giorni lavorativi",
           "giorni": 7,
           "prezzo": 15,
@@ -768,7 +768,7 @@
         },
         {
           "id": "cinque",
-          "nome": "Spedizione",
+          "nome": "Spedizione in Italia",
           "dettaglio": "5 giorni lavorativi",
           "giorni": 5,
           "prezzo": 30,
@@ -831,7 +831,7 @@
             "completa": "shipping address-level1",
             "massimo": 30,
             "stretto": true,
-            "aiuto": "La sigla, per esempio NA."
+            "aiuto": "Solo in Italia: la sigla, per esempio NA."
           },
           {
             "nome": "note_consegna",
@@ -912,7 +912,9 @@
           "minimo": "Questo codice vale da {minimo} di spesa.",
           "troppi": "Troppi tentativi: riprova tra qualche minuto.",
           "rete": "Non siamo riusciti a controllare il codice. Riprova.",
-          "totale": "Questo codice non si può usare su questo ordine: scrivici su WhatsApp."
+          "totale": "Questo codice non si può usare su questo ordine: scrivici su WhatsApp.",
+          "aumenta": "Con questo codice la spesa scende sotto la soglia della spedizione gratuita: senza codice paghi meno.",
+          "inutile": "Su questo ordine il codice non fa risparmiare: il totale resta lo stesso."
         }
       }
     },

@@ -49,7 +49,6 @@ CREATE TABLE IF NOT EXISTS ordini (
 
 CREATE INDEX IF NOT EXISTS ordini_per_data ON ordini (creato DESC);
 CREATE INDEX IF NOT EXISTS ordini_per_stato ON ordini (stato, creato);
-CREATE INDEX IF NOT EXISTS ordini_per_codice ON ordini (codice, stato, creato);
 
 -- Le miniature delle camicie di un ordine (src/configuratore/miniatura.js), una per camicia: JPEG in base64, allegate
 -- alle email dell'ordine e tolte appena partite; quelle di un ordine non pagato vanno via dopo un giorno
@@ -85,3 +84,7 @@ CREATE TABLE IF NOT EXISTS tentativi (
   n        INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (chiave, finestra)
 );
+
+-- In fondo: su un database di prima di db/codici.sql la colonna `codice` non c'è e questa riga si ferma con un errore
+-- (le tabelle sopra sono già fatte). Lì si lancia db/codici.sql, che aggiunge colonne e indice.
+CREATE INDEX IF NOT EXISTS ordini_per_codice ON ordini (codice, stato, creato);

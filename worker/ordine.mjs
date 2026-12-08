@@ -44,8 +44,8 @@ import { controllaOrdine, ordinePulito, ordineDiOggi, conti as contiDi, euro, MI
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
-import { ORDINI_GIORNI, dimentica, pulisciOrdini, chiaveEmail } from './conservazione.mjs';
-import { leggiCodice, dimenticaTentativi, troppiTentativi, prenotaCodice, codiceScaduto, PAGA_ENTRO } from './codici.mjs';
+import { ORDINI_GIORNI, dimentica, pulisciOrdini } from './conservazione.mjs';
+import { leggiCodice, dimenticaTentativi, troppiTentativi, prenotaCodice, liberaVecchi, chiaveCliente, codiceScaduto, pagamentoDiProva, PAGA_ENTRO } from './codici.mjs';
 
 const S = configuratore.scheda;
 /** Gli id dei tessuti che esistono: un tessuto che non è nel catalogo non si ordina. */
@@ -300,7 +300,7 @@ export function sessioneStripe(ordine, { id, numero, origine, scade = 0 }) {
     const modo = S.spedizione.opzioni.find((s) => s.id === ordine.spedizione.modo);
     p.set(`line_items[${k}][price_data][currency]`, 'eur');
     p.set(`line_items[${k}][price_data][unit_amount]`, String(c.spedizione));
-    p.set(`line_items[${k}][price_data][product_data][name]`, `Spedizione${modo?.dettaglio ? ` · ${modo.dettaglio}` : ''}`);
+    p.set(`line_items[${k}][price_data][product_data][name]`, `${modo?.nome || 'Spedizione'}${modo?.dettaglio ? ` · ${modo.dettaglio}` : ''}`);
     p.set(`line_items[${k}][quantity]`, '1');
   }
   p.set('customer_email', ordine.cliente.email);
@@ -315,6 +315,18 @@ export function sessioneStripe(ordine, { id, numero, origine, scade = 0 }) {
 }
 
 /** Apre la pagina di pagamento. Restituisce { id, url } o lancia un errore. */
+/** Chiude una pagina di pagamento di Stripe ancora aperta: vero se ora non si può più pagare. */
+async function chiudiPagamento(env, sessione) {
+  if (!env.STRIPE_SECRET_KEY || !/^cs_[A-Za-z0-9_]+$/.test(String(sessione))) return false;
+  try {
+    const r = await fetch(`${stripeBase(env)}/v1/checkout/sessions/${sessione}/expire`, { method: 'POST', headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` } });
+    const dati = await r.json().catch(() => ({}));
+    return r.ok && dati.status === 'expired';
+  } catch {
+    return false;
+  }
+}
+
 async function apriPagamento(env, corpo, id) {
   const risposta = await fetch(`${stripeBase(env)}/v1/checkout/sessions`, {
     method: 'POST',
@@ -415,7 +427,7 @@ export async function ordine(request, env, ctx) {
     if (x.errore === 'rete') return sbaglio(503, senzaSegnaposto(T.errore));
     if (!frase) {
       const prova = contiDi(d, { adesso, codice: x.codice });
-      if (prova.codice?.applicato === false) frase = prova.codice.motivo === 'totale' ? KC.errori.totale : KC.errori.minimo.replace('{minimo}', euro(prova.codice.minimo));
+      if (prova.codice?.applicato === false) frase = prova.codice.motivo === 'minimo' ? KC.errori.minimo.replace('{minimo}', euro(prova.codice.minimo)) : KC.errori[prova.codice.motivo] || KC.errori.non_valido;
     }
     if (frase) return noCodice(frase);
     codice = x.codice;
@@ -461,11 +473,15 @@ export async function ordine(request, env, ctx) {
   // annulla e il cliente vede il perché, con il totale senza codice. Senza codice si scrive solo chi ordina, a parte come
   // il gettone: su un database senza la colonna (db/codici.sql non ancora lanciato) l'ordine va avanti
   const usato = o.conti.codice && o.conti.codice.applicato !== false ? o.conti.codice.codice : '';
+  const chi = chiaveCliente(o.cliente.email);
   const annulla = () => env.DB.prepare("UPDATE ordini SET stato = 'annullato', aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(id).run().catch(() => {});
   if (usato) {
     let preso = false;
     try {
-      preso = await prenotaCodice(env, id, usato, chiaveEmail(o.cliente.email));
+      // i suoi ordini con questo codice lasciati da pagare (tornando indietro dal pagamento) si annullano: il codice
+      // torna suo. Se non riesce, l'ordine nuovo va avanti lo stesso e il conto dirà se il codice è ancora libero
+      await liberaVecchi(env, usato, chi, { scadi: (sessione) => chiudiPagamento(env, sessione) }).catch((errore) => console.error('ordini vecchi non liberati', numero, String(errore?.message || errore)));
+      preso = await prenotaCodice(env, id, usato, chi);
     } catch (errore) {
       console.error('codice dell\'ordine non salvato', numero, String(errore?.message || errore));
       await annulla();
@@ -473,12 +489,12 @@ export async function ordine(request, env, ctx) {
     }
     if (!preso) {
       await annulla();
-      const x = await leggiCodice(env, usato, { email: o.cliente.email, adesso });
+      const x = await leggiCodice(env, usato, { email: o.cliente.email, adesso, cliente: true });
       return noCodice(KC.errori[x.errore] || KC.errori.esaurito);
     }
   } else {
     try {
-      await env.DB.prepare('UPDATE ordini SET chiave_email = ? WHERE id = ?').bind(chiaveEmail(o.cliente.email), id).run();
+      await env.DB.prepare('UPDATE ordini SET chiave_email = ? WHERE id = ?').bind(chi, id).run();
     } catch (errore) {
       console.error('cliente dell\'ordine non salvato', numero, String(errore?.message || errore));
     }
@@ -560,7 +576,7 @@ export async function firmaValida(corpo, intestazione, segreto, adesso = Date.no
 }
 
 /** Il pagamento di prova: chiesto con PAGAMENTO_PROVA = "1", e solo finché non c'è la chiave di Stripe. */
-export const pagamentoDiProva = (env) => !env.STRIPE_SECRET_KEY && String(env.PAGAMENTO_PROVA || '') === '1';
+export { pagamentoDiProva };
 
 /** Il pagamento è acceso: ci sono il database, le email e chi le riceve, e le chiavi di Stripe (anche quella del
  *  webhook) o il pagamento di prova. */
@@ -593,11 +609,13 @@ export async function stripe(request, env, ctx) {
     return json({ ricevuto: true });
   }
   const pagatoCentesimi = Number.isInteger(s.amount_total) ? s.amount_total : null;
-  // da pagare → pagato, una volta sola: un evento ripetuto non trova più nulla da cambiare
+  // da pagare → pagato, una volta sola: un evento ripetuto non trova più nulla da cambiare. Anche un ordine annullato
+  // (non dovrebbe succedere: si annulla solo chiudendo prima la sua pagina di Stripe): il cliente ha pagato, e l'ordine
+  // deve arrivare a Endero
   await env.DB.prepare(
     `UPDATE ordini SET stato = 'pagato', pagato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
        pagamento = ?, pagato_centesimi = ?, email_pagamento = ?
-     WHERE id = ? AND stato = 'da_pagare'`
+     WHERE id = ? AND stato IN ('da_pagare', 'annullato')`
   ).bind(String(s.payment_intent || s.id || '').slice(0, 255), pagatoCentesimi, testo(s.customer_details?.email, 160), id).run();
   const riga = await env.DB.prepare('SELECT * FROM ordini WHERE id = ?').bind(id).first();
   if (!riga) {

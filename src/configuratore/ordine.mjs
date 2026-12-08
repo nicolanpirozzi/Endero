@@ -112,6 +112,7 @@ const FUORI = {
   FI: ['22'],                            // Åland
   DE: ['78266', '27498'],                // Büsingen, Helgoland
   GR: ['63086'],                         // Monte Athos
+  DK: ['39'],                            // Groenlandia (le Fær Øer hanno tre cifre e non passano già)
   IT: ['23041', '22061', '4789', '00120'], // Livigno, Campione d'Italia, San Marino, Città del Vaticano
 };
 /** Il CAP come si scrive: maiuscole, uno spazio solo tra i pezzi. */
@@ -209,8 +210,11 @@ export const sogliaGratis = (modo) => (ZONE[modo?.zona]?.gratis_da ?? ZONE.itali
  *   sconto      { percento, promo, importo }: lo sconto per quantità o della Promo (importo: quanto toglie)
  *   percento    lo sconto in percentuale sulle camicie, codice compreso (quello che si scrive accanto al prezzo)
  *   codice      il codice sconto applicato, o null: { codice, tipo, valore, importo (quanto toglie dalle camicie),
- *               spedizione (vero se rende gratuita la spedizione) }; se c'era ma la spesa non arriva al suo minimo,
- *               { codice, …, applicato: false, minimo }
+ *               spedizione (vero se rende gratuita la spedizione) }; se c'era ma non vale per questo ordine,
+ *               { codice, …, applicato: false, minimo, motivo }: 'minimo' (la spesa non arriva al suo minimo),
+ *               'totale' (si pagherebbe meno di 50 centesimi), 'aumenta' (con il codice la spesa scende sotto la
+ *               soglia della spedizione gratuita e si paga di più), 'inutile' (non toglie niente: la spedizione
+ *               gratuita con il ritiro, o quando è già gratis)
  *   pieno       le camicie a listino; capi: le camicie scontate; risparmio: la differenza
  *   spedizione, gratis, totale
  * `codice` è il codice letto dal Worker: { codice, tipo: 'percento'|'importo'|'spedizione', valore (percento, o
@@ -247,8 +251,15 @@ export function conti(d, { adesso = Date.now(), codice = null } = {}) {
   const spedizione = modo ? (gratis ? 0 : modo.prezzo * 100) : null;
   // un codice che porterebbe il totale sotto il minimo che si paga con carta (Stripe: 50 centesimi) non vale per questo
   // ordine: i conti tornano quelli senza codice, e il codice dice perché
-  if (applicato && capi + (spedizione || 0) < MINIMO_PAGAMENTO) {
-    return { ...conti(d, { adesso }), codice: { codice: codice.codice, tipo: codice.tipo, valore: codice.valore, importo: 0, spedizione: false, applicato: false, minimo, motivo: 'totale' } };
+  const no = (motivo, senza = conti(d, { adesso })) => ({ ...senza, codice: { codice: codice.codice, tipo: codice.tipo, valore: codice.valore, importo: 0, spedizione: false, applicato: false, minimo, motivo } });
+  if (applicato && capi + (spedizione || 0) < MINIMO_PAGAMENTO) return no('totale');
+  // un codice si applica solo se fa risparmiare: uno sconto che porta la spesa sotto la soglia della spedizione
+  // gratuita farebbe pagare di più, e un codice di spedizione gratuita con il ritiro, o con la spedizione già gratis,
+  // non toglie niente e si consumerebbe lo stesso (revisione del 2026-12-08; le soglie restano dopo tutti gli sconti,
+  // come ha scelto il proprietario). Finché non si è scelto come avere le camicie, il confronto aspetta
+  if (applicato && spedizione !== null) {
+    const senza = conti(d, { adesso });
+    if (capi + spedizione >= senza.totale) return no(capi + spedizione > senza.totale ? 'aumenta' : 'inutile', senza);
   }
   const daCodice = !valido ? null : applicato
     ? { codice: codice.codice, tipo: codice.tipo, valore: codice.valore, importo: primaDelCodice - capi, spedizione: spedizioneGratis }

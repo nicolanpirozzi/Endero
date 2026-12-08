@@ -1604,7 +1604,8 @@ html:not(.js) .scegli {
 }
 
 .codice__togli {
-  padding: 6px 0;
+  min-height: 44px;
+  padding: 6px 4px;
   color: var(--tenue);
 }
 
@@ -1647,9 +1648,11 @@ html:not(.js) .scegli {
 }
 
 .codice__fatto {
+  min-width: 0;
   margin: 0;
   font-size: 0.875rem;
   color: #c9f2d4;
+  overflow-wrap: anywhere;
 }
 
 .codice__fatto span {
@@ -1784,7 +1787,9 @@ html:not(.js) .conti {
 }
 
 .conti__riga dt {
+  min-width: 0;
   color: var(--tenue);
+  overflow-wrap: anywhere;
 }
 
 .conti__riga dd {

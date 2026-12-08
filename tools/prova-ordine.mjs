@@ -295,7 +295,7 @@ for (const [paese, cap] of [['AT', '1010'], ['FR', '75001'], ['NL', '1012 AB'], 
 for (const [paese, cap] of [['AT', '10100'], ['FR', '7500'], ['NL', '1012'], ['DE', 'ABCDE'], ['IT', '8010'], ['IE', '12345'], ['PT', '1000']]) {
   controlla(`CAP ${paese} «${cap}» non va`, capGiusto(cap, PAESI.find((p) => p.id === paese)) === 'forma');
 }
-for (const [paese, cap, dove] of [['ES', '35001', 'Canarie'], ['ES', '51001', 'Ceuta'], ['FR', '97400', 'Riunione'], ['FI', '22100', 'Åland'], ['IT', '23041', 'Livigno'], ['IT', '22061', 'Campione d\'Italia'], ['IT', '47890', 'San Marino'], ['IT', '00120', 'Vaticano'], ['DE', '78266', 'Büsingen']]) {
+for (const [paese, cap, dove] of [['ES', '35001', 'Canarie'], ['ES', '51001', 'Ceuta'], ['FR', '97400', 'Riunione'], ['FI', '22100', 'Åland'], ['IT', '23041', 'Livigno'], ['IT', '22061', 'Campione d\'Italia'], ['IT', '47890', 'San Marino'], ['IT', '00120', 'Vaticano'], ['DE', '78266', 'Büsingen'], ['DK', '3900', 'Groenlandia']]) {
   controlla(`CAP ${paese} ${cap} (${dove}): non ci si spedisce`, capGiusto(cap, PAESI.find((p) => p.id === paese)) === 'fuori');
 }
 controlla('CAP di Madrid e di Napoli: ci si spedisce', capGiusto('28001', PAESI.find((p) => p.id === 'ES')) === '' && capGiusto('80014', PAESI[0]) === '');
@@ -336,6 +336,16 @@ c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: COD('importo', 1
 controlla('un codice che porta il totale a 0 € (ritiro) non vale: motivo «totale»', c.codice.applicato === false && c.codice.motivo === 'totale' && c.totale === 8000 && MINIMO_PAGAMENTO === 50, JSON.stringify(c));
 c = conti(ordineCon(SPEDIRE, { quantita: '1', spedizione: 'sette' }), { adesso: DOPO, codice: COD('importo', 10000) });
 controlla('… con la spedizione da pagare il totale resta sopra: vale, camicie a 0 e 15 € di consegna', c.codice.applicato !== false && c.capi === 0 && c.spedizione === 1500 && c.totale === 1500, JSON.stringify(c));
+c = conti(ordineCon(SPEDIRE, UNA[0], { quantita: '2', spedizione: 'sette' }), { adesso: DOPO, codice: COD('importo', 500) });
+controlla('un codice che fa perdere la spedizione gratis e fa pagare di più non vale: motivo «aumenta»', c.codice.applicato === false && c.codice.motivo === 'aumenta' && c.totale === 20000 && c.spedizione === 0, JSON.stringify(c));
+c = conti(ordineCon(SPEDIRE, UNA[0], { quantita: '2', spedizione: 'sette' }), { adesso: DOPO, codice: COD('importo', 1500) });
+controlla('… se il codice vale quanto la spedizione persa, non fa risparmiare: motivo «inutile»', c.codice.applicato === false && c.codice.motivo === 'inutile' && c.totale === 20000, JSON.stringify(c));
+c = conti(ordineCon(SPEDIRE, UNA[0], { quantita: '2', spedizione: 'sette' }), { adesso: DOPO, codice: COD('importo', 2000) });
+controlla('… se il codice vale più della spedizione persa, vale: 195 € + 15 € di consegna', c.codice.applicato !== false && c.capi === 18000 && c.spedizione === 1500 && c.totale === 19500, JSON.stringify(c));
+c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: COD('spedizione', 0) });
+controlla('codice di spedizione gratuita con il ritiro: non fa risparmiare, motivo «inutile»', c.codice.applicato === false && c.codice.motivo === 'inutile' && c.totale === 8000, JSON.stringify(c));
+c = conti(ordineCon(SPEDIRE, UNA[0], { quantita: '2', spedizione: 'sette' }), { adesso: DOPO, codice: COD('spedizione', 0) });
+controlla('… e con la spedizione già gratis da 200 €: «inutile»', c.codice.applicato === false && c.codice.motivo === 'inutile' && c.totale === 20000, JSON.stringify(c));
 c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: { codice: 'X', tipo: 'inventato', valore: 50 } });
 controlla('un tipo inventato non tocca i conti', c.codice === null && c.totale === 8000, JSON.stringify(c));
 c = conti(ordineCon({ quantita: '1' }), { adesso: DOPO, codice: COD('percento', 250) });

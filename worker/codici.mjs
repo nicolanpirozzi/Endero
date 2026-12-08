@@ -8,17 +8,20 @@
 // pagina di Stripe scade, quella di prova si rifiuta), un poco meno di PRENOTATO: un ordine che non conta più non si
 // può più pagare (revisione del 2026-12-08: con la pagina di Stripe aperta un giorno intero, la stessa email usava
 // due volte un codice «uno per cliente»). E l'ordine prende il codice con una scrittura sola che riconta gli usi
-// (prenotaCodice): due ordini mandati insieme non lo usano due volte. Il conto dei soldi lo fa
-// src/configuratore/ordine.mjs (conti), uguale in pagina e qui: questo modulo dice solo se il codice c'è e vale, e
-// com'è fatto.
+// (prenotaCodice): due ordini mandati insieme non lo usano due volte. Gli ordini ancora da pagare dello stesso cliente
+// con lo stesso codice (lasciati tornando indietro dalla pagina di pagamento) si annullano, chiudendo prima la loro
+// pagina di Stripe: così il codice torna suo (liberaVecchi). Gli ordini del pagamento di prova contano come usi solo
+// finché il sito è in prova: con Stripe vero, no. Il conto dei soldi lo fa src/configuratore/ordine.mjs (conti), uguale
+// in pagina e qui: questo modulo dice solo se il codice c'è e vale, e com'è fatto.
 //
 // POST /api/codice { codice, email } → { ok: true, codice: { codice, tipo, valore, minimo } } oppure { ok: false, errore }
-// (errore: non_valido, scaduto, esaurito, usato, troppi, rete). Senza antispam: per non provarli tutti a raffica, al più
-// TENTATIVI prove ogni dieci minuti dallo stesso indirizzo di rete (tabella `tentativi`, che il cron svuota).
+// (errore: non_valido, scaduto, esaurito, troppi, rete). «Un uso per cliente» si guarda solo con l'ordine, dopo
+// l'antispam: qui direbbe a chiunque se un indirizzo email ha già ordinato (revisione del 2026-12-08). Senza antispam:
+// per non provarli tutti a raffica, al più TENTATIVI prove ogni dieci minuti dallo stesso indirizzo di rete (tabella
+// `tentativi`, che il cron svuota); le prove fatte con l'ordine contano anche loro.
 
 import { normaleCodice, FORMA_CODICE } from '../src/configuratore/ordine.mjs';
 import { oggiInItalia } from '../src/controlli.mjs';
-import { chiaveEmail } from './conservazione.mjs';
 
 export const TIPI_CODICE = ['percento', 'importo', 'spedizione'];
 const PRENOTATO = '45 minutes';       // un ordine da pagare tiene il suo codice per tre quarti d'ora
@@ -29,15 +32,37 @@ const PESO_MASSIMO = 2048;
 const BASE = { 'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' };
 const json = (dati, status = 200) => Response.json(dati, { status, headers: BASE });
 
-/** Gli usi di un codice che contano: ordini pagati, o da pagare aperti da poco. `p`: il nome della tabella. */
-const conta = (p = '') => `(${p}stato = 'pagato' OR (${p}stato = 'da_pagare' AND ${p}creato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRENOTATO}')))`;
-const USI = `codice = ? AND ${conta()}`;
+/** Il pagamento di prova (worker/ordine.mjs): acceso senza la chiave di Stripe e con PAGAMENTO_PROVA = "1". */
+export const pagamentoDiProva = (env) => !env.STRIPE_SECRET_KEY && String(env.PAGAMENTO_PROVA || '') === '1';
+
+/**
+ * Chi usa un codice, per «un uso per cliente»: l'email in minuscolo, senza la parte dopo il «+» (mario+2@… arriva
+ * nella stessa casella di mario@…) e, per Gmail, senza i punti (mario.rossi e mariorossi sono la stessa casella).
+ * Interpretazione nostra di «stessa email» (revisione del 2026-12-08), da far vedere al proprietario.
+ */
+export function chiaveCliente(email) {
+  const e = String(email || '').trim().toLowerCase();
+  const at = e.lastIndexOf('@');
+  if (at < 1) return e;
+  let [nome, dominio] = [e.slice(0, at), e.slice(at + 1)];
+  nome = nome.split('+')[0];
+  if (dominio === 'googlemail.com') dominio = 'gmail.com';
+  if (dominio === 'gmail.com') nome = nome.replace(/\./g, '');
+  return nome ? `${nome}@${dominio}` : e;
+}
+
+/**
+ * Gli usi di un codice che contano: ordini pagati (con Stripe vero, non quelli del pagamento di prova), o da pagare
+ * aperti da poco. `p`: il nome della tabella.
+ */
+const conta = (p, prova) => `((${p}stato = 'pagato'${prova ? '' : ` AND ${p}pagamento <> 'prova'`}) OR (${p}stato = 'da_pagare' AND ${p}creato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRENOTATO}')))`;
 
 /**
  * Legge un codice e dice se vale adesso. { codice: { codice, tipo, valore, minimo } } oppure { errore }.
- * `email`: chi lo usa (per «un uso per cliente»; senza email quel limite si guarda all'ordine).
+ * `email`: chi lo usa. I suoi ordini ancora da pagare con questo codice non contano fra gli usi (con l'ordine nuovo si
+ * annullano: liberaVecchi). Con `cliente` si guarda anche «un uso per cliente» (solo dopo l'antispam).
  */
-export async function leggiCodice(env, valore, { email = '', adesso = Date.now() } = {}) {
+export async function leggiCodice(env, valore, { email = '', adesso = Date.now(), cliente = false } = {}) {
   const c = normaleCodice(valore);
   if (!c || !FORMA_CODICE.test(c)) return { errore: 'non_valido' };
   if (!env.DB) return { errore: 'non_valido' };
@@ -48,13 +73,17 @@ export async function leggiCodice(env, valore, { email = '', adesso = Date.now()
     if (!r || !r.attivo || !TIPI_CODICE.includes(r.tipo)) return { errore: 'non_valido' };
     if (r.scadenza && oggiInItalia(new Date(adesso)) > r.scadenza) return { errore: 'scaduto' };
     const limite = Number.isInteger(r.usi_massimi) && r.usi_massimi > 0 ? r.usi_massimi : null;
-    const chi = r.uno_per_cliente ? chiaveEmail(email) : '';
-    if (limite || chi) {
+    const chi = chiaveCliente(email);
+    const suo = cliente && r.uno_per_cliente && chi;
+    if (limite || suo) {
+      // (gli ordini da pagare di chi lo sta usando non contano: sono suoi, e con l'ordine nuovo si annullano)
       const u = await env.DB.prepare(
-        `SELECT COUNT(*) AS tutti, COALESCE(SUM(CASE WHEN chiave_email = ? AND chiave_email <> '' THEN 1 ELSE 0 END), 0) AS suoi FROM ordini WHERE ${USI}`
+        `SELECT COALESCE(SUM(CASE WHEN stato = 'da_pagare' AND chiave_email = ?1 AND ?1 <> '' THEN 0 ELSE 1 END), 0) AS tutti,
+                COALESCE(SUM(CASE WHEN stato = 'pagato' AND chiave_email = ?1 AND ?1 <> '' THEN 1 ELSE 0 END), 0) AS suoi
+           FROM ordini WHERE codice = ?2 AND ${conta('', pagamentoDiProva(env))}`
       ).bind(chi, c).first();
       if (limite && Number(u?.tutti || 0) >= limite) return { errore: 'esaurito' };
-      if (chi && Number(u?.suoi || 0) > 0) return { errore: 'usato' };
+      if (suo && Number(u?.suoi || 0) > 0) return { errore: 'usato' };
     }
     return { codice: { codice: r.codice, tipo: r.tipo, valore: Number(r.valore) || 0, minimo: Number(r.spesa_minima) || 0 } };
   } catch (errore) {
@@ -69,15 +98,34 @@ export async function leggiCodice(env, valore, { email = '', adesso = Date.now()
  * scrive una alla volta. Vero se l'ha preso; falso se un altro ordine è arrivato prima (l'ordine va annullato).
  */
 export async function prenotaCodice(env, id, codice, chiave) {
+  const prova = pagamentoDiProva(env);
   const r = await env.DB.prepare(
     `UPDATE ordini SET codice = ?1, chiave_email = ?2 WHERE id = ?3 AND EXISTS (
        SELECT 1 FROM codici k WHERE k.codice = ?1 AND k.attivo = 1
          AND (k.usi_massimi IS NULL OR k.usi_massimi <= 0
-           OR (SELECT COUNT(*) FROM ordini u WHERE u.codice = ?1 AND ${conta('u.')}) < k.usi_massimi)
+           OR (SELECT COUNT(*) FROM ordini u WHERE u.codice = ?1 AND ${conta('u.', prova)}) < k.usi_massimi)
          AND (k.uno_per_cliente = 0 OR ?2 = ''
-           OR NOT EXISTS (SELECT 1 FROM ordini u WHERE u.codice = ?1 AND u.chiave_email = ?2 AND ${conta('u.')})))`
+           OR NOT EXISTS (SELECT 1 FROM ordini u WHERE u.codice = ?1 AND u.chiave_email = ?2 AND ${conta('u.', prova)})))`
   ).bind(codice, chiave, id).run();
   return Number(r?.meta?.changes || 0) > 0;
+}
+
+/**
+ * Gli ordini ancora da pagare del cliente `chiave` con il codice `codice` (lasciati tornando indietro dalla pagina di
+ * pagamento, o aperti in un'altra scheda): si annullano, così il codice torna suo per l'ordine nuovo. Con Stripe prima
+ * si chiude la loro pagina di pagamento (`scadi(sessione)`, vero se chiusa): se non si chiude (già pagata) l'ordine
+ * resta e conta. Un ordine senza sessione la sta ancora aprendo: resta anche lui.
+ */
+export async function liberaVecchi(env, codice, chiave, { scadi = async () => false } = {}) {
+  if (!codice || !chiave) return;
+  const { results = [] } = await env.DB.prepare(
+    "SELECT id, sessione FROM ordini WHERE codice = ? AND chiave_email = ? AND stato = 'da_pagare'"
+  ).bind(codice, chiave).all();
+  for (const r of results) {
+    if (!r.sessione) continue;
+    if (!r.sessione.startsWith('prova:') && !(await scadi(r.sessione))) continue;
+    await env.DB.prepare("UPDATE ordini SET stato = 'annullato', aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND stato = 'da_pagare'").bind(r.id).run();
+  }
 }
 
 /** Vero se l'ordine `riga` (dal database) ha un codice e il suo tempo per pagare è finito (PAGA_ENTRO). */

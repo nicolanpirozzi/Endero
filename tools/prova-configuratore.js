@@ -1515,12 +1515,13 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
   console.log('\nPaese di consegna, spedizioni nell\'Unione Europea e codice sconto');
   for (const [formato, opzioni] of [FORMATI[0], FORMATI[2]]) {
     const { contesto, page, errori } = await nuovo(opzioni);
-    let corpo = null, rispostaOrdine = null;
+    let corpo = null, rispostaOrdine = null, lento = 0;
     const provati = [];
     const CODICI = { PROVA10: { tipo: 'percento', valore: 10, minimo: 0 }, MINIMO: { tipo: 'percento', valore: 10, minimo: 50000 }, SPEDISCI: { tipo: 'spedizione', valore: 0, minimo: 0 }, MENO15: { tipo: 'importo', valore: 1500, minimo: 0 } };
     await page.route('**/api/codice', async (r) => {
       const d = JSON.parse(r.request().postData() || '{}');
       provati.push(d);
+      if (lento) await new Promise((fatto) => setTimeout(fatto, lento));
       const k = CODICI[d.codice];
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(k ? { ok: true, codice: { codice: d.codice, ...k } } : { ok: false, errore: d.codice === 'SCADUTO' ? 'scaduto' : 'non_valido' }) });
     });
@@ -1660,6 +1661,64 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     k = await cod();
     m = await modi();
     controlla(`${formato}: dopo una ricarica il Paese resta, il codice no`, m.paese === 'DE' && k.nascosto === '' && !k.fatto, JSON.stringify({ m, k }));
+    // «Applica» con la casella vuota: l'avviso resta anche toccando altrove (revisione del 2026-12-08)
+    await page.click('[data-codice-apri]');
+    await page.click('[data-codice-applica]');
+    await page.locator('.configura__consenso label').click({ position: { x: 10, y: 10 } });
+    await page.waitForTimeout(250);
+    k = await cod();
+    controlla(`${formato}: «Applica» a casella vuota → «${k.errore}», e l'avviso resta toccando altrove`, !!k.errore && k.box && !k.fatto, JSON.stringify(k));
+    // il codice applicato si ricorda: ricaricando, o tornando dal pagamento senza pagare, si riprova da solo e non
+    // sposta il fuoco (revisione del 2026-12-08: tornando indietro il codice era sparito)
+    await page.fill('#campo-codice', 'PROVA10');
+    await page.click('[data-codice-applica]');
+    await page.waitForTimeout(250);
+    let quante = provati.length;
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    k = await cod();
+    controlla(`${formato}: ricaricando, il codice applicato si riprova da solo e resta, senza prendere il fuoco`, provati.length === quante + 1 && /PROVA10/.test(k.fatto) && k.nascosto === 'PROVA10' && k.fuoco !== 'campo-codice' && !/codice__togli/.test(k.fuoco), JSON.stringify(k));
+    await page.goto(PAGINA + '?senza-passi&ordine=annullato', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    k = await cod();
+    controlla(`${formato}: tornando dal pagamento senza pagare il codice c'è ancora`, /PROVA10/.test(k.fatto) && k.nascosto === 'PROVA10', JSON.stringify(k));
+    await page.click('[data-codice-togli]');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    k = await cod();
+    controlla(`${formato}: dopo «Togli» e una ricarica il codice non torna`, !k.fatto && k.nascosto === '' && k.apri, JSON.stringify(k));
+    // cambiando Paese la pagina resta dov'è (compaiono i modi dell'altra zona e la provincia: prima scendeva)
+    await page.click('[data-modifica="spedizione"]');
+    await page.waitForTimeout(500);
+    const y0 = await page.evaluate(() => scrollY);
+    await page.selectOption('#campo-paese', 'IT');
+    await page.waitForTimeout(700);
+    const y1 = await page.evaluate(() => scrollY);
+    controlla(`${formato}: cambiando Paese la pagina non si sposta (${Math.round(y0)} → ${Math.round(y1)})`, Math.abs(y1 - y0) < 3, JSON.stringify({ y0, y1 }));
+    await sceglieRadio(page, 'spedizione', 'ritiro');
+    await page.click('[data-vai="pagamento"]');
+    await page.waitForTimeout(300);
+    // un codice di spedizione gratuita con il ritiro non fa risparmiare: lo dice, in rosa, e non parte con l'ordine
+    await page.click('[data-codice-apri]');
+    await page.fill('#campo-codice', 'SPEDISCI');
+    await page.click('[data-codice-applica]');
+    await page.waitForTimeout(250);
+    k = await cod();
+    controlla(`${formato}: spedizione gratuita con il ritiro: «${k.fatto}», in rosa, non parte`, /non fa risparmiare/.test(k.fatto) && k.no && k.nascosto === '' && k.totale === euro(80), JSON.stringify(k));
+    await page.click('[data-codice-togli]');
+    // «Vai al pagamento» mentre il Worker sta ancora provando il codice: si aspetta la risposta e ci si ferma sul totale
+    // nuovo (prima il clic andava perso senza dire niente)
+    lento = 1200;
+    corpo = null;
+    await page.click('[data-codice-apri]');
+    await page.fill('#campo-codice', 'PROVA10');
+    await page.click('[data-codice-applica]');
+    await avanti(page);
+    await page.waitForTimeout(1800);
+    lento = 0;
+    k = await cod();
+    es = await esitoOra();
+    controlla(`${formato}: pagamento chiesto durante la prova del codice: si aspetta, niente ordine, il totale nuovo («${es.trim()}»)`, corpo === null && /PROVA10/.test(k.fatto) && k.totale === euro(72) && es.includes('72'), JSON.stringify({ k, es }));
     // (la risposta 422 voluta qui sopra il browser la scrive nella console: non è un errore della pagina)
     const veri = errori.filter((x) => !/status of 422/.test(x));
     controlla(`${formato}: nessun errore nella console`, !veri.length, veri.join(' | ').slice(0, 300));

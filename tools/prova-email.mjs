@@ -266,11 +266,12 @@ console.log('Ordine del configuratore (dati inventati)');
     ];
     // (le sole differenze ammesse: la riga «Fintone · Standard», voce nuova del 2026-12-03 approvata dal proprietario,
     // che il commit di riferimento non ha; e, a Endero, il giro accanto al polso, che dal 2026-12-04 è una larghezza
-    // come torace e braccio: «il polso chiuso, linea dritta da bordo a bordo», parole sue)
+    // come torace e braccio: «il polso chiuso, linea dritta da bordo a bordo», parole sue; e «Spedizione in Italia», dal
+    // 2026-12-08 accanto a «Spedizione nell'Unione Europea»)
     const POLSO = String(o.misure.polso).replace('.', ','), GIRO_POLSO = ` (giro ${String(o.misure.polso * 2).replace('.', ',')})`;
     const senzaFintone = (x) => ({ ...x,
-      html: x.html.replace(/\n<tr>\n\s*<td[^>]*>Fintone<\/td>\n\s*<td[^>]*>Standard<\/td>\n\s*<\/tr>/g, '').replace(new RegExp(`(>Polso</td>\\s*<td[^>]*>${POLSO})${GIRO_POLSO.replace(/[()]/g, '\\$&')}(?=</td>)`), '$1'),
-      testo: x.testo.replace(/\nFintone: Standard(?=\n)/g, '').replace(`\nPolso: ${POLSO}${GIRO_POLSO}\n`, `\nPolso: ${POLSO}\n`) });
+      html: x.html.replace(/Spedizione in Italia(?= · )/g, 'Spedizione').replace(/\n<tr>\n\s*<td[^>]*>Fintone<\/td>\n\s*<td[^>]*>Standard<\/td>\n\s*<\/tr>/g, '').replace(new RegExp(`(>Polso</td>\\s*<td[^>]*>${POLSO})${GIRO_POLSO.replace(/[()]/g, '\\$&')}(?=</td>)`), '$1'),
+      testo: x.testo.replace(/Spedizione in Italia(?= · )/g, 'Spedizione').replace(/\nFintone: Standard(?=\n)/g, '').replace(`\nPolso: ${POLSO}${GIRO_POLSO}\n`, `\nPolso: ${POLSO}\n`) });
     const uguali = (a, y) => { const x = senzaFintone(a); return x.oggetto === y.oggetto && x.testo === y.testo && x.html === y.html && JSON.stringify(x.allegati) === JSON.stringify(y.allegati); };
     // (dove cominciano a differire, per capire che cosa è cambiato)
     const dove = (a, y) => { const x = senzaFintone(a); let k = 0; while (k < x.html.length && x.html[k] === y.html[k]) k++; const pezzo = (h) => h.slice(k, k + 70).replace(/\s+/g, ' '); return `oggi «${pezzo(x.html)}» · ${RIFERIMENTO} «${pezzo(y.html)}»`; };

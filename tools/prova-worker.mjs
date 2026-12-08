@@ -165,13 +165,20 @@ console.log('L\'ordine del configuratore');
   const [T1, T2, T3] = catalogo.tessuti.map((t) => t.id);
   // Stripe finta: ricorda le richieste e risponde come Checkout
   const aStripe = [];
-  let stripeRisponde = 200;
+  let stripeRisponde = 200, stripeChiude = true;
   const server = createServer((req, res) => {
     let corpo = '';
     req.on('data', (x) => { corpo += x; });
     req.on('end', () => {
       aStripe.push({ percorso: req.url, intestazioni: req.headers, corpo: new URLSearchParams(corpo) });
       const n = aStripe.length;
+      // la chiusura di una pagina di pagamento (POST /v1/checkout/sessions/<id>/expire)
+      const chiusa = req.url.match(/^\/v1\/checkout\/sessions\/(cs_[A-Za-z0-9_]+)\/expire$/);
+      if (chiusa) {
+        res.writeHead(stripeChiude ? 200 : 400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(stripeChiude ? { id: chiusa[1], object: 'checkout.session', status: 'expired' } : { error: { message: 'già completata' } }));
+        return;
+      }
       res.writeHead(stripeRisponde, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(stripeRisponde === 200 ? { id: `cs_test_${n}`, object: 'checkout.session', url: `https://checkout.stripe.com/c/pay/cs_test_${n}` } : { error: { message: 'finta' } }));
     });
@@ -302,7 +309,7 @@ console.log('L\'ordine del configuratore');
     riga = db.prepare('SELECT * FROM ordini ORDER BY n DESC').get();
     const voce = (k, campo) => s.corpo.get(`line_items[${k}][${campo}]`);
     controlla('più camicie con la spedizione: 8000 + 10000 a Stripe e la spedizione da 3000 come terza riga (21000)', j.ok && voce(0, 'price_data][unit_amount') === '8000' && voce(1, 'price_data][unit_amount') === '10000'
-      && voce(2, 'price_data][unit_amount') === '3000' && voce(2, 'quantity') === '1' && /^Spedizione · /.test(voce(2, 'price_data][product_data][name') || '') && !s.corpo.has('line_items[3][price_data][unit_amount]')
+      && voce(2, 'price_data][unit_amount') === '3000' && voce(2, 'quantity') === '1' && /^Spedizione in Italia · 5 giorni/.test(voce(2, 'price_data][product_data][name') || '') && !s.corpo.has('line_items[3][price_data][unit_amount]')
       && riga.spedizione_centesimi === 3000 && riga.totale_centesimi === 21000 && j.totale === 21000, [...s.corpo].filter(([k]) => k.startsWith('line_items')).map((x) => x.join('=')).join('&'));
   }
   j = await (await manda(env, { ...ORDINE, camicie: Array(11).fill(CAMICIA_A) })).json();
@@ -933,12 +940,64 @@ console.log('L\'ordine del configuratore');
     controlla('un ordine pagato no, anche se vecchio', j.ok === false && j.errore === 'esaurito');
     j = await (await ordina({ codice: 'MIO' })).json();
     controlla('codice da un uso per cliente: il primo ordine passa', j.ok === true);
+    // /api/codice non dice a nessuno se un indirizzo ha già usato un codice (revisione del 2026-12-08): lo dice l'ordine,
+    // dopo l'antispam
     j = await (await prova({ codice: 'MIO', email: ' Mario@Esempio.IT ' }, { ip: '192.0.2.2' })).json();
-    controlla('… la stessa email (scritta diversa) l\'ha già usato', j.ok === false && j.errore === 'usato', JSON.stringify(j));
-    j = await (await prova({ codice: 'MIO', email: 'luigi@esempio.it' }, { ip: '192.0.2.2' })).json();
-    controlla('… un\'altra email no', j.ok === true);
-    j = await (await ordina({ codice: 'MIO' })).json();
-    controlla('… e l\'ordine della stessa email è rifiutato', j.ok === false && !!j.errori.codice);
+    controlla('/api/codice non dice se un\'email ha già usato il codice', j.ok === true, JSON.stringify(j));
+    dbC.prepare("UPDATE ordini SET stato = 'pagato', pagamento = 'pi_finto' WHERE codice = 'MIO'").run();
+    j = await (await ordina({ codice: 'MIO', email: ' Mario@Esempio.IT ' })).json();
+    controlla('… l\'ordine della stessa email (scritta diversa) sì: «Hai già usato questo codice»', j.ok === false && /già usato/.test(j.errori?.codice || ''), JSON.stringify(j));
+    j = await (await ordina({ codice: 'MIO', email: 'luigi@esempio.it' })).json();
+    controlla('… un\'altra email no', j.ok === true, JSON.stringify(j));
+    // gli indirizzi che arrivano nella stessa casella: mario.rossi+2@gmail.com, mariorossi@gmail.com, …@googlemail.com
+    metti('GMAIL', 'percento', 5, { uno: 1 });
+    j = await (await ordina({ codice: 'GMAIL', email: 'mario.rossi@gmail.com' })).json();
+    dbC.prepare("UPDATE ordini SET stato = 'pagato', pagamento = 'pi_finto' WHERE codice = 'GMAIL'").run();
+    const alias = [];
+    for (const e of ['mario.rossi+2@gmail.com', 'mariorossi@gmail.com', 'Mario.Rossi@googlemail.com']) alias.push((await (await ordina({ codice: 'GMAIL', email: e })).json()).ok);
+    j = await (await ordina({ codice: 'GMAIL', email: 'mario.rossi@altro.it' })).json();
+    controlla('un uso per cliente: gli altri nomi della stessa casella Gmail sono la stessa email, un altro dominio no', j.ok === true && alias.every((x) => x === false), JSON.stringify({ alias, j }));
+    controlla('chiaveCliente: «+» e punti di Gmail', codici.chiaveCliente(' Mario.Rossi+negozio@GMail.com ') === 'mariorossi@gmail.com' && codici.chiaveCliente('mario.rossi+x@esempio.it') === 'mario.rossi@esempio.it');
+    // gli ordini del pagamento di prova non contano come usi quando il sito non è più in prova
+    metti('DOPOPROVA', 'percento', 5, { usi: 1 });
+    await ordina({ codice: 'DOPOPROVA', email: 'prova1@esempio.it' });
+    dbC.prepare("UPDATE ordini SET stato = 'pagato', pagamento = 'prova' WHERE codice = 'DOPOPROVA'").run();
+    j = await (await prova({ codice: 'DOPOPROVA' }, { ip: '192.0.2.3' })).json();
+    const jp = await (await prova({ codice: 'DOPOPROVA' }, { ip: '192.0.2.3', env: { ...envC, STRIPE_SECRET_KEY: '', PAGAMENTO_PROVA: '1' } })).json();
+    controlla('un ordine pagato con il pagamento di prova: con Stripe vero non conta, in prova sì', j.ok === true && jp.ok === false && jp.errore === 'esaurito', JSON.stringify({ j, jp }));
+    // tornando indietro dal pagamento il codice resta suo: l'ordine lasciato si annulla e la sua pagina di Stripe si chiude
+    metti('TORNO', 'percento', 10, { usi: 1, uno: 1 });
+    j = await (await ordina({ codice: 'TORNO', email: 'torno@esempio.it' })).json();
+    const lasciato = ultimaRiga();
+    let j2 = await (await prova({ codice: 'TORNO', email: 'torno@esempio.it' }, { ip: '192.0.2.4' })).json();
+    const altri = await (await prova({ codice: 'TORNO', email: 'altro@esempio.it' }, { ip: '192.0.2.4' })).json();
+    controlla('codice da un uso con un ordine lasciato da pagare: per lo stesso cliente vale ancora, per un altro è esaurito', j.ok && j2.ok === true && altri.ok === false && altri.errore === 'esaurito', JSON.stringify({ j, j2, altri }));
+    j2 = await (await ordina({ codice: 'TORNO', email: 'torno@esempio.it' })).json();
+    const chiusaS = aStripe.find((x) => x.percorso === `/v1/checkout/sessions/${lasciato.sessione}/expire`);
+    controlla('… l\'ordine nuovo passa, quello lasciato è annullato e la sua pagina di Stripe chiusa', j2.ok === true && !!chiusaS && dbC.prepare('SELECT stato FROM ordini WHERE id = ?').get(lasciato.id).stato === 'annullato'
+      && dbC.prepare("SELECT COUNT(*) AS n FROM ordini WHERE codice = 'TORNO' AND stato = 'da_pagare'").get().n === 1, JSON.stringify({ j2, chiusa: !!chiusaS }));
+    // se Stripe non chiude la pagina (già pagata), l'ordine lasciato resta e conta
+    stripeChiude = false;
+    const lasciato2 = ultimaRiga();
+    j2 = await (await ordina({ codice: 'TORNO', email: 'torno@esempio.it' })).json();
+    stripeChiude = true;
+    controlla('… se Stripe non chiude la pagina (già pagata), l\'ordine resta e il codice non si usa una seconda volta', j2.ok === false && !!j2.errori?.codice && dbC.prepare('SELECT stato FROM ordini WHERE id = ?').get(lasciato2.id).stato === 'da_pagare', JSON.stringify(j2));
+    // un ordine annullato che arriva pagato da Stripe (non dovrebbe succedere) si prende lo stesso: il cliente ha pagato
+    {
+      const ann = dbC.prepare("SELECT * FROM ordini WHERE stato = 'annullato' AND sessione <> '' ORDER BY n DESC").get();
+      const ev = JSON.stringify({ id: 'evt_ann', type: 'checkout.session.completed', livemode: false, data: { object: { id: ann.sessione, client_reference_id: ann.id, payment_status: 'paid', payment_intent: 'pi_ann', amount_total: ann.totale_centesimi, customer_details: { email: 'torno@esempio.it' } } } });
+      const t = Math.floor(Date.now() / 1000);
+      const firma = createHmac('sha256', envC.STRIPE_WEBHOOK_SECRET).update(`${t}.${ev}`).digest('hex');
+      const rw = await worker.default.fetch(new Request(`${SITO}/api/stripe`, { method: 'POST', body: ev, headers: { 'Content-Type': 'application/json', 'Stripe-Signature': `t=${t},v1=${firma}` } }), envC, { waitUntil: () => {} });
+      controlla('un ordine annullato che arriva pagato diventa pagato (e arriva a Endero)', rw.status === 200 && dbC.prepare('SELECT stato FROM ordini WHERE id = ?').get(ann.id).stato === 'pagato', String(rw.status));
+    }
+    // un codice che farebbe pagare di più (la spesa scende sotto la soglia della spedizione gratuita) o che non toglie
+    // niente non si applica: il Worker lo dice con la sua frase (revisione del 2026-12-08)
+    metti('MENO5', 'importo', 500);
+    j = await (await ordina({ ...SPEDIRE, codice: 'MENO5', quantita: '2', taschino: 'si', taschino_tessuto: T2 })).json();
+    controlla('codice che porta la spesa sotto i 200 € e fa tornare la spedizione: rifiutato, «senza codice paghi meno»', j.ok === false && /paghi meno/.test(j.errori?.codice || ''), JSON.stringify(j));
+    j = await (await ordina({ codice: 'SPEDISCI' })).json();
+    controlla('codice di spedizione gratuita con il ritiro: rifiutato, «non fa risparmiare»', j.ok === false && /non fa risparmiare/.test(j.errori?.codice || ''), JSON.stringify(j));
     // ordini mandati insieme con un codice a un uso (revisione del 2026-12-08: prima passavano tutti e tre). L'ordine
     // prende il codice con una scrittura sola che riconta gli usi: uno solo lo tiene, gli altri sono annullati
     metti('CORSA', 'percento', 50, { usi: 1 });

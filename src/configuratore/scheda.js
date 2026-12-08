@@ -366,6 +366,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
       if (fuoco) cod.apri.focus();
     }
     aggiorna();
+    salva();
   }
   /** Dopo i conti: il codice applicato, o perché non vale ancora (la spesa minima). Parte con l'ordine solo se vale. */
   function mostraCodice(c) {
@@ -374,21 +375,28 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     cod.nascosto.value = no ? '' : codiceAttivo.codice;
     cod.fatto.classList.toggle('codice__fatto--no', no);
     const frase = !no ? riempi(KC.applicato, { codice: codiceAttivo.codice })
-      : c.codice.motivo === 'totale' ? KC.errori.totale : riempi(KC.errori.minimo, { minimo: euro(c.codice.minimo) });
+      : c.codice.motivo === 'minimo' ? riempi(KC.errori.minimo, { minimo: euro(c.codice.minimo) })
+        : KC.errori[c.codice.motivo] || KC.errori.non_valido;
     scriviSe(cod.frase, frase);
     // chi usa un lettore di schermo sente com'è andata (il paragrafo compare insieme alla frase, e non si annuncia), e
     // il tasto dice quale codice toglie
     if (cod.annuncio) scriviSe(cod.annuncio, frase);
     if (KC.togli_nome) cod.togli.setAttribute('aria-label', riempi(KC.togli_nome, { codice: codiceAttivo.codice }));
   }
-  let provando = false;
-  /** Prova il codice scritto nella casella: vero se il Worker l'ha accettato (null se una prova è già in corso). */
-  async function provaCodice() {
-    if (!cod || provando) return null;
+  let provaInCorso = null;
+  /** Prova il codice scritto nella casella: vero se il Worker l'ha accettato. Durante una prova si ha la stessa
+   *  (l'invio dell'ordine la aspetta: prima si fermava senza dire niente). `fuoco`: falso quando la prova parte da sola
+   *  (il codice ricordato, ricaricando la pagina o tornando dal pagamento), che non deve spostare il fuoco. */
+  function provaCodice({ fuoco = true } = {}) {
+    if (!cod) return Promise.resolve(false);
+    if (provaInCorso) return provaInCorso;
     const v = normaleCodice(cod.casella.value);
-    if (!v) { segnaCodice(KC.errori.vuoto); cod.casella.focus(); return false; }
-    if (!FORMA_CODICE.test(v)) { segnaCodice(KC.errori.non_valido); cod.casella.focus(); return false; }
-    provando = true;
+    if (!v) { segnaCodice(KC.errori.vuoto); if (fuoco) cod.casella.focus(); return Promise.resolve(false); }
+    if (!FORMA_CODICE.test(v)) { segnaCodice(KC.errori.non_valido); if (fuoco) cod.casella.focus(); return Promise.resolve(false); }
+    provaInCorso = prova(v, fuoco).finally(() => { provaInCorso = null; });
+    return provaInCorso;
+  }
+  async function prova(v, fuoco) {
     cod.applica.disabled = true;
     cod.applica.textContent = KC.attesa;
     try {
@@ -401,17 +409,17 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
         cod.dentro.hidden = true;
         cod.fatto.hidden = false;
         aggiorna();
-        cod.togli.focus();
+        salva();
+        if (fuoco) cod.togli.focus();
         return true;
       }
       segnaCodice(KC.errori[x?.errore] || (r.status === 429 ? KC.errori.troppi : r.ok || r.status === 404 || r.status === 422 ? KC.errori.non_valido : KC.errori.rete));
-      cod.casella.focus();
+      if (fuoco) cod.casella.focus();
       return false;
     } catch {
       segnaCodice(KC.errori.rete);
       return false;
     } finally {
-      provando = false;
       cod.applica.disabled = false;
       cod.applica.textContent = KC.applica;
     }
@@ -532,7 +540,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     }
     return v;
   }
-  const salva = () => { if (!form.dataset.fatto) scrivi({ v: valori(), passo: attivo, fino, camicie: camicieOra(), corrente }); };
+  const salva = () => { if (!form.dataset.fatto) scrivi({ v: valori(), passo: attivo, fino, camicie: camicieOra(), corrente, codice: codiceAttivo?.codice || '' }); };
   function ripristina(v) {
     for (const el of form.elements) {
       if (!el.name || !(el.name in v) || NON.has(el.name)) continue;
@@ -868,7 +876,9 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   form.addEventListener('input', (e) => {
     if (e.target.closest('dialog')) return;
     scoperti = [];
-    aggiorna(); scopri(); riguarda(); salva();
+    aggiorna();
+    if (e.target.name === 'paese') scoperti = [];
+    scopri(); riguarda(); salva();
     if (e.target.name === 'email') { e.target.closest('.misura').querySelector('.campo__forse')?.remove(); forseVisto = false; }
   });
   form.addEventListener('change', (e) => {
@@ -877,7 +887,10 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (e.target.name === 'provincia') { const s = provincia(e.target.value); if (s && s !== e.target.value) e.target.value = s; }
     if (e.target.name === 'paese') cambiaPaese();
     scoperti = [];
-    aggiorna(); scopri(); riguarda(); salva();
+    aggiorna();
+    // cambiando Paese compaiono i modi di spedire dell'altra zona: la pagina resta dov'è (revisione del 2026-12-08)
+    if (e.target.name === 'paese') scoperti = [];
+    scopri(); riguarda(); salva();
   });
   // ------------------------------------------------------------------ la parte della camicia in vista
   // Mentre si sceglie interno collo, interno polso, asola, filato bottone o iniziali la camicia fa uno zoom su quella
@@ -1410,12 +1423,21 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (prezziVecchi) { mostraEsito(S.pagamento.ricarica); return; }
     // un codice scritto nella casella e non applicato: si prova adesso, e ci si ferma a mostrare com'è andata (il totale
     // nuovo, o perché non vale). Prima l'ordine partiva a prezzo pieno, con il codice in vista (revisione del 2026-12-08)
+    // (una prova già partita con «Applica» si aspetta, e poi si guarda com'è andata)
+    if (cod && provaInCorso) {
+      const prima = totaleVisto;
+      inviando = true;
+      const preso = await provaInCorso.finally(() => { inviando = false; });
+      if (!preso) { mostraEsito(S.errori.riepilogo); vaiAlCampo('codice'); return; }
+      if (totaleVisto !== prima) { mostraEsito(riempi(S.pagamento.cambiato, { totale: euro(totaleVisto), tasto: S.pagamento.paga })); return; }
+      if (cod.fatto.classList.contains('codice__fatto--no')) { mostraEsito(cod.frase.textContent); return; }
+    }
     if (cod && !cod.dentro.hidden) {
       const v = normaleCodice(cod.casella.value);
       if (v && v !== codiceAttivo?.codice) {
         const prima = totaleVisto;
-        const preso = await provaCodice();
-        if (preso === null) return;
+        inviando = true;
+        const preso = await provaCodice().finally(() => { inviando = false; });
         if (!preso) { mostraEsito(S.errori.riepilogo); vaiAlCampo('codice'); return; }
         if (totaleVisto !== prima) { mostraEsito(riempi(S.pagamento.cambiato, { totale: euro(totaleVisto), tasto: S.pagamento.paga })); return; }
         if (cod.fatto.classList.contains('codice__fatto--no')) { mostraEsito(cod.frase.textContent); return; }
@@ -1591,6 +1613,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   try { history.replaceState({ passo: primo }, ''); } catch { /* si va avanti senza */ }
   vai(primo, { porta: false, storia: false });
   if (esitoOrdine === 'annullato' && primo === 'pagamento') mostraEsito(S.pagamento.annullato);
+  // il codice applicato prima (ricaricando, o tornando dal pagamento senza pagare) si riprova da solo: il Worker dice se
+  // vale ancora, senza spostare il fuoco (revisione del 2026-12-08: tornando indietro il codice era sparito)
+  if (cod && typeof ricordato?.codice === 'string' && FORMA_CODICE.test(ricordato.codice)) {
+    apriCodice({ valore: ricordato.codice, fuoco: false });
+    provaCodice({ fuoco: false });
+  }
   pulisciIndirizzo();
   // la camicia com'è stata scelta (anche dopo una ricarica): vesti.js ascolta da subito
   queueMicrotask(() => camicia(true));
