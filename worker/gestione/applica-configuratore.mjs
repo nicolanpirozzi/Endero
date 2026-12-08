@@ -19,7 +19,10 @@ const TESTI_FILE = contestoBuild.testiConfiguratore;
 
 export function applica(c, dati) {
   const imp = Object.fromEntries(Object.entries(dati?.impostazioni || {}).filter(([k, v]) => k.startsWith('configuratore.') && v !== null));
-  const e = conImpostazioni(TESTI_FILE, PROMO_FILE, imp);
+  // (i testi: quelli già passati da applica-sito.mjs, che viene prima, con i dati dell'azienda, i testi e le domande
+  // cambiati dal backoffice: partendo da quelli dei file si perderebbero. La promo: quella dei file, perché il contesto
+  // del build qui sotto prende la promo in vigore, e ripartire da lì vorrebbe dire ripartire dalla promo di prima)
+  const e = conImpostazioni(c.testiConfiguratore || TESTI_FILE, PROMO_FILE, imp);
   contestoBuild.promo = e.promo;
   if (!Object.keys(imp).length) return null;
   c.testiConfiguratore = e.testi;
