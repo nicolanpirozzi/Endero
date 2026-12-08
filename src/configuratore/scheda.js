@@ -22,13 +22,13 @@
 //   (l'orologio del telefono è sbagliato), il pagamento non si apre: prima il cliente vede il totale giusto (e se non
 //   è l'orologio, gli si chiede di ricaricare la pagina).
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
-import testi from '../../contenuti/it/configuratore.json';
-import { controllaOrdine, controllaCamicia, conti as contiDi, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, MASSIMO_PEZZI, pezziDi, bottoneSuRichiesta, sconto as scontoPer, euro, PROMO, promoAttiva, paeseDi, sogliaGratis, normaleCodice, FORMA_CODICE } from './ordine.mjs';
+import { controllaOrdine, controllaCamicia, conti as contiDi, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, MASSIMO_PEZZI, pezziDi, bottoneSuRichiesta, sconto as scontoPer, euro, PROMO, promoAttiva, paeseDi, sogliaGratis, normaleCodice, FORMA_CODICE, TESTI } from './ordine.mjs';
 import { voce, finestraAperta, finestraChiusa, voceFinestraTolta, indietroZitto } from './cronologia.mjs';
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
 
-const S = testi.scheda;
+// (i testi in vigore: configuratore.json con le impostazioni del backoffice, se la pagina le ha; src/configuratore/ordine.mjs)
+const S = TESTI.scheda;
 const PASSI = S.passi.map((p) => p.id);
 const CHIAVE = 'endero-configuratore';
 const ridotto = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1240,16 +1240,18 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   const conTessuto = (v, t) => [v, campioni.get(t)?.nome].filter(Boolean).join(' · ');
   /** Le righe del riepilogo di una camicia. */
   function righeCamicia(d) {
+    // (una voce spenta dal backoffice non c'è nella pagina, e nemmeno nel riepilogo)
+    const se = (nome, riga) => (campi[nome] ? [riga()] : []);
     return [
       [campi.quantita.etichetta, d.quantita],
       [campi.tessuto.etichetta, campioni.get(d.tessuto)?.nome],
       [campi.collo.etichetta, nomeOpzione('collo', d.collo)],
-      [campi.taschino.etichetta, d.taschino === 'si' ? conTessuto(S.si, d.taschino_tessuto) : S.no],
-      [campi.asola.etichetta, d.asola === 'si' ? [S.si, tinte.get(d.asola_colore)?.nome].filter(Boolean).join(' · ') : S.no],
-      [campi.bottone.etichetta, nomeOpzione('bottone', d.bottone)],
-      [campi.filato_bottone.etichetta, tinte.get(d.filato_bottone)?.nome || ''],
-      [campi.iniziali.etichetta, d.iniziali === 'si' ? [maiuscole(d.iniziali_lettere || ''), nomeOpzione('iniziali_posizione', d.iniziali_posizione), tinte.get(d.iniziali_colore) ? (campi.iniziali_colore.riepilogo || '{colore}').replace('{colore}', tinte.get(d.iniziali_colore).nome.toLowerCase()) : ''].filter(Boolean).join(' · ') : S.no],
-      ...['interno_collo', 'interno_polso', 'polsino', 'fintone'].map((n) => [campi[n].etichetta, d[n] === 'personalizzato' ? conTessuto(S.personalizzato, d[`${n}_tessuto`]) : S.standard]),
+      ...se('taschino', () => [campi.taschino.etichetta, d.taschino === 'si' ? conTessuto(S.si, d.taschino_tessuto) : S.no]),
+      ...se('asola', () => [campi.asola.etichetta, d.asola === 'si' ? [S.si, tinte.get(d.asola_colore)?.nome].filter(Boolean).join(' · ') : S.no]),
+      ...se('bottone', () => [campi.bottone.etichetta, nomeOpzione('bottone', d.bottone)]),
+      ...se('filato_bottone', () => [campi.filato_bottone.etichetta, tinte.get(d.filato_bottone)?.nome || '']),
+      ...se('iniziali', () => [campi.iniziali.etichetta, d.iniziali === 'si' ? [maiuscole(d.iniziali_lettere || ''), nomeOpzione('iniziali_posizione', d.iniziali_posizione), tinte.get(d.iniziali_colore) ? (campi.iniziali_colore.riepilogo || '{colore}').replace('{colore}', tinte.get(d.iniziali_colore).nome.toLowerCase()) : ''].filter(Boolean).join(' · ') : S.no]),
+      ...['interno_collo', 'interno_polso', 'polsino', 'fintone'].flatMap((n) => se(n, () => [campi[n].etichetta, d[n] === 'personalizzato' ? conTessuto(S.personalizzato, d[`${n}_tessuto`]) : S.standard])),
     ];
   }
   function riepilogo() {
@@ -1620,7 +1622,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   tastieraCap(paeseDi({ paese: form.elements.paese?.value }));
   // le camicie dell'ordine, se ce n'erano più d'una (i campi del passo Camicia sono quelli della camicia `corrente`)
   if (Array.isArray(ricordato?.camicie) && ricordato.camicie.length > 1) {
-    elenco = ricordato.camicie.slice(0, MASSIMO_CAMICIE).map((c) => ({ ...predefiniti, ...(c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(([k, v]) => NOMI_CAMICIA.has(k) && typeof v === 'string')) : {}) }));
+    // (senza ciò che nel frattempo il backoffice ha spento: le voci che la pagina non ha più, e i tessuti e i colli
+    // spenti, che si scelgono di nuovo; altrimenti l'ordine si fermerebbe su una scelta che non si può più cambiare)
+    const colli = new Set([...(form.elements.collo?.options || [])].map((o) => o.value));
+    const resta = (k, v) => NOMI_CAMICIA.has(k) && typeof v === 'string' && !!form.elements.namedItem(k)
+      && !((k === 'tessuto' || k.endsWith('_tessuto')) && v && !campioni.has(v)) && !(k === 'collo' && !colli.has(v));
+    elenco = ricordato.camicie.slice(0, MASSIMO_CAMICIE).map((c) => ({ ...predefiniti, ...(c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(([k, v]) => resta(k, v))) : {}) }));
     corrente = Math.min(elenco.length - 1, Math.max(0, Number(ricordato.corrente) || 0));
   }
   fino = Math.min(PASSI.length - 1, Math.max(0, Number(ricordato?.fino) || 0));

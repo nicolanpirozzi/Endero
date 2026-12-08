@@ -152,7 +152,7 @@ export function prezziDaModulo(v, testi) {
 }
 
 /** I prezzi salvati, letti con tolleranza: ogni valore che non va resta quello dei file. */
-function prezziLetti(x, testi) {
+export function prezziLetti(x, testi) {
   const p = prezziDi(testi);
   const o = oggetto(x);
   if (!o) return null;
@@ -218,7 +218,7 @@ export function promoDi(promo) {
 }
 
 /** La promo salvata, letta con tolleranza: ciò che non va resta come nei file. */
-function promoLetta(x, promoFile) {
+export function promoLetta(x, promoFile) {
   const o = oggetto(x);
   if (!o) return null;
   const d = promoDi(promoFile);
