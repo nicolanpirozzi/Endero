@@ -132,10 +132,18 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   }
   /** I campi (con l'avviso) di un passo, nell'ordine della pagina, solo quelli in vista. */
   const campiDi = (passo) => [...(sezioni[passo]?.querySelectorAll('[data-campo]') || [])].filter((el) => visibile(el) || el.matches('[aria-invalid]'));
+  // L'avviso sotto la casella del codice sconto lo decide solo il codice (provaCodice, togliCodice, la risposta del
+  // Worker): i conti del passo guardano il codice applicato, non la casella, e toccando un altro campo l'avviso spariva
+  // con il codice sbagliato ancora scritto (revisione del 2026-12-08)
+  let avvisoCodice = '';
   /** Gli avvisi di un passo. Per il passo Camicia, quelli della camicia che si sta creando; ciò che riguarda le altre
    *  camicie o l'ordine intero sta nelle voci che cominciano per «_» (nessun campo le mostra: le guarda controllaPasso). */
   function errori(passo) {
-    if (passo !== 'camicia') return controllaOrdine(dati(), { passo });
+    if (passo !== 'camicia') {
+      const e = controllaOrdine(dati(), { passo });
+      if (passo === 'pagamento' && avvisoCodice && !e.codice) e.codice = avvisoCodice;
+      return e;
+    }
     const d = dati();
     const e = controllaOrdine(d, { passo: 'camicia' });
     const qui = Array.isArray(e.camicie) ? { ...(e.camicie[corrente] || {}) } : {};
@@ -321,6 +329,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     frase: boxCodice.querySelector('[data-codice-frase]'),
     togli: boxCodice.querySelector('[data-codice-togli]'),
     nascosto: Object.assign(document.createElement('input'), { type: 'hidden', name: 'codice', value: '' }),
+    annuncio: boxCodice.querySelector('[data-codice-annuncio]'),
   } : null;
   if (cod) {
     cod.casella.removeAttribute('name');
@@ -339,19 +348,21 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (valore !== null) cod.casella.value = valore;
     if (fuoco) cod.casella.focus();
   }
+  const segnaCodice = (frase) => { avvisoCodice = frase; segna('codice', frase); };
   /** Toglie il codice applicato. `frase`: l'avviso da mostrare sotto la casella (il Worker l'ha rifiutato). */
   function togliCodice({ frase = '', fuoco = false } = {}) {
     if (!cod) return;
     const era = codiceAttivo?.codice || '';
     codiceAttivo = null;
     cod.nascosto.value = '';
-    if (frase) { apriCodice({ valore: era || cod.casella.value, fuoco }); segna('codice', frase); } else {
+    if (frase) { apriCodice({ valore: era || cod.casella.value, fuoco }); segnaCodice(frase); } else {
       cod.fatto.hidden = true;
       cod.dentro.hidden = true;
       cod.apri.hidden = false;
       cod.apri.setAttribute('aria-expanded', 'false');
       cod.casella.value = '';
-      segna('codice', '');
+      segnaCodice('');
+      if (cod.annuncio) cod.annuncio.textContent = '';
       if (fuoco) cod.apri.focus();
     }
     aggiorna();
@@ -362,15 +373,21 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     const no = c.codice?.applicato === false;
     cod.nascosto.value = no ? '' : codiceAttivo.codice;
     cod.fatto.classList.toggle('codice__fatto--no', no);
-    scriviSe(cod.frase, !no ? riempi(KC.applicato, { codice: codiceAttivo.codice })
-      : c.codice.motivo === 'totale' ? KC.errori.totale : riempi(KC.errori.minimo, { minimo: euro(c.codice.minimo) }));
+    const frase = !no ? riempi(KC.applicato, { codice: codiceAttivo.codice })
+      : c.codice.motivo === 'totale' ? KC.errori.totale : riempi(KC.errori.minimo, { minimo: euro(c.codice.minimo) });
+    scriviSe(cod.frase, frase);
+    // chi usa un lettore di schermo sente com'è andata (il paragrafo compare insieme alla frase, e non si annuncia), e
+    // il tasto dice quale codice toglie
+    if (cod.annuncio) scriviSe(cod.annuncio, frase);
+    if (KC.togli_nome) cod.togli.setAttribute('aria-label', riempi(KC.togli_nome, { codice: codiceAttivo.codice }));
   }
   let provando = false;
+  /** Prova il codice scritto nella casella: vero se il Worker l'ha accettato (null se una prova è già in corso). */
   async function provaCodice() {
-    if (!cod || provando) return;
+    if (!cod || provando) return null;
     const v = normaleCodice(cod.casella.value);
-    if (!v) { segna('codice', KC.errori.vuoto); cod.casella.focus(); return; }
-    if (!FORMA_CODICE.test(v)) { segna('codice', KC.errori.non_valido); cod.casella.focus(); return; }
+    if (!v) { segnaCodice(KC.errori.vuoto); cod.casella.focus(); return false; }
+    if (!FORMA_CODICE.test(v)) { segnaCodice(KC.errori.non_valido); cod.casella.focus(); return false; }
     provando = true;
     cod.applica.disabled = true;
     cod.applica.textContent = KC.attesa;
@@ -380,17 +397,19 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
       const k = x?.codice;
       if (r.ok && x.ok && k && typeof k.codice === 'string' && ['percento', 'importo', 'spedizione'].includes(k.tipo)) {
         codiceAttivo = { codice: k.codice, tipo: k.tipo, valore: Number(k.valore) || 0, minimo: Number(k.minimo) || 0 };
-        segna('codice', '');
+        segnaCodice('');
         cod.dentro.hidden = true;
         cod.fatto.hidden = false;
         aggiorna();
         cod.togli.focus();
-      } else {
-        segna('codice', KC.errori[x?.errore] || (r.status === 429 ? KC.errori.troppi : r.ok || r.status === 404 || r.status === 422 ? KC.errori.non_valido : KC.errori.rete));
-        cod.casella.focus();
+        return true;
       }
+      segnaCodice(KC.errori[x?.errore] || (r.status === 429 ? KC.errori.troppi : r.ok || r.status === 404 || r.status === 422 ? KC.errori.non_valido : KC.errori.rete));
+      cod.casella.focus();
+      return false;
     } catch {
-      segna('codice', KC.errori.rete);
+      segnaCodice(KC.errori.rete);
+      return false;
     } finally {
       provando = false;
       cod.applica.disabled = false;
@@ -399,7 +418,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   }
   if (cod) {
     cod.apri.addEventListener('click', () => apriCodice());
-    cod.applica.addEventListener('click', provaCodice);
+    cod.applica.addEventListener('click', () => { provaCodice(); });
     cod.togli.addEventListener('click', () => togliCodice({ fuoco: true }));
     // Invio nella casella prova il codice (non manda l'ordine né passa alla casella dopo)
     cod.casella.addEventListener('keydown', (e) => {
@@ -409,7 +428,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
       provaCodice();
     });
     // scrivendo, l'avviso di prima se ne va
-    cod.casella.addEventListener('input', () => segna('codice', ''));
+    cod.casella.addEventListener('input', () => segnaCodice(''));
   }
 
   function prezzi() {
@@ -1389,6 +1408,19 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (attivo !== 'pagamento') { prossimo(); return; }
     if (inviando) return;
     if (prezziVecchi) { mostraEsito(S.pagamento.ricarica); return; }
+    // un codice scritto nella casella e non applicato: si prova adesso, e ci si ferma a mostrare com'è andata (il totale
+    // nuovo, o perché non vale). Prima l'ordine partiva a prezzo pieno, con il codice in vista (revisione del 2026-12-08)
+    if (cod && !cod.dentro.hidden) {
+      const v = normaleCodice(cod.casella.value);
+      if (v && v !== codiceAttivo?.codice) {
+        const prima = totaleVisto;
+        const preso = await provaCodice();
+        if (preso === null) return;
+        if (!preso) { mostraEsito(S.errori.riepilogo); vaiAlCampo('codice'); return; }
+        if (totaleVisto !== prima) { mostraEsito(riempi(S.pagamento.cambiato, { totale: euro(totaleVisto), tasto: S.pagamento.paga })); return; }
+        if (cod.fatto.classList.contains('codice__fatto--no')) { mostraEsito(cod.frase.textContent); return; }
+      }
+    }
     // tutti i passi: il primo che non va si riapre con gli avvisi
     const sbagliato = PASSI.find((p) => Object.keys(errori(p)).length);
     if (sbagliato && sbagliato !== 'pagamento') { vai(sbagliato); controllaPasso(sbagliato); return; }

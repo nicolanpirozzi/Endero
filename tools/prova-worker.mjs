@@ -65,7 +65,8 @@ const nuovoDb = () => {
     d1: {
       prepare: (sql) => {
         let valori = [];
-        const s = () => db.prepare(sql.replace(/\?(\d+)/g, '?'));
+        // (i parametri numerati, ?1 ?2, come li accetta D1: lo stesso numero si può ripetere)
+        const s = () => db.prepare(sql);
         const passo = {
           bind: (...v) => { valori = v; return passo; },
           run: async () => ({ meta: { changes: Number(s().run(...valori).changes) } }),
@@ -215,10 +216,10 @@ console.log('L\'ordine del configuratore');
     interno_polso: 'personalizzato', interno_polso_tessuto: T3, polsino: 'personalizzato', polsino_tessuto: T3,
     fintone: 'personalizzato', fintone_tessuto: T2 };
   const SITO = 'https://endero.men';
-  const manda = (env, dati, { json = true, origine = SITO } = {}) => worker.default.fetch(new Request(`${SITO}/api/ordine`, {
+  const manda = (env, dati, { json = true, origine = SITO, ip = '' } = {}) => worker.default.fetch(new Request(`${SITO}/api/ordine`, {
     method: 'POST',
     body: json ? JSON.stringify(dati) : new URLSearchParams(dati),
-    headers: { ...(json ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { 'Content-Type': 'application/x-www-form-urlencoded' }), Origin: origine },
+    headers: { ...(json ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { 'Content-Type': 'application/x-www-form-urlencoded' }), Origin: origine, ...(ip ? { 'CF-Connecting-IP': ip } : {}) },
   }), env, { waitUntil: () => {} });
   const quanti = (db) => db.prepare('SELECT COUNT(*) AS n FROM ordini').get().n;
 
@@ -485,6 +486,19 @@ console.log('L\'ordine del configuratore');
       const h3 = await (await vai(new URL(j3.vai, SITO).toString())).text();
       controlla('pagina di prova con 3 camicie: «le camicie non vengono cucite»', /le camicie non vengono cucite/.test(h3) && !/la camicia non viene cucita/.test(h3), h3.replace(/\s+/g, ' ').slice(0, 300));
       dbP.prepare('DELETE FROM ordini WHERE id = ?').run(new URL(j3.vai, SITO).searchParams.get('o'));
+    }
+    {
+      // un ordine con un codice si paga entro 31 minuti, come su Stripe: dopo, il codice torna libero (revisione del 2026-12-08)
+      dbP.prepare("INSERT INTO codici (codice, tipo, valore) VALUES ('PROVA10', 'percento', 10)").run();
+      const jc = await (await manda(envP, { ...ORDINE, codice: 'PROVA10' })).json();
+      const uc = new URL(jc.vai, SITO);
+      const oc = uc.searchParams.get('o');
+      dbP.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-40 minutes') WHERE id = ?").run(oc);
+      const hc = await vai(uc.toString());
+      const pc = await paga({ o: oc, t: uc.searchParams.get('t') });
+      controlla('pagamento di prova con un codice, dopo 40 minuti: la pagina dice che il tempo è finito, e non si paga', hc.status === 410 && /tempo per pagare/.test(await hc.text()) && pc.status === 410
+        && dbP.prepare('SELECT stato FROM ordini WHERE id = ?').get(oc).stato === 'da_pagare');
+      dbP.prepare('DELETE FROM ordini WHERE id = ?').run(oc);
     }
     rp = await vai(`${SITO}/api/pagamento-prova?o=${rigaP.id}&t=${'0'.repeat(32)}`);
     controlla('con un gettone sbagliato: «non trovato», e l\'ordine resta da pagare', rp.status === 404 && dbP.prepare('SELECT stato FROM ordini').get().stato === 'da_pagare');
@@ -925,6 +939,36 @@ console.log('L\'ordine del configuratore');
     controlla('… un\'altra email no', j.ok === true);
     j = await (await ordina({ codice: 'MIO' })).json();
     controlla('… e l\'ordine della stessa email è rifiutato', j.ok === false && !!j.errori.codice);
+    // ordini mandati insieme con un codice a un uso (revisione del 2026-12-08: prima passavano tutti e tre). L'ordine
+    // prende il codice con una scrittura sola che riconta gli usi: uno solo lo tiene, gli altri sono annullati
+    metti('CORSA', 'percento', 50, { usi: 1 });
+    const corsa = await Promise.all([1, 2, 3].map((i) => ordina({ codice: 'CORSA', email: `corsa${i}@esempio.it` }).then((x) => x.json())));
+    const tenuti = dbC.prepare("SELECT COUNT(*) AS n FROM ordini WHERE codice = 'CORSA' AND stato <> 'annullato'").get().n;
+    controlla('tre ordini insieme con un codice a un uso: uno solo lo tiene', corsa.filter((x) => x.ok).length === 1 && tenuti === 1, JSON.stringify({ corsa, tenuti }));
+    controlla('… gli altri due: «non più disponibile», e nessun ordine da pagare senza codice', corsa.filter((x) => !x.ok && /disponibile/.test(x.errori?.codice || '')).length === 2
+      && dbC.prepare("SELECT COUNT(*) AS n FROM ordini WHERE email LIKE 'corsa%' AND stato = 'da_pagare'").get().n === 1, JSON.stringify(corsa));
+    {
+      // la scrittura che prende il codice, da sola: usi, un uso per cliente, codice spento
+      const nuovo = async (email) => { await ordina({ email }); return ultimaRiga().id; };
+      metti('PRESA', 'percento', 5, { usi: 2 });
+      metti('PRESA1', 'percento', 5, { uno: 1 });
+      metti('PRESA0', 'percento', 5, { attivo: 0 });
+      const [a, b, c] = [await nuovo('a@esempio.it'), await nuovo('b@esempio.it'), await nuovo('c@esempio.it')];
+      controlla('prenotaCodice: due usi su due, il terzo no', await codici.prenotaCodice(envC, a, 'PRESA', 'ka') && await codici.prenotaCodice(envC, b, 'PRESA', 'kb') && !(await codici.prenotaCodice(envC, c, 'PRESA', 'kc')));
+      controlla('prenotaCodice: un uso per cliente', await codici.prenotaCodice(envC, c, 'PRESA1', 'kc') && !(await codici.prenotaCodice(envC, await nuovo('c2@esempio.it'), 'PRESA1', 'kc')) && await codici.prenotaCodice(envC, await nuovo('d@esempio.it'), 'PRESA1', 'kd'));
+      controlla('prenotaCodice: un codice spento no', !(await codici.prenotaCodice(envC, await nuovo('e@esempio.it'), 'PRESA0', 'ke')));
+    }
+    // il tempo per pagare: con un codice la pagina di Stripe scade dopo 31 minuti (prima del giorno intero di Stripe il
+    // codice tornava libero dopo mezz'ora, e la stessa email lo usava due volte: revisione del 2026-12-08)
+    const scade = Number(aStripe.at(-1).corpo.get('expires_at'));
+    await ordina({ codice: 'FUTURO' });
+    const scadeC = Number(aStripe.at(-1).corpo.get('expires_at'));
+    const ora = Math.floor(Date.now() / 1000);
+    controlla('con un codice la pagina di Stripe scade in 31 minuti, senza no', !scade && scadeC >= ora + 30 * 60 && scadeC <= ora + 32 * 60, `${scade} ${scadeC - ora}`);
+    // codici provati a raffica con l'ordine: contano fra i tentativi, come quelli di /api/codice (revisione del 2026-12-08)
+    let raffica;
+    for (let i = 0; i < 21; i++) raffica = await (await manda(envC, { ...ORDINE, codice: `RAFFICA-${i}` }, { ip: '198.51.100.9' })).json();
+    controlla('la 21ª prova di un codice con l\'ordine in dieci minuti: «troppi tentativi»', raffica.ok === false && /Troppi/.test(raffica.errori?.codice || ''), JSON.stringify(raffica));
     // spedizione nell'Unione: Paese salvato, provincia no, il CAP del Paese
     r = await ordina({ paese: 'DE', spedizione: 'ue_quindici', destinatario: 'Max Prova', indirizzo: 'Erfundene Straße 1', cap: '10115', citta: 'Berlin' });
     riga = ultimaRiga();

@@ -45,7 +45,7 @@ import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
 import { ORDINI_GIORNI, dimentica, pulisciOrdini, chiaveEmail } from './conservazione.mjs';
-import { leggiCodice, dimenticaTentativi } from './codici.mjs';
+import { leggiCodice, dimenticaTentativi, troppiTentativi, prenotaCodice, codiceScaduto, PAGA_ENTRO } from './codici.mjs';
 
 const S = configuratore.scheda;
 /** Gli id dei tessuti che esistono: un tessuto che non è nel catalogo non si ordina. */
@@ -263,10 +263,12 @@ export async function taglia(env, misure) {
 const stripeBase = (env) => String(env.STRIPE_API || 'https://api.stripe.com').replace(/\/$/, '');
 
 /** Il corpo della richiesta a Stripe per la pagina di pagamento, già in forma di modulo. */
-export function sessioneStripe(ordine, { id, numero, origine }) {
+export function sessioneStripe(ordine, { id, numero, origine, scade = 0 }) {
   const c = ordine.conti;
   const p = new URLSearchParams();
   p.set('mode', 'payment');
+  // con un codice sconto la pagina di Stripe scade presto (PAGA_ENTRO, worker/codici.mjs): dopo, il codice torna libero
+  if (scade) p.set('expires_at', String(scade));
   p.set('locale', 'it');
   // una riga per camicia, al prezzo già scontato (i conti sono in centesimi: src/configuratore/ordine.mjs)
   const kc = c.codice && c.codice.applicato !== false ? c.codice : null;
@@ -397,13 +399,17 @@ export async function ordine(request, env, ctx) {
   }
 
   // il codice sconto, se c'è (2026-12-08): esiste, è acceso, non è scaduto né esaurito, il cliente non l'ha già usato, e
-  // la spesa arriva al suo minimo. Prima dell'antispam: un codice che non vale si dice senza sprecare il gettone. L'ora
+  // la spesa arriva al suo minimo. Prima dell'antispam: un codice che non vale si dice senza sprecare il gettone; ma la
+  // prova conta fra i tentativi di /api/codice, se no qui si potrebbero provare codici a raffica (revisione del
+  // 2026-12-08). L'ora
   // è quella del Worker, e la pagina la riceve con il totale: a cavallo della fine della Promo, o con l'orologio del
   // telefono sbagliato, la pagina può aver mostrato un altro totale, e così lo sa (revisione del 2026-11-29)
   const adesso = Date.now();
+  const KC = S.pagamento.codice;
+  const noCodice = (frase) => (vuoleJson ? json({ ok: false, errori: { codice: frase } }, 422) : paginaSemplice('Ordine non inviato', [`${ETICHETTE.codice}: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}`], 422));
   let codice = null;
   if (d.codice) {
-    const KC = S.pagamento.codice;
+    if (await troppiTentativi(env, request, adesso)) return noCodice(KC.errori.troppi);
     const x = await leggiCodice(env, d.codice, { email: d.email, adesso });
     let frase = x.errore ? (KC.errori[x.errore] || KC.errori.non_valido) : '';
     if (x.errore === 'rete') return sbaglio(503, senzaSegnaposto(T.errore));
@@ -411,7 +417,7 @@ export async function ordine(request, env, ctx) {
       const prova = contiDi(d, { adesso, codice: x.codice });
       if (prova.codice?.applicato === false) frase = prova.codice.motivo === 'totale' ? KC.errori.totale : KC.errori.minimo.replace('{minimo}', euro(prova.codice.minimo));
     }
-    if (frase) return vuoleJson ? json({ ok: false, errori: { codice: frase } }, 422) : paginaSemplice('Ordine non inviato', [`${ETICHETTE.codice}: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}`], 422);
+    if (frase) return noCodice(frase);
     codice = x.codice;
   }
 
@@ -450,13 +456,32 @@ export async function ordine(request, env, ctx) {
     console.error('ordine non salvato', errore);
     return sbaglio(500, senzaSegnaposto(T.errore));
   }
-  // il codice sconto e chi l'ha usato, per contarne gli usi (worker/codici.mjs). A parte, come il gettone: su un database
-  // senza le colonne (db/codici.sql non ancora lanciato) l'ordine va avanti, e il codice resta scritto nell'ordine
+  // il codice sconto e chi l'ha usato, per contarne gli usi (worker/codici.mjs). L'ordine prende il codice solo se nel
+  // frattempo nessun altro ha preso l'ultimo uso (due ordini mandati insieme: revisione del 2026-12-08); se no si
+  // annulla e il cliente vede il perché, con il totale senza codice. Senza codice si scrive solo chi ordina, a parte come
+  // il gettone: su un database senza la colonna (db/codici.sql non ancora lanciato) l'ordine va avanti
   const usato = o.conti.codice && o.conti.codice.applicato !== false ? o.conti.codice.codice : '';
-  try {
-    await env.DB.prepare('UPDATE ordini SET codice = ?, chiave_email = ? WHERE id = ?').bind(usato, chiaveEmail(o.cliente.email), id).run();
-  } catch (errore) {
-    console.error('codice dell\'ordine non salvato', numero, String(errore?.message || errore));
+  const annulla = () => env.DB.prepare("UPDATE ordini SET stato = 'annullato', aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(id).run().catch(() => {});
+  if (usato) {
+    let preso = false;
+    try {
+      preso = await prenotaCodice(env, id, usato, chiaveEmail(o.cliente.email));
+    } catch (errore) {
+      console.error('codice dell\'ordine non salvato', numero, String(errore?.message || errore));
+      await annulla();
+      return sbaglio(503, senzaSegnaposto(T.errore));
+    }
+    if (!preso) {
+      await annulla();
+      const x = await leggiCodice(env, usato, { email: o.cliente.email, adesso });
+      return noCodice(KC.errori[x.errore] || KC.errori.esaurito);
+    }
+  } else {
+    try {
+      await env.DB.prepare('UPDATE ordini SET chiave_email = ? WHERE id = ?').bind(chiaveEmail(o.cliente.email), id).run();
+    } catch (errore) {
+      console.error('cliente dell\'ordine non salvato', numero, String(errore?.message || errore));
+    }
   }
   // il gettone con cui la pagina manda, subito dopo, la miniatura di ogni camicia (POST /api/miniatura): se non si
   // salva (un database senza la colonna) l'ordine va avanti lo stesso, senza miniature
@@ -500,7 +525,7 @@ export async function ordine(request, env, ctx) {
 
   let sessione;
   try {
-    sessione = await apriPagamento(env, sessioneStripe(o, { id, numero, origine: origineSito }), id);
+    sessione = await apriPagamento(env, sessioneStripe(o, { id, numero, origine: origineSito, scade: usato ? Math.floor(adesso / 1000) + PAGA_ENTRO : 0 }), id);
   } catch (errore) {
     console.error('pagamento non aperto', numero, String(errore));
     await env.DB.prepare("UPDATE ordini SET stato = 'annullato', aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").bind(id).run().catch(() => {});
@@ -920,6 +945,8 @@ export async function pagamentoProva(request, env, ctx) {
     return dopo(request.method === 'POST' ? await emailOrdine(env, ctx, o, { prova: true }) : await statoInvio(env, o));
   }
   if (riga.stato !== 'da_pagare') return fuori(P.non_trovato, 404);
+  // con un codice sconto si paga entro PAGA_ENTRO, come sulla pagina di Stripe: dopo, il codice torna libero
+  if (codiceScaduto(riga)) return fuori(P.scaduto || P.non_trovato, 410);
   if (request.method === 'GET') return paginaProva({ numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, capi: riga.quantita });
 
   // da pagare → pagato, una volta sola (con due clic insieme lo cambia uno solo)

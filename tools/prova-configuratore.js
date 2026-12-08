@@ -1597,11 +1597,20 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.waitForTimeout(250);
     k = await cod();
     controlla(`${formato}: codice che non c'è → «${k.errore}», nessuno sconto`, /non è valido/.test(k.errore) && k.totale === euro(110) && k.nascosto === '' && provati.at(-1)?.codice === 'NIENTE' && provati.at(-1)?.email === 'max.prova@gmail.com', JSON.stringify({ k, p: provati.at(-1) }));
+    // toccando un altro campo l'avviso del codice resta (revisione del 2026-12-08: spariva, e il codice sbagliato
+    // sembrava accettato)
+    await page.locator('.configura__consenso label').click({ position: { x: 10, y: 10 } });
+    k = await cod();
+    controlla(`${formato}: spuntando le condizioni l'avviso del codice sbagliato resta`, /non è valido/.test(k.errore), JSON.stringify(k));
+    await page.locator('.configura__consenso label').click({ position: { x: 10, y: 10 } });
     await page.fill('#campo-codice', ' prova10 ');
     await page.press('#campo-codice', 'Enter');
     await page.waitForTimeout(250);
     k = await cod();
     controlla(`${formato}: Invio nella casella prova il codice (non manda l'ordine): «${k.fatto}», 72 + 30 = 102 €`, /PROVA10/.test(k.fatto) && !k.no && k.totale === euro(102) && k.nascosto === 'PROVA10' && corpo === null && k.conti.some((x) => /Codice PROVA10 · −10%/.test(x) && /8 €/.test(x)), JSON.stringify(k));
+    // con un lettore di schermo: la frase si annuncia, e il tasto dice quale codice toglie (revisione del 2026-12-08)
+    const a11y = await page.evaluate(() => ({ ruolo: document.querySelector('[data-codice-annuncio]')?.getAttribute('role'), annuncio: document.querySelector('[data-codice-annuncio]')?.textContent || '', togli: document.querySelector('[data-codice-togli]').getAttribute('aria-label') }));
+    controlla(`${formato}: lettori di schermo: «${a11y.annuncio}» annunciato, il tasto è «${a11y.togli}»`, a11y.ruolo === 'status' && /PROVA10 applicato/.test(a11y.annuncio) && a11y.togli === 'Togli il codice PROVA10', JSON.stringify(a11y));
     await page.click('[data-codice-togli]');
     k = await cod();
     controlla(`${formato}: «Togli»: niente codice, il totale torna 110 €, il fuoco su «Hai un codice sconto?»`, k.apri && !k.box && !k.fatto && k.totale === euro(110) && k.nascosto === '' && /codice__apri/.test(k.fuoco), JSON.stringify(k));
@@ -1619,9 +1628,25 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     k = await cod();
     controlla(`${formato}: codice di spedizione gratuita: 80 €, la riga della spedizione lo dice`, k.totale === euro(80) && k.conti.some((x) => /SPEDISCI/.test(x) && /Gratis/.test(x)), JSON.stringify(k));
     if (formato === 'computer' || formato === 'telefono') await foto(page, `configuratore-codice-${formato}`);
+    // un codice scritto nella casella e non applicato: «Vai al pagamento» lo prova e si ferma (revisione del 2026-12-08:
+    // l'ordine partiva a prezzo pieno, con il codice in vista)
+    const esitoOra = () => page.evaluate(() => document.querySelector('[data-esito]').textContent);
+    await page.click('[data-codice-togli]');
+    await page.click('[data-codice-apri]');
+    await page.fill('#campo-codice', 'niente');
     await page.locator('.configura__consenso label').click({ position: { x: 10, y: 10 } });
     await avanti(page);
-    await page.waitForFunction(() => document.querySelector('[data-esito]').textContent.trim(), null, { timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    k = await cod();
+    controlla(`${formato}: codice sbagliato scritto e non applicato, «Vai al pagamento»: niente ordine, l'avviso sotto la casella`, corpo === null && /non è valido/.test(k.errore) && k.fuoco === 'campo-codice', JSON.stringify(k));
+    await page.fill('#campo-codice', 'spedisci');
+    await avanti(page);
+    await page.waitForTimeout(300);
+    k = await cod();
+    let es = await esitoOra();
+    controlla(`${formato}: codice giusto scritto e non applicato: si applica e ci si ferma sul totale nuovo («${es.trim()}»)`, corpo === null && /SPEDISCI/.test(k.fatto) && k.nascosto === 'SPEDISCI' && k.totale === euro(80) && es.includes('80'), JSON.stringify({ k, es }));
+    await avanti(page);
+    for (let i = 0; i < 30 && !corpo; i++) await page.waitForTimeout(100);
     controlla(`${formato}: l'ordine parte con Paese DE, spedizione 15 giorni e il codice applicato`, corpo?.paese === 'DE' && corpo?.spedizione === 'ue_quindici' && corpo?.codice === 'SPEDISCI' && corpo?.cap === '10115', JSON.stringify(corpo || {}).slice(0, 200));
     // il Worker dice che il codice non vale più: via dai conti, l'avviso sotto la casella
     rispostaOrdine = { status: 422, body: { ok: false, errori: { codice: 'Questo codice è scaduto.' } } };

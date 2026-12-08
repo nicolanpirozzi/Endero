@@ -224,6 +224,7 @@ function codice(K) {
         ${riga('codice')}
       </div>
       <p class="codice__fatto" data-codice-fatto hidden><span data-codice-frase></span> <button class="codice__togli" type="button" data-codice-togli>${esc(K.togli)}</button></p>
+      <span class="nascosto" role="status" data-codice-annuncio></span>
     </div>`;
 }
 

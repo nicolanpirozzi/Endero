@@ -3,9 +3,14 @@
 // Un codice sta nella tabella `codici` del database (db/codici.sql): tipo (percento, importo in centesimi, spedizione
 // gratuita), acceso o spento, e i limiti scelti dal proprietario: scadenza (l'ultimo giorno buono, ora di Roma), numero
 // di usi, spesa minima (sulle camicie scontate prima del codice), un uso per cliente (stessa email).
-// Gli usi sono gli ordini con quel codice: quelli pagati e quelli che stanno per essere pagati (aperti da meno di mezz'ora,
-// così due clienti insieme non superano il limite). Il conto dei soldi lo fa src/configuratore/ordine.mjs (conti), uguale
-// in pagina e qui: questo modulo dice solo se il codice c'è e vale, e com'è fatto.
+// Gli usi sono gli ordini con quel codice: quelli pagati e quelli che stanno per essere pagati (aperti da meno di
+// PRENOTATO, così due clienti insieme non superano il limite). Un ordine con un codice si paga entro PAGA_ENTRO (la
+// pagina di Stripe scade, quella di prova si rifiuta), un poco meno di PRENOTATO: un ordine che non conta più non si
+// può più pagare (revisione del 2026-12-08: con la pagina di Stripe aperta un giorno intero, la stessa email usava
+// due volte un codice «uno per cliente»). E l'ordine prende il codice con una scrittura sola che riconta gli usi
+// (prenotaCodice): due ordini mandati insieme non lo usano due volte. Il conto dei soldi lo fa
+// src/configuratore/ordine.mjs (conti), uguale in pagina e qui: questo modulo dice solo se il codice c'è e vale, e
+// com'è fatto.
 //
 // POST /api/codice { codice, email } → { ok: true, codice: { codice, tipo, valore, minimo } } oppure { ok: false, errore }
 // (errore: non_valido, scaduto, esaurito, usato, troppi, rete). Senza antispam: per non provarli tutti a raffica, al più
@@ -16,15 +21,17 @@ import { oggiInItalia } from '../src/controlli.mjs';
 import { chiaveEmail } from './conservazione.mjs';
 
 export const TIPI_CODICE = ['percento', 'importo', 'spedizione'];
-const PRENOTATO = '30 minutes';       // un ordine da pagare tiene il suo codice per mezz'ora
+const PRENOTATO = '45 minutes';       // un ordine da pagare tiene il suo codice per tre quarti d'ora
+export const PAGA_ENTRO = 31 * 60;    // secondi per pagare un ordine con un codice (Stripe ne vuole almeno 30)
 export const TENTATIVI = 20;          // prove di codici ogni dieci minuti dallo stesso indirizzo di rete
 const FINESTRA = 10 * 60 * 1000;
 const PESO_MASSIMO = 2048;
 const BASE = { 'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' };
 const json = (dati, status = 200) => Response.json(dati, { status, headers: BASE });
 
-/** Gli usi di un codice che contano: ordini pagati, o da pagare aperti da poco. */
-const USI = `codice = ? AND (stato = 'pagato' OR (stato = 'da_pagare' AND creato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRENOTATO}')))`;
+/** Gli usi di un codice che contano: ordini pagati, o da pagare aperti da poco. `p`: il nome della tabella. */
+const conta = (p = '') => `(${p}stato = 'pagato' OR (${p}stato = 'da_pagare' AND ${p}creato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRENOTATO}')))`;
+const USI = `codice = ? AND ${conta()}`;
 
 /**
  * Legge un codice e dice se vale adesso. { codice: { codice, tipo, valore, minimo } } oppure { errore }.
@@ -54,6 +61,30 @@ export async function leggiCodice(env, valore, { email = '', adesso = Date.now()
     console.error('codice sconto non letto', String(errore?.message || errore));
     return { errore: 'rete' };
   }
+}
+
+/**
+ * L'ordine `id` (appena salvato, senza codice) prende il codice `codice` per il cliente `chiave` (chiaveEmail), solo se
+ * è ancora acceso, non esaurito e non già usato da lui: il controllo e la scrittura sono una istruzione sola, e D1 le
+ * scrive una alla volta. Vero se l'ha preso; falso se un altro ordine è arrivato prima (l'ordine va annullato).
+ */
+export async function prenotaCodice(env, id, codice, chiave) {
+  const r = await env.DB.prepare(
+    `UPDATE ordini SET codice = ?1, chiave_email = ?2 WHERE id = ?3 AND EXISTS (
+       SELECT 1 FROM codici k WHERE k.codice = ?1 AND k.attivo = 1
+         AND (k.usi_massimi IS NULL OR k.usi_massimi <= 0
+           OR (SELECT COUNT(*) FROM ordini u WHERE u.codice = ?1 AND ${conta('u.')}) < k.usi_massimi)
+         AND (k.uno_per_cliente = 0 OR ?2 = ''
+           OR NOT EXISTS (SELECT 1 FROM ordini u WHERE u.codice = ?1 AND u.chiave_email = ?2 AND ${conta('u.')})))`
+  ).bind(codice, chiave, id).run();
+  return Number(r?.meta?.changes || 0) > 0;
+}
+
+/** Vero se l'ordine `riga` (dal database) ha un codice e il suo tempo per pagare è finito (PAGA_ENTRO). */
+export function codiceScaduto(riga, adesso = Date.now()) {
+  if (!riga?.codice) return false;
+  const creato = Date.parse(riga.creato);
+  return Number.isFinite(creato) && adesso - creato > PAGA_ENTRO * 1000;
 }
 
 /**
