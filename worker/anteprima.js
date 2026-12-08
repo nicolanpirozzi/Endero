@@ -11,6 +11,7 @@ import { INTESTAZIONI, CSP_GESTIONE } from './intestazioni.mjs';
 import { apiGestione, intestazioniGestione } from './gestione/index.mjs';
 import { puliziaAccessi } from './gestione/accesso.mjs';
 import { paginaDinamica } from './pagine.mjs';
+import { fotoCaricata, mappaDelSito } from './gestione/catalogo.mjs';
 import { destinazione } from './reindirizzamenti.mjs';
 // il servizio di posta per il sito di prova del backoffice (worker/posta.mjs): solo per gli altri Worker, mai da internet
 export { Posta } from './posta.mjs';
@@ -115,6 +116,13 @@ export default {
     if (url.pathname.startsWith('/gestione/api/')) return apiGestione(request, env, ctx);
     const inGestione = url.pathname.startsWith('/gestione/');
     if (inGestione && !env.DB) return new Response('Pagina non trovata', { status: 404, headers: { 'X-Robots-Tag': 'noindex, nofollow' } });
+    // le foto caricate dal backoffice, dall'archivio FOTO (worker/gestione/catalogo.mjs): non cambiano mai, cache lunga
+    const foto = await fotoCaricata(request, env);
+    if (foto) {
+      const r = conIntestazioni(foto, url.pathname);
+      r.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      return r;
+    }
     // le pagine rifatte dal Worker dopo un salvataggio del backoffice (worker/pagine.mjs); se no, quelle del build
     if (!inGestione) {
       const fatta = await paginaDinamica(request, env).catch((e) => { console.error('pagina non fatta', String(e?.stack || e)); return null; });
@@ -138,6 +146,8 @@ export default {
         r.headers.set('Content-Security-Policy', CSP_GESTIONE);
         return r;
       }
+      // la mappa del sito: quando le pagine le fa il Worker, solo quelle che ci sono (worker/gestione/catalogo.mjs)
+      if (url.pathname === '/sitemap.xml') return conIntestazioni(await mappaDelSito(request, env, await getAssetFromKV(evento, opzioni)), url.pathname);
       return conIntestazioni(await aPezzi(request, await getAssetFromKV(evento, opzioni)), url.pathname);
     } catch (errore) {
       if (errore instanceof MethodNotAllowedError) return new Response('Metodo non consentito', { status: 405, headers: { Allow: 'GET, HEAD' } });

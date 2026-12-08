@@ -92,7 +92,8 @@
       "di": "di",
       "chiedi": "Richiedi disponibilità",
       "messaggio": "Buongiorno, vorrei sapere la disponibilità di questo capo: ",
-      "foto": "Foto"
+      "foto": "Foto",
+      "capo": "Vedi il capo"
     }
   },
   "look": [
@@ -422,7 +423,8 @@
     "su_misura": "Disponibile anche su misura",
     "chiedi": "Chiedi su WhatsApp",
     "messaggio": "Buongiorno, vorrei informazioni su: ",
-    "torna": "Tutta la collezione"
+    "torna": "Tutta la collezione",
+    "descrizione": "{titolo}. Capo Endero fatto in Italia: chiedi la disponibilità su WhatsApp."
   },
   "invito": {
     "titolo": "Su misura",

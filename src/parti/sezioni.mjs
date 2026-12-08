@@ -351,7 +351,8 @@ export function larga(k, archivio, riquadro) {
  */
 export function datiLook(k, archivio) {
   const g = archivio.indice[k.file];
-  return `data-look="${esc(k.file)}" data-v="${g.v.join(',')}" data-webp="${(g.vWebp || g.v).join(',')}" data-forma="${g.forma}" data-versione="${esc(archivio.versioni?.[k.file] || '')}"`;
+  // (le foto caricate dal backoffice: forse senza AVIF, forse in JPEG; e il prodotto di cui la foto è la copertina)
+  return `data-look="${esc(k.file)}" data-v="${g.v.join(',')}" data-webp="${(g.vWebp || g.v).join(',')}" data-forma="${g.forma}" data-versione="${esc(archivio.versioni?.[k.file] || '')}"${g.formato && g.formato !== 'webp' ? ` data-formato="${esc(g.formato)}"` : ''}${k.capo ? ` data-capo="${esc(k.capo)}" data-titolo="${esc(k.titolo || k.alt)}"` : ''}`;
 }
 
 /** Ciò che serve una volta sola, sull'elemento che contiene le foto: dove stanno i file e cosa scrivere su WhatsApp. */
@@ -373,6 +374,7 @@ export function visore(v, sito, quante) {
       <button type="button" class="visore__tasto visore__freccia visore__freccia--prima" data-visore-prima aria-label="${esc(v.prima)}">${icona.sinistra}</button>
       <button type="button" class="visore__tasto visore__freccia visore__freccia--dopo" data-visore-dopo aria-label="${esc(v.dopo)}">${icona.destra}</button>
       <a class="pillola pillola--chiara pillola--grande visore__chiedi" data-visore-chiedi href="${esc(sito.contatti.whatsapp_link)}" target="_blank" rel="noopener">${esc(v.chiedi)}</a>
+      ${v.capo ? `<a class="pillola pillola--vetro visore__capo" data-visore-capo href="/collezione/" hidden>${esc(v.capo)}</a>` : ''}
     </dialog>`;
 }
 
@@ -411,7 +413,8 @@ export function vetrina(v, prodotti, sito, { id = 'collezione', gruppo = 'collez
           <p class="griglia__dettaglio">${t(a.tessuto)} · ${t(a.prezzo)}</p>
         </div>
       </li>`;
-  const sceltiTutti = (v.look || []).map((file) => look.find((k) => k.file === file)).filter(Boolean).slice(0, quanti);
+  // (un look si ritrova anche se la sua foto non è più la prima del prodotto: si mostra la copertina del prodotto)
+  const sceltiTutti = [...new Set((v.look || []).map((file) => look.find((k) => k.file === file) || look.find((k) => k.foto?.includes(file))).filter(Boolean))].slice(0, quanti);
   const nomeTipo = (idTipo) => tipi.find((x) => x.id === idTipo)?.nome || '';
   const archivio = sito.foto?.collezione;
   const paginaDelLook = (k) => (categorie?.[k.tipo] ? indirizzoCategoria(k.tipo) : v.tutti.href);

@@ -1087,8 +1087,9 @@ function lookbook() {
     tela.style.backgroundImage = piccola.currentSrc ? `url("${piccola.currentSrc}")` : '';
     img.setAttribute('data-attesa', '');
     avif.sizes = img.sizes = larga(a);
-    avif.srcset = serie(a, a.dataset.v, 'avif');
-    img.srcset = serie(a, a.dataset.webp, 'webp');
+    // (le foto caricate dal backoffice possono non avere l'AVIF, e avere il JPEG al posto del WebP: data-formato)
+    avif.srcset = a.dataset.v ? serie(a, a.dataset.v, 'avif') : '';
+    img.srcset = serie(a, a.dataset.webp, a.dataset.formato || 'webp');
     img.src = a.dataset.grande || a.href;
     img.alt = piccola.alt;
     // se era già scaricata non arriva nessun avviso: lo si guarda al fotogramma dopo, quando il browser ha scelto
@@ -1097,16 +1098,21 @@ function lookbook() {
     dialogo.querySelector('[data-visore-quanti]').textContent = elenco.length;
     dialogo.querySelector('[data-visore-tipo]').textContent = a.dataset.nomeTipo || a.closest('[data-tipo]')?.dataset.nome || '';
     dialogo.querySelector('[data-visore-descrizione]').textContent = `. ${piccola.alt}`;
-    const indirizzo = `${location.origin}${paginaFoto}#${a.dataset.look}`;
-    dialogo.querySelector('[data-visore-chiedi]').href = `${sez.dataset.whatsapp}?text=${encodeURIComponent(`${sez.dataset.messaggio}${piccola.alt}\n${indirizzo}`)}`;
+    // ogni foto è un prodotto (2026-12-08): su WhatsApp vanno il suo nome e l'indirizzo della sua pagina, che il tasto
+    // «Vedi il capo» apre
+    const indirizzo = a.dataset.capo ? `${location.origin}${a.dataset.capo}` : `${location.origin}${paginaFoto}#${a.dataset.look}`;
+    dialogo.querySelector('[data-visore-chiedi]').href = `${sez.dataset.whatsapp}?text=${encodeURIComponent(`${sez.dataset.messaggio}${a.dataset.titolo || piccola.alt}\n${indirizzo}`)}`;
+    const capo = dialogo.querySelector('[data-visore-capo]');
+    if (capo) { capo.hidden = !a.dataset.capo; if (a.dataset.capo) capo.href = a.dataset.capo; }
     scrivi(`#${a.dataset.look}`);
     // la foto dopo si scarica intanto, così la freccia non fa aspettare
     const dopo = elenco[(qui + 1) % elenco.length];
     prossima?.remove();
     prossima = null;
     if (dopo && dopo !== a) {
-      prossima = Object.assign(document.createElement('link'), { rel: 'preload', as: 'image', type: 'image/avif' });
-      prossima.setAttribute('imagesrcset', serie(dopo, dopo.dataset.v, 'avif'));
+      const tipo = dopo.dataset.v ? 'avif' : dopo.dataset.formato || 'webp';
+      prossima = Object.assign(document.createElement('link'), { rel: 'preload', as: 'image', type: `image/${tipo === 'jpg' ? 'jpeg' : tipo}` });
+      prossima.setAttribute('imagesrcset', serie(dopo, dopo.dataset.v || dopo.dataset.webp, tipo));
       prossima.setAttribute('imagesizes', larga(dopo));
       document.head.append(prossima);
     }

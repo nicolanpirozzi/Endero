@@ -5658,6 +5658,24 @@ body[data-barra] .lookbook__filtro {
   box-shadow: 0 6px 30px rgba(0, 0, 0, 0.35);
 }
 
+/* «Vedi il capo»: la pagina del prodotto (ogni foto è un prodotto), più piccolo, sopra «Richiedi disponibilità» */
+.visore__capo {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: calc(max(22px, env(safe-area-inset-bottom)) + 57px);
+  width: fit-content;
+  height: 40px;
+  margin: 0 auto;
+  padding: 0 20px;
+  white-space: nowrap;
+}
+
+.visore__capo[hidden] {
+  display: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .visore[open] {
     animation: visore-entra 220ms ease-out;

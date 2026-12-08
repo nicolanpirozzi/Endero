@@ -79,6 +79,8 @@ for (const p of pagine) {
   const corpo = html.slice(html.indexOf('<body'));
   const servizio = /<meta name="robots" content="noindex/.test(testa) && pubblico;      // /grazie/: fuori da Google per scelta
   const chi = `${percorso}`;
+  // il backoffice è un'applicazione, non una pagina per Google: basta che ne resti fuori
+  if (percorso === '/gestione/') { vero(`${chi} resta fuori da Google`, /<meta name="robots" content="noindex/.test(testa) && !inMappa.includes(dominio + percorso)); continue; }
   const titolo = senzaTag((testa.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '');
   const descrizione = attr(testa.match(/<meta name="description"[^>]*>/)?.[0] || '', 'content') || '';
   vero(`${chi} ha un titolo`, titolo.length >= 10, titolo);
