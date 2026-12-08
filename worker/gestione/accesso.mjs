@@ -117,7 +117,7 @@ async function entra(request, env, ora) {
   await env.DB.prepare('INSERT INTO sessioni (chiave, email, creata, scade, visto) VALUES (?, ?, ?, ?, ?)').bind(await sha256(nuovo), email, ora, ora + DURATA, ora).run();
   await env.DB.prepare('UPDATE gestori SET ultimo_accesso = ? WHERE email = ?').bind(new Date(ora).toISOString(), email).run();
   await registra(env, email, { cosa: 'accesso', frase: 'È entrato' });
-  return json({ ok: true, email, nome: g.nome || '' }, 200, { 'Set-Cookie': cookie(nuovo, DURATA / 1000) });
+  return json({ ok: true, email, nome: g.nome || '', prova: String(env.SITO_DI_PROVA || '') === '1' }, 200, { 'Set-Cookie': cookie(nuovo, DURATA / 1000) });
 }
 
 /** Le API dell'accesso: codice, entra (senza sessione), esci e io (con). */
@@ -127,7 +127,8 @@ export async function apiAccesso(request, env, parte, ora = Date.now()) {
   if (parte === 'codice' && request.method === 'POST') return chiediCodice(request, env, ora);
   if (parte === 'entra' && request.method === 'POST') return entra(request, env, ora);
   const io = await sessione(request, env, ora);
-  if (parte === 'io') return io ? json({ ok: true, email: io.email, nome: io.nome }) : errore('Entra con la tua email.', 401);
+  // (prova: il sito di prova, SITO_DI_PROVA: il backoffice lo dice in cima, così non si scambia per endero.men)
+  if (parte === 'io') return io ? json({ ok: true, email: io.email, nome: io.nome, prova: String(env.SITO_DI_PROVA || '') === '1' }) : errore('Entra con la tua email.', 401);
   if (parte === 'esci' && request.method === 'POST') {
     if (io) await env.DB.prepare('DELETE FROM sessioni WHERE chiave = ?').bind(io.chiave).run();
     return json({ ok: true }, 200, { 'Set-Cookie': cookie('', 0) });

@@ -51,7 +51,7 @@ function accesso() {
       if (fase === 'email') { await api('accesso/codice', { corpo: { email: email.value.trim() } }); vaiCodice(); }
       else {
         const r = await api('accesso/entra', { corpo: { email: email.value.trim(), codice: codice.value } });
-        io = { email: r.email, nome: r.nome };
+        io = { email: r.email, nome: r.nome, prova: r.prova === true };
         guscio();
       }
     } catch (err) {
@@ -104,7 +104,9 @@ function guscio() {
       h('p', { class: 'g-menu__io' }, io?.nome || io?.email || ''),
       h('button', { type: 'button', class: 'g-link', onclick: esci }, 'Esci')));
   corpo = h('main', { class: 'g-corpo', id: 'contenuto', tabindex: '-1' });
-  metti(radice, h('div', { class: 'g-guscio' }, menu, corpo, barra));
+  // (sul sito di prova una striscia in cima: dati finti, niente arriva ai clienti)
+  const prova = io?.prova ? h('p', { class: 'g-prova', role: 'note' }, h('strong', {}, 'Sito di prova'), ' · ordini e richieste finti: niente arriva ai clienti') : null;
+  metti(radice, h('div', { class: 'g-guscio' }, prova, menu, corpo, barra));
   mostra();
 }
 
@@ -152,7 +154,7 @@ quandoEsce(() => { if (io) accesso(); });
 (async () => {
   try {
     const r = await attesa(radice, api('accesso/io'), 'Un attimo…');
-    io = { email: r.email, nome: r.nome };
+    io = { email: r.email, nome: r.nome, prova: r.prova === true };
     guscio();
   } catch {
     accesso();

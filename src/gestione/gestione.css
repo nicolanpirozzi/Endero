@@ -1211,3 +1211,21 @@ button.g-elenco__tocca:active {
     transform: translate(-2px, 5px);
   }
 }
+
+/* ------------------------------------------------------------------ sito di prova: una striscia in cima */
+
+.g-prova {
+  margin: 0 0 0 var(--menu);
+  padding: 8px clamp(20px, 4vw, 56px);
+  background: rgba(244, 187, 41, 0.22);
+  color: var(--blu);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+@media (max-width: 900px) {
+  .g-prova {
+    margin-left: 0;
+    padding: 8px 16px;
+  }
+}

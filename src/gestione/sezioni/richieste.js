@@ -74,19 +74,23 @@ async function mostraRichiesta(dove, id, { segnale }) {
   let x = r.richiesta;
   const zonaTesta = h('div');
   const zonaStato = h('div', { class: 'go-gestita' });
+  // (un doppio tocco cambia una volta sola: mentre salva e per un attimo dopo, il tasto nuovo non risponde; altrimenti
+  // il secondo tocco cadrebbe su «Rimetti da gestire» appena disegnato e la rimetterebbe com'era)
+  let occupato = false, fermoFino = 0;
   const disegna = () => {
     metti(zonaTesta, testa(x.nome || 'Richiesta', { sotto: `${x.tipoNome} · ${data(x.creata)}`, indietro: 'richieste' }));
-    let occupato = false;
     const cambia = async (ev) => {
-      if (occupato) return;
+      if (occupato || Date.now() < fermoFino) return;
       occupato = true;
       ev.currentTarget.disabled = true;
       try {
         const y = await api(`richieste/${x.id}`, { metodo: 'PATCH', corpo: { gestita: !x.gestita } });
         x = y.richiesta;
         avviso(x.gestita ? 'Segnata come gestita' : 'Di nuovo da gestire');
-        disegna();
-      } catch (e) { errore(e); disegna(); }
+      } catch (e) { errore(e); }
+      occupato = false;
+      fermoFino = Date.now() + 700;
+      disegna();
     };
     metti(zonaStato,
       x.gestita ? pillola('Gestita', 'grigio') : pillola('Da gestire', 'giallo'),
