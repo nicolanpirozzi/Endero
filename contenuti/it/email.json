@@ -167,6 +167,41 @@
       "piede": "Ricevi questa email perché hai ordinato una camicia su misura sul sito di Endero.",
       "_piede_camicie": "Il piede con più camicie, diverse o più della stessa (verifica del 2026-11-29): con una camicia resta «piede», quello di prima, approvato dal proprietario con tutta l'email. Frase nostra, da far vedere al proprietario.",
       "piede_camicie": "Ricevi questa email perché hai ordinato delle camicie su misura sul sito di Endero."
+    },
+    "_avanzamento": "Le email dell'avanzamento, dal backoffice (proprietario, 2026-12-08: «un'email al cliente solo a ‹Spedito›, con il numero di tracciamento che scrive lui (per il ritiro: ‹pronta da ritirare›)»; worker/gestione/ordini.mjs). Partono una volta sola per ordine, dopo una conferma che dice a chi. Per la sede: indirizzo da sito.json, orari da dove-siamo.json. Con più camicie le frasi al plurale. Gli ordini di prova hanno [PROVA] e la frase di prova in cima, come le email dell'ordine. Frasi nostre, da far vedere al proprietario. {numero} è il numero d'ordine.",
+    "avanzamento": {
+      "spedito": {
+        "oggetto": "La tua camicia Endero è partita · {numero}",
+        "oggetto_camicie": "Le tue camicie Endero sono partite · {numero}",
+        "etichetta": "Ordine spedito · {numero}",
+        "testo": "la tua camicia è partita. Con il numero di spedizione la segui sul sito del corriere.",
+        "testo_camicie": "le tue camicie sono partite. Con il numero di spedizione le segui sul sito del corriere.",
+        "riquadro": "La spedizione",
+        "corriere": "Corriere",
+        "numero": "Numero di spedizione",
+        "destinatario": "Chi riceve",
+        "indirizzo": "Indirizzo"
+      },
+      "pronta": {
+        "oggetto": "La tua camicia Endero è pronta da ritirare · {numero}",
+        "oggetto_camicie": "Le tue camicie Endero sono pronte da ritirare · {numero}",
+        "etichetta": "Pronta da ritirare · {numero}",
+        "etichetta_camicie": "Pronte da ritirare · {numero}",
+        "testo": "la tua camicia è pronta: puoi ritirarla in laboratorio.",
+        "testo_camicie": "le tue camicie sono pronte: puoi ritirarle in laboratorio.",
+        "riquadro": "Dove e quando",
+        "indirizzo": "Indirizzo",
+        "orari": "Orari",
+        "mappa": "Come arrivare"
+      },
+      "ordine": "Ordine",
+      "whatsapp": "Scrivici su WhatsApp",
+      "whatsapp_testo": "Ciao Endero, vi scrivo per il mio ordine {numero}.",
+      "rimando": {
+        "testo": "Scopri la collezione",
+        "href": "/collezione/"
+      },
+      "firma": "A presto,"
     }
   }
 }

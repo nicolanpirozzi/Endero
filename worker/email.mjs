@@ -20,6 +20,7 @@ import sito from '../contenuti/it/sito.json';
 import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
 import promo from '../contenuti/it/promo.json';
+import doveSiamo from '../contenuti/it/dove-siamo.json';
 import { numeroInternazionale, controlla } from '../src/controlli.mjs';
 import { ordineDiOggi, nomePaese } from '../src/configuratore/ordine.mjs';
 
@@ -698,6 +699,83 @@ export async function avvisaOrdine(env, dati, { dopoEndero } = {}) {
     }
   }
   return esito;
+}
+
+// ================================================================ le email dell'avanzamento (backoffice)
+//
+// Dal backoffice (worker/gestione/ordini.mjs; proprietario, 2026-12-08: «un'email al cliente solo a "Spedito", con il
+// numero di tracciamento che scrive lui (per il ritiro: "pronta da ritirare")»). Una volta sola per ordine, dopo una
+// conferma che dice a chi parte: lo decide chi la chiama. Qui solo l'email e l'invio, allo stesso indirizzo della
+// conferma dell'ordine (quello scritto nella pagina di Stripe, se c'è).
+
+/** L'indirizzo del cliente a cui scrivere: un'email semplice e scritta bene, o '' (come in avvisaOrdine). */
+export function emailDelCliente(dati) {
+  return [dati.emailCliente, ordineDiOggi(dati.ordine || {})?.cliente?.email].find((x) => x && !controlla('email', x, { obbligatorio: true })) || '';
+}
+
+/**
+ * L'email al cliente quando l'ordine è «spedito» (con corriere e numero di spedizione) o «pronta» da ritirare (con
+ * indirizzo e orari della sede). `dati`: { numero, ordine, tracciamento, corriere, prova, orari? }.
+ */
+export function avanzamentoPerCliente(dati, passo) {
+  const A = testi.ordine.avanzamento, T = A[passo === 'pronta' ? 'pronta' : 'spedito'];
+  const o = ordineDiOggi(dati.ordine || {});
+  const camicie = camicieDi(o);
+  const capi = camicie.reduce((n, c) => n + (Number(c.quantita) || 1), 0);
+  const piu = capi > 1;
+  const valori = { numero: dati.numero };
+  const saluto = riempi(testi.ordine.al_cliente.saluto, { nome: inRiga(o.cliente?.nome).split(' ')[0] || '' });
+  const frase = piu ? T.testo_camicie : T.testo;
+  const etichetta = riempi((piu && T.etichetta_camicie) || T.etichetta, valori);
+  const c = sito.contatti;
+  let elenco;
+  if (passo === 'pronta') {
+    elenco = [[A.ordine, dati.numero], [T.indirizzo, `${c.via}\n${c.cap} ${c.citta} (${c.provincia})`], [T.orari, dati.orari || doveSiamo.sede?.pannello?.orari || '']];
+  } else {
+    const a = o.spedizione?.indirizzo;
+    const paese = a?.paese && a.paese !== 'IT' ? `\n${nomePaese(a.paese) || a.paese}` : '';
+    elenco = [[A.ordine, dati.numero], [T.corriere, inRiga(dati.corriere)], [T.numero, inRiga(dati.tracciamento)],
+      ...(a ? [[T.destinatario, a.destinatario], [T.indirizzo, `${a.indirizzo}\n${a.cap} ${a.citta}${a.provincia ? ` (${a.provincia})` : ''}${paese}`]] : [])];
+  }
+  elenco = elenco.filter(([, v]) => String(v || '').trim());
+  const whatsapp = `${c.whatsapp_link}?text=${encodeURIComponent(riempi(A.whatsapp_testo, valori))}`;
+  const tasti = passo === 'pronta'
+    ? `${tasto(T.mappa, c.mappa)}\n${tasto(A.whatsapp, whatsapp, { pieno: false })}`
+    : `${tasto(A.whatsapp, whatsapp)}\n${tasto(A.rimando.testo, dominio() + A.rimando.href, { pieno: false })}`;
+  const piede = piu ? testi.ordine.al_cliente.piede_camicie : testi.ordine.al_cliente.piede;
+  const corpo = `${apertura(etichetta, saluto, frase)}
+    <tr><td class="dentro" style="padding:0 44px 8px;">${riquadro(T.riquadro, elenco)}</td></tr>
+    <tr><td class="dentro" style="padding:22px 44px 12px;">${tasti}</td></tr>
+    <tr><td class="dentro" style="padding:6px 44px 38px;font-family:${CARATTERE};font-size:15px;line-height:22px;color:${BLU};">${pulisci(A.firma)}<br><strong style="letter-spacing:0.12em;text-transform:uppercase;">Endero</strong></td></tr>`;
+  const P = dati.prova ? testi.ordine.prova : null;
+  const prova = P ? (piu ? P.al_cliente_camicie : P.al_cliente) : '';
+  const oggetto = inRiga(`${P ? `${P.oggetto} ` : ''}${riempi(piu ? T.oggetto_camicie : T.oggetto, valori)}`);
+  const testo = [prova, prova ? '' : null, saluto, frase, '', `${T.riquadro}:`, ...elenco.map(([e, v]) => `${e}: ${String(v).replace(/\n/g, ', ')}`), '',
+    passo === 'pronta' ? `${T.mappa}: ${c.mappa}` : '', `${A.whatsapp}: ${whatsapp}`, '', A.firma, 'Endero', '',
+    `${c.via}, ${c.citta} · ${c.email}`].filter((x) => x !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { oggetto, testo, html: pagina({ titolo: oggetto, anteprima: `${prova ? `${prova} ` : ''}${saluto} ${frase}`, tipo: 'ordine', corpo, nota: piede, avviso: prova || undefined }) };
+}
+
+/**
+ * Manda l'email dell'avanzamento al cliente. Restituisce { partita, a, motivo }: motivo 'senza_email' (nessun indirizzo
+ * buono), 'spenta' (senza la chiave delle email, come sul computer: non si manda nulla, si scrive nei registri),
+ * 'errore' (Resend ha detto di no, o la rete).
+ */
+export async function avvisaAvanzamento(env, dati, passo) {
+  const a = emailDelCliente(dati);
+  if (!a) return { partita: false, a: '', motivo: 'senza_email' };
+  const e = avanzamentoPerCliente(dati, passo);
+  if (!env.RESEND_API_KEY) {
+    console.log(`email al cliente non mandata (email spente): «${e.oggetto}» per ${a}`);
+    return { partita: false, a, motivo: 'spenta' };
+  }
+  try {
+    const partita = await manda(env, { a: [a], ...e, rispondiA: env.EMAIL_RISPOSTE || 'info@endero.men' });
+    return partita ? { partita, a } : { partita, a, motivo: 'errore' };
+  } catch (errore) {
+    console.error('email dell\'avanzamento non partita', dati.numero, errore);
+    return { partita: false, a, motivo: 'errore' };
+  }
 }
 
 // per il backoffice (worker/gestione/accesso.mjs: il codice per entrare)
