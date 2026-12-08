@@ -6,6 +6,7 @@
 import contesto from './generato/contesto.json';
 import { pagineDelSito, promoInCima } from '../build/pagine.mjs';
 import { leggiDati, applica } from './gestione/applica.mjs';
+import { giornoInItalia } from '../src/parti/orari.mjs';
 
 const RILEGGI = 3000;          // ms: ogni quanto si guarda se la versione è cambiata
 let vista = { versione: null, quando: 0 };
@@ -43,10 +44,14 @@ export async function paginaDinamica(request, env, ora = Date.now()) {
   }
   if (!v) return null;
   // (la barra della promo dipende dall'ora: con la promo finita le pagine si rifanno)
-  const chiave = `${v}:${promoInCima(contesto.promo, ora) ? 1 : 0}`;
+  // (e le chiusure della sede dal giorno: passata una chiusura, a mezzanotte di Roma le pagine si rifanno senza)
+  const chiave = `${v}:${promoInCima(contesto.promo, ora) ? 1 : 0}:${giornoInItalia(ora)}`;
   if (fatte?.chiave !== chiave) {
     const dati = await leggiDati(env);
     const { contesto: c, ritocca } = applica(contesto, dati);
+    // (nel contesto le misure delle immagini sono una tabella; le pagine le chiedono con una funzione, come nel build)
+    const misure = c.base?.misure;
+    if (misure && typeof misure === 'object') c.base = { ...c.base, misure: (indirizzo) => misure[indirizzo] || null };
     const elenco = pagineDelSito(c, ora);
     const pagine = new Map(elenco.filter((p) => p.percorso !== '/404').map((p) => [p.percorso, ritocca(p.percorso, p.html)]));
     const introvabile = ritocca('/404', elenco.find((p) => p.percorso === '/404')?.html || '');

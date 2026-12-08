@@ -1,6 +1,7 @@
 // Sezioni del sito, condivise tra la pagina iniziale e le altre pagine.
 // Ordine e proporzioni vengono dal riferimento (docs/direzione-creativa.md, punti 1 e 3).
 import { esc, t, tConLink, piano, attesa, foto, fotoIntera, fotoGrande, logo, icona, euro, indirizzoCapo, indirizzoCategoria } from './base.mjs';
+import { chiusurePerGoogle } from './orari.mjs';
 
 const aid = (id) => (id ? ` id="${esc(id)}"` : '');
 const agr = (gruppo) => (gruppo ? ` data-gruppo="${esc(gruppo)}"` : '');
@@ -534,6 +535,8 @@ export function datiBase(sito, meta) {
       hasMap: c.mappa,
       // gli orari, quando Endero li conferma (sito.json, "orari": [{ giorni: ['Monday', …], apre: '09:00', chiude: '13:00' }])
       ...(sito.orari?.length ? { openingHoursSpecification: sito.orari.map((o) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: o.giorni, opens: o.apre, closes: o.chiude })) } : {}),
+      // le chiusure scritte dal backoffice (ferie, festivi), finché non sono passate (worker/gestione/applica-sito.mjs)
+      ...(sito.chiusure?.length ? { specialOpeningHoursSpecification: chiusurePerGoogle(sito.chiusure) } : {}),
       telephone: c.whatsapp_internazionale,
       email: c.email,
       address: { '@type': 'PostalAddress', streetAddress: c.via, postalCode: c.cap, addressLocality: c.citta, addressRegion: c.provincia, addressCountry: c.paese },

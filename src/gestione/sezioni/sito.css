@@ -1,1 +1,339 @@
-/* Backoffice, parte «sito»: gli stili delle sue schermate (src/gestione/sezioni/). */
+/* Backoffice, parte «sito»: gli stili delle sue schermate (src/gestione/sezioni/sito.js, testi.js, codici.js). */
+
+/* ------------------------------------------------------------------ prima e dopo (azienda) */
+
+.g-sito-cambi__elenco {
+  display: grid;
+  gap: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.g-sito-cambi__voce {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 4px 10px;
+  align-items: baseline;
+  padding: 12px 0;
+  border-top: 1px solid var(--blu-filo);
+}
+
+.g-sito-cambi__voce:first-child {
+  border-top: 0;
+}
+
+.g-sito-cambi__nome {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.g-sito-cambi__prima {
+  color: var(--blu-tenue);
+  text-decoration: line-through;
+  text-decoration-color: rgba(15, 40, 94, 0.35);
+  overflow-wrap: anywhere;
+}
+
+.g-sito-cambi__dopo {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ orari */
+
+.g-orari {
+  display: grid;
+}
+
+.g-orari-giorno {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--blu-filo);
+}
+
+.g-orari-giorno:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.g-orari-testa {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.g-orari-nome {
+  flex: 1;
+  font-weight: 600;
+}
+
+.g-orari-stato {
+  color: var(--blu-tenue);
+  font-size: 14px;
+}
+
+.g-orari-stato[hidden] {
+  display: none;
+}
+
+.g-orari-ore {
+  display: grid;
+  gap: 8px;
+}
+
+.g-orari-ore[hidden] {
+  display: none;
+}
+
+.g-orari-fascia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.g-orari-fascia[hidden] {
+  display: none;
+}
+
+.g-orari-ora {
+  width: 136px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid rgba(15, 40, 94, 0.22);
+  border-radius: 10px;
+  background: var(--bianco);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.g-orari-ora:focus {
+  border-color: var(--blu);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(15, 40, 94, 0.12);
+}
+
+.g-orari-giorno--sbagliato .g-orari-ora {
+  border-color: var(--errore);
+}
+
+.g-orari-pausa {
+  margin-left: 4px;
+  font-size: 14px;
+}
+
+.g-orari-giorno .g-campo__errore {
+  grid-column: 2;
+}
+
+.g-orari-anteprima {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--blu-velo);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .g-orari-giorno {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .g-orari-giorno .g-campo__errore {
+    grid-column: 1;
+  }
+
+  .g-orari-ora {
+    width: calc(50% - 16px);
+    min-width: 0;
+  }
+
+  .g-orari-pausa {
+    margin-left: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ chiusure */
+
+.g-chiusure {
+  display: grid;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.g-chiusure__voce {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--blu-filo);
+}
+
+.g-chiusure__voce:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.g-chiusure__testo {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.g-chiusure__frase {
+  color: var(--blu-tenue);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.g-chiusure__nessuna {
+  margin: 0 0 14px;
+  color: var(--blu-tenue);
+}
+
+.g-chiusure__aggiungi {
+  margin: 0 0 10px;
+}
+
+/* ------------------------------------------------------------------ testi */
+
+.g-testi-riga {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.g-testi-conta {
+  flex: none;
+  color: var(--blu-tenue);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.g-testi-conta--fuori {
+  color: var(--errore);
+  font-weight: 600;
+}
+
+.g-testi-torna {
+  justify-self: start;
+  min-height: 36px;
+  font-size: 13px;
+}
+
+.g-testi-torna[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ domande frequenti */
+
+.g-domande {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: domanda;
+}
+
+.g-domande[aria-busy="true"],
+[aria-busy="true"] > .g-domande {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.g-domande__voce {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 18px;
+  align-items: start;
+  padding: 14px 0;
+  border-top: 1px solid var(--blu-filo);
+}
+
+.g-domande__voce:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.g-domande__domanda {
+  margin: 0 0 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.g-domande__risposta {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--blu-tenue);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.g-domande__tasti {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.g-domande__freccia {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--blu-velo);
+  font-size: 18px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.g-domande__freccia:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.g-domande__partenza {
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .g-domande__voce {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .g-domande__tasti {
+    justify-content: flex-start;
+  }
+}
+
+/* ------------------------------------------------------------------ codici sconto */
+
+.g-sconti-nome {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+
+.g-sconti-testa {
+  margin: 0 0 18px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--blu-filo);
+}
