@@ -15,11 +15,17 @@ exclude = ["_headers", "_redirects"]
 [[d1_databases]]
 binding = "DB"
 database_name = "endero-prova"
-database_id = "da-creare"   # npx wrangler d1 create endero-prova
+database_id = "9e438d98-1a82-4836-b6b8-af69a01c83ab"
 
 [[kv_namespaces]]
 binding = "FOTO"
-id = "da-creare"            # npx wrangler kv namespace create endero-prova-foto
+id = "08b81dd45c4346e29e77e7a80fa5a68f"   # endero-prova-foto
+
+# il servizio di posta di endero-sito (worker/posta.mjs): manda il codice per entrare, solo alle email di chi gestisce
+[[services]]
+binding = "POSTA"
+service = "endero-sito"
+entrypoint = "Posta"
 
 [vars]
 EMAIL_MITTENTE = "Endero <noreply@endero.men>"

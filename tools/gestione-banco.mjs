@@ -31,7 +31,9 @@ const config = join(RADICE, '.wrangler-banco.toml');
 writeFileSync(config, readFileSync(join(RADICE, 'wrangler.prova.toml'), 'utf8')
   .replace(/database_id = "[^"]*"/, 'database_id = "banco-locale"')
   .replace(/^id = "[^"]*"/m, 'id = "banco-foto"')
-  .replace('[observability]\nenabled = true', ''));
+  .replace('[observability]\nenabled = true', '')
+  // (niente servizio di posta di endero-sito: sul computer il codice si legge nei registri)
+  .replace(/^# il servizio di posta[^\n]*\n\[\[services\]\][\s\S]*?\n(?=\n|\[)/m, ''));
 const wrangler = (...a) => execFileSync('npx', ['wrangler', ...a, '--config', config, '--persist-to', CARTELLA], { cwd: RADICE, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
 const sql = (file) => wrangler('d1', 'execute', 'DB', '--local', '--file', file);
 
