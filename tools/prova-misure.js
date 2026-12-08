@@ -572,7 +572,9 @@ const FORMATI = [
   const tocca = async (page, sel) => {
     await page.locator(sel).scrollIntoViewIfNeeded();
     const coperto = await page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e?.closest('.misura-lente'); }, sel);
-    if (coperto) { const b = await page.locator('.misura-lente').boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(150); }
+    // (il riquadro può chiudersi da sé un attimo dopo: allora non c'è più niente da toccare)
+    const b = coperto ? await page.locator('.misura-lente').boundingBox() : null;
+    if (b) { await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(150); }
     await page.locator(sel).tap();
   };
   console.log('Telefono e tablet: il riquadro con lo zoom sopra il campo');
@@ -988,6 +990,7 @@ const FORMATI = [
     await page.waitForTimeout(600);
     for (const [k, v] of Object.entries(buone)) await page.fill(`#campo-${k}`, v);
     await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(400);
     await tocca(page, `#campo-${nome}`);
     await page.waitForTimeout(400);
     await page.evaluate((h) => window.__tastiera(h), alto);
@@ -1008,6 +1011,7 @@ const FORMATI = [
     await page.waitForTimeout(600);
     for (const [k, v] of Object.entries(buone)) await page.fill(`#campo-${k}`, v);
     await page.evaluate(() => document.activeElement?.blur());
+    await page.waitForTimeout(400);
     await tocca(page, '#campo-polso');
     await page.waitForTimeout(500);
     await page.fill('#campo-polso', '');
