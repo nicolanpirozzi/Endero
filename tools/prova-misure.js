@@ -938,6 +938,44 @@ const FORMATI = [
     await a.contesto.close();
   }
 
+  // ---- dalla verifica indipendente del 2026-12-08 (massimi nuovi): con la tastiera aperta, dopo «Continua», l'avviso
+  // del campo sbagliato («Scrivi un numero tra 7 e 18.») finiva sotto la barra con «Continua». La tastiera si imita
+  // accorciando la finestra, come sopra; il riquadro, il campo e il suo avviso stanno fra la testata e la barra.
+  console.log('Telefono: con la tastiera aperta l\'avviso del campo resta in vista');
+  for (const alto of [364, 430]) {
+    const a = await nuovo(FORMATI.find((f) => f[0] === 'telefono')[1]), { page } = a;
+    await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
+    await page.waitForTimeout(600);
+    const buone = { giro_collo: '41', spalla: '46', spallina: '15,5', torace: '54', pancia: '50', bacino: '52', lunghezza_manica: '64', braccio: '19', avambraccio: '14', polso: '11', lunghezza_davanti: '78', lunghezza_dietro: '80' };
+    for (const [k, v] of Object.entries(buone)) await page.fill(`#campo-${k}`, v);
+    await page.evaluate(() => document.activeElement?.blur());
+    await tocca(page, '#campo-polso');
+    await page.waitForTimeout(500);
+    await page.fill('#campo-polso', '');
+    await page.keyboard.type('18,5', { delay: 30 });
+    await page.locator('[data-avanti]').first().tap();
+    await page.waitForTimeout(1500);
+    await page.setViewportSize({ width: 390, height: alto });
+    await page.waitForTimeout(1800);
+    const s = await page.evaluate(() => {
+      const riga = document.getElementById('campo-polso-errore').getBoundingClientRect();
+      const campo = document.getElementById('campo-polso').getBoundingClientRect();
+      const barra = document.querySelector('[data-fondo]').getBoundingClientRect();
+      const c = document.querySelector('.misura-lente'), r = c && !c.hidden ? c.getBoundingClientRect() : null;
+      // (il polso sta nella colonna di destra: si guarda al centro della sua riga)
+      const sopra = document.elementFromPoint(campo.left + 12, riga.top + riga.height / 2);
+      return {
+        testo: document.getElementById('campo-polso-errore').textContent, fuoco: document.activeElement?.id || '',
+        avviso: [Math.round(riga.top), Math.round(riga.bottom)], barra: Math.round(barra.top), lente: r ? [Math.round(r.top), Math.round(r.bottom)] : null,
+        campo: [Math.round(campo.top), Math.round(campo.bottom)], visto: !!sopra && document.getElementById('campo-polso-errore').contains(sopra),
+      };
+    });
+    controlla(`telefono con la tastiera (${alto} px): dopo «Continua» l'avviso del polso è sopra la barra, e si legge`, s.testo === 'Scrivi un numero tra 7 e 18.' && s.fuoco === 'campo-polso' && s.avviso[1] <= s.barra && s.visto, JSON.stringify(s));
+    controlla(`telefono con la tastiera (${alto} px): il riquadro resta sopra il campo, senza coprirlo`, !!s.lente && s.lente[1] <= s.campo[0] + 1, JSON.stringify(s));
+    controlla(`telefono con la tastiera (${alto} px): nessun errore`, a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
+    await a.contesto.close();
+  }
+
   // ---------------------------------------------------------------- 4. movimento ridotto e senza JavaScript
   console.log('Movimento ridotto e senza JavaScript');
   {

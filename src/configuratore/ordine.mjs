@@ -80,8 +80,8 @@ export function provincia(v) {
 
 /**
  * L'avviso di una misura fuori dai limiti, con i decimali scritti all'italiana («tra 5 e 24,5»: i massimi del
- * proprietario, 2026-12-08, hanno il mezzo centimetro). Lo stesso testo lo scrive il build nella pagina
- * (`campoMisura` in src/pagine/configuratore.mjs): le due scritture devono restare uguali.
+ * proprietario, 2026-12-08, hanno il mezzo centimetro). È l'unico posto in cui si scrive: la pagina lo mostra sotto
+ * il campo, il Worker lo rimanda a chi ordina senza script.
  */
 export function erroreMisura(m) {
   const cifra = (n) => String(n).replace('.', ',');

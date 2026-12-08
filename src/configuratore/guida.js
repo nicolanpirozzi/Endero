@@ -860,10 +860,18 @@ export function guida(palco, camicia) {
     // (in basso ci si ferma alla barra con il prezzo e i tasti, che sta sempre in fondo allo schermo)
     const barra = document.querySelector('[data-fondo]');
     const sopraBarra = barra && barra.getClientRects().length ? barra.getBoundingClientRect().top : Infinity;
-    return { su: (vv ? vv.offsetTop : 0) + alta + 8, giu: Math.min(vv ? vv.offsetTop + vv.height : innerHeight, sopraBarra) - 8 };
+    const cima = vv ? vv.offsetTop : 0;
+    // (`fisso`: solo ciò che resta sempre in cima, la barra della promozione: la testata, salendo la pagina, si nasconde)
+    return { su: cima + alta + 8, fisso: cima + (promo ? promo.offsetHeight : 0) + 8, giu: Math.min(vv ? vv.offsetTop + vv.height : innerHeight, sopraBarra) - 8 };
   }
-  /** Il fondo del campo, sullo schermo: la casella in cui si scrive. */
-  const fondoCampo = (m) => (m.querySelector('input') || m).getBoundingClientRect().bottom;
+  /** Il fondo del campo, sullo schermo: la casella in cui si scrive e, se c'è, il suo avviso («Scrivi un numero tra…»),
+   *  che resta in vista sopra la tastiera e la barra in fondo come la casella (revisione del 2026-12-08: con la tastiera
+   *  aperta, dopo «Continua», l'avviso finiva sotto la barra). */
+  const fondoCampo = (m) => {
+    const casella = (m.querySelector('input') || m).getBoundingClientRect().bottom;
+    const avviso = m.querySelector('[id$="-errore"]');
+    return avviso?.textContent.trim() && avviso.getClientRects().length ? Math.max(casella, avviso.getBoundingClientRect().bottom) : casella;
+  };
   /** Il riquadro va sopra il campo `m`, più stretto del modulo: sopra il campo, non in mezzo. Le misure si prendono
    *  dallo schermo, così vale qualunque sia l'elemento che contiene il campo. */
   function posaCarta(m, alto, largo) {
@@ -880,12 +888,15 @@ export function guida(palco, camicia) {
    *  arriva (dal campo), non dove sta ancora scivolando. */
   function inVista(m) {
     if (!carta || carta.hidden) return;
-    const { su, giu } = libero();
+    const { su, giu, fisso } = libero();
     const cima = m.getBoundingClientRect().top - parseFloat(carta.style.height) - 10;
     const fondo = fondoCampo(m);
     let di = 0;
     if (cima < su) di = -Math.min(su - cima, Math.max(0, giu - fondo));       // la pagina scende, il campo non va sotto la tastiera
-    else if (fondo > giu) di = Math.min(fondo - giu, cima - su);              // la pagina sale, il riquadro non va sotto la testata
+    // la pagina sale, il riquadro non va sotto la testata. Se non c'è posto per tutto (tastiera aperta su un telefono
+    // basso), prima il campo con il suo avviso: il riquadro può salire nel posto della testata, che salendo la pagina
+    // si nasconde, ma non sotto la barra della promozione, che resta sempre (verifica del 2026-12-08)
+    else if (fondo > giu) di = Math.min(fondo - giu, cima - fisso);
     if (Math.abs(di) > 1) scorri(di, true);
   }
   async function apriCarta(m) {

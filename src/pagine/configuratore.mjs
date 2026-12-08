@@ -133,18 +133,16 @@ function voceCamicia(c, S, tessuti, dopo = {}) {
 }
 
 /** Un campo di misura: lo stesso markup di sempre, che guida.js aggancia (data-guida, data-vista, id). */
-function campoMisura(c, s) {
+function campoMisura(c) {
   // la frase su dove si misura non si vede (proprietario, 2026-11-22: «elimina il testo che compare sotto ogni box…
   // Non serve»): resta per chi usa un lettore di schermo, che la sente entrando nel campo
   const dove = c.guida ? `<span class="misura__dove nascosto" id="${id(c.nome)}-dove">${t(c.guida)}</span>` : '';
-  // con la virgola, come `erroreMisura` in src/configuratore/ordine.mjs (che qui non si può importare: legge il JSON
-  // con un import che Node da solo non accetta): «Scrivi un numero tra 5 e 24,5.»
-  const cifra = (n) => String(n).replace('.', ',');
-  const messaggio = s.errore_misura.replace('{min}', cifra(c.min)).replace('{max}', cifra(c.max));
+  // (limiti e avviso non stanno sulla casella: li controlla `controllaOrdine` in src/configuratore/ordine.mjs, uguale
+  // in pagina e nel Worker, e l'avviso lo scrive `erroreMisura`, con la virgola: «Scrivi un numero tra 5 e 24,5.»)
   const guida = c.guida ? ` data-guida="${esc(c.nome)}" data-vista="${esc(c.vista || 'davanti')}"` : '';
   return `<div class="misura"${guida}>
         <label class="misura__nome" for="${id(c.nome)}">${esc(c.etichetta)}</label>
-        <span class="misura__casella"><input id="${id(c.nome)}" name="${esc(c.nome)}" data-campo="${esc(c.nome)}" type="text" inputmode="decimal" autocomplete="off" pattern="[0-9]{1,3}([,.][0-9]{1,2})?" maxlength="6" required data-min="${esc(c.min)}" data-max="${esc(c.max)}" data-errore="${esc(messaggio)}"${descritto(c.nome, c.guida ? `${id(c.nome)}-dove` : '')}>${c.unita ? `<span class="misura__unita" aria-hidden="true">${esc(c.unita)}</span>` : ''}</span>
+        <span class="misura__casella"><input id="${id(c.nome)}" name="${esc(c.nome)}" data-campo="${esc(c.nome)}" type="text" inputmode="decimal" autocomplete="off" pattern="[0-9]{1,3}([,.][0-9]{1,2})?" maxlength="6" required${descritto(c.nome, c.guida ? `${id(c.nome)}-dove` : '')}>${c.unita ? `<span class="misura__unita" aria-hidden="true">${esc(c.unita)}</span>` : ''}</span>
         ${dove}${riga(c.nome)}
       </div>`;
 }
@@ -234,7 +232,7 @@ function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
     <fieldset class="configura__gruppo configura__gruppo--misure">
       <legend class="nascosto">${t(P.misure.titolo)}</legend>
       <div class="configura__campi">
-      ${m.campi.map((c) => campoMisura(c, m)).join('\n      ')}
+      ${m.campi.map((c) => campoMisura(c)).join('\n      ')}
       </div>
     </fieldset>`),
     sezione(P.dati, `<div class="configura__campi">
