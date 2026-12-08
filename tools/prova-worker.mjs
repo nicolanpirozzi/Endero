@@ -1158,6 +1158,16 @@ console.log('L\'ordine del configuratore');
     controlla('… prezzo di partenza 85 €: il Worker lo usa dall\'ordine dopo', ji.ok && ji.totale === 8500 && ultimo().totale_centesimi === 8500, JSON.stringify(ji));
     ji = await (await manda(envI, { ...ORDINE, ...SPEDIRE, spedizione: 'sette', quantita: '2' })).json();
     controlla('… 2 camicie (170 €) con la spedizione a 16 €, gratis solo da 250 €', ji.ok && ji.totale === 18600, JSON.stringify(ji));
+    // la spesa minima di un codice si conta con i prezzi salvati: da 90 € non basta una camicia da 85 €, da 95 € sì
+    dbI.prepare("INSERT INTO codici (codice, tipo, valore, spesa_minima) VALUES ('MINIMO90', 'percento', 10, 9000)").run();
+    ji = await (await manda(envI, { ...ORDINE, codice: 'MINIMO90', email: 'minimo@esempio.it' })).json();
+    controlla('… codice con spesa minima di 90 €: una camicia da 85 € non basta', ji.ok === false && /90/.test(ji.errori?.codice || ''), JSON.stringify(ji));
+    metti('configuratore.prezzi', { base: 95, scaglioni: [105, 125], tutte: 155, sconti: [{ da: 3, sconto: 10 }, { da: 5, sconto: 15 }, { da: 10, sconto: 25 }],
+      spedizioni: { sette: 16, cinque: 31, ue_quindici: 32, ue_sette: 52 }, gratis: { italia: 250, ue: 350 }, massimo_pezzi: 50 });
+    ji = await (await manda(envI, { ...ORDINE, codice: 'MINIMO90', email: 'minimo@esempio.it' })).json();
+    controlla('… con la camicia a 95 € il codice vale: 95 € −10% = 85,50 €', ji.ok && ji.totale === 8550, JSON.stringify(ji));
+    metti('configuratore.prezzi', { base: 85, scaglioni: [105, 125], tutte: 155, sconti: [{ da: 3, sconto: 10 }, { da: 5, sconto: 15 }, { da: 10, sconto: 25 }],
+      spedizioni: { sette: 16, cinque: 31, ue_quindici: 32, ue_sette: 52 }, gratis: { italia: 250, ue: 350 }, massimo_pezzi: 50 });
     ji = await (await manda(envI, { ...ORDINE, quantita: '51' })).json();
     controlla('… oltre 50 camicie l\'ordine online si ferma', ji.ok === false && /50/.test(ji.errori?.pezzi || ''), JSON.stringify(ji));
     metti('configuratore.tessuti', { spenti: [T1] });

@@ -25,7 +25,11 @@ export const promoInCima = (promo, adesso) => (promo?.attiva && promo.barra && a
  * @param {number} adesso  l'ora per la barra della promo (millisecondi)
  */
 export function pagineDelSito(c, adesso) {
-  const { testiHome, servizio, testi, prodotti, testiConfiguratore, tessuti, camicia, risorsa, base, anteprima } = c;
+  const { testiHome, servizio, testi, prodotti, testiConfiguratore, tessuti, camicia, risorsa, anteprima } = c;
+  // (nel Worker le misure delle immagini arrivano come tabella, da worker/generato/contesto.json: qui tornano una
+  // funzione, come nel build; senza, ogni pagina rifatta dal Worker si fermava su «risorse.misure is not a function»)
+  const tabella = c.base?.misure && typeof c.base.misure === 'object' ? c.base.misure : null;
+  const base = tabella ? { ...c.base, misure: (indirizzo) => tabella[indirizzo] || null } : c.base;
   const sito = { ...c.sito, promo: promoInCima(c.promo, adesso) };
   const uscita = [];
   const genera = (percorso, html, fonti = [], { mappa = true, file = '' } = {}) => uscita.push({ percorso, file: file || (percorso === '/' ? 'index.html' : percorso.slice(1) + 'index.html'), html, fonti, mappa });

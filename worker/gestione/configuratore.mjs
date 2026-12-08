@@ -5,6 +5,7 @@
 // Worker che riceve l'ordine le legge a ogni ordine (worker/ordine.mjs).
 //   GET   /gestione/api/configuratore/prezzi    → { voci, valori, predefiniti } (euro in centesimi, per le caselle)
 //   PUT   /gestione/api/configuratore/prezzi    { caselle piatte: base, scaglione_0, …, sconto_da_0, sconto_0, … }
+//         (con «prova»: true, nei PUT, solo i controlli e i cambi in parole, senza salvare: la conferma prima di Salva)
 //   GET   /gestione/api/configuratore/scelte    → { personalizzazioni: [{ nome, etichetta, accesa }], colli: [{ id, nome, acceso }] }
 //   PATCH /gestione/api/configuratore/scelte    { personalizzazione, accesa } oppure { collo, acceso }
 //   GET   /gestione/api/configuratore/tessuti   → { categorie, colori, disegni, tessuti: [{ id, nome, categoria, colore, disegno, acceso }] }
@@ -73,7 +74,8 @@ async function prezzi(r) {
   if (!x.prezzi) return errore(x.errore, 422, x.campo);
   const a = prezziPiatti(prima), b = prezziPiatti(x.prezzi);
   const cambi = vociPrezzi(testiFile).filter((v) => a[v.nome] !== b[v.nome]).map((v) => `${v.etichetta}: ${scrittura(v.tipo, a[v.nome])} → ${scrittura(v.tipo, b[v.nome])}`);
-  if (!cambi.length) return json({ ok: true, valori: perCaselle(x.prezzi), cambi: [] });
+  // «prova»: solo i controlli e il prima e dopo, per la conferma prima di salvare
+  if (d.prova || !cambi.length) return json({ ok: true, valori: perCaselle(x.prezzi), cambi });
   await scrivi(env, CHIAVI.prezzi, x.prezzi, r.gestore.email);
   await r.registra({ cosa: 'configuratore', rif: 'prezzi', frase: cambi.join('; '), prima, dopo: x.prezzi });
   await r.tocca();
@@ -221,7 +223,7 @@ async function promo(r) {
   if (A.al !== B.al) cambi.push(`Fino al: ${scriviGiorno(A.al)} → ${scriviGiorno(B.al)}`);
   if (A.barra !== B.barra) cambi.push(B.barra ? 'Barra accesa' : 'Barra spenta');
   if (Object.keys(TESTI_BARRA).some((k) => A[k] !== B[k])) cambi.push('Testi della barra cambiati');
-  if (!cambi.length) return json({ ok: true, promo: B, stato: statoDi(dopo), cambi });
+  if (d.prova || !cambi.length) return json({ ok: true, promo: B, stato: statoDi(dopo), cambi });
   await scrivi(env, CHIAVI.promo, dopo, r.gestore.email);
   await r.registra({ cosa: 'configuratore', rif: 'promo', frase: `${nome}: ${cambi.join('; ')}`, prima, dopo });
   await r.tocca();
