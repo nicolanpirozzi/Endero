@@ -33,32 +33,70 @@
 // scontate. La spesa minima del codice si guarda sulle camicie scontate prima del codice (interpretazione nostra).
 // Esistenza, scadenza e usi del codice li controlla il Worker (worker/codici.mjs): qui arriva già letto.
 
-import testi from '../../contenuti/it/configuratore.json';
-import promo from '../../contenuti/it/promo.json';
+import testiFile from '../../contenuti/it/configuratore.json';
+import promoFile from '../../contenuti/it/promo.json';
 import { controlla, senzaInvisibili } from '../controlli.mjs';
+import { conImpostazioni, FRASI } from './impostazioni.mjs';
 
-const S = testi.scheda;
-const CAMPI = S.camicia.campi;
+// Prezzi, sconti, spedizioni, scelte accese e promo si cambiano dal backoffice (2026-12-08, src/configuratore/
+// impostazioni.mjs): qui valgono quelli «in vigore», che `usaImpostazioni` mette al posto di quelli dei file. La pagina li
+// legge dal blocco #impostazioni-configuratore (scritto dal Worker con la pagina), il Worker dal database a ogni ordine.
+// Senza impostazioni restano quelli dei file. Ciò che non si cambia dal backoffice (misure, colori, Paesi) resta dei file.
+let testi = testiFile;
+let promo = promoFile;
+let S = testi.scheda;
+let CAMPI = S.camicia.campi;
+let SPENTE = new Set();          // le personalizzazioni spente dal backoffice
+let TESSUTI_SPENTI = new Set();
+let COLLI_SPENTI = new Set();
+const CAMPI_FILE = testiFile.scheda.camicia.campi;
 const campo = (nome) => CAMPI.find((c) => c.nome === nome);
+const campoFile = (nome) => CAMPI_FILE.find((c) => c.nome === nome);
 const pulito = (v) => senzaInvisibili(v).replace(/\s+/g, ' ').trim();
 const ID = /^[a-z0-9_-]{1,32}$/;
 
-/** I nomi delle voci che fanno salire il prezzo, nell'ordine della pagina. */
-export const PERSONALIZZAZIONI = CAMPI.filter((c) => c.personalizzazione).map((c) => c.nome);
-export const MISURE = S.misure.campi;
-export const COLORI = S.colori_filo;
-export const SPEDIZIONI = S.spedizione.opzioni;
+/** I testi del configuratore in vigore (configuratore.json con le impostazioni del backoffice). */
+export let TESTI = testi;
+/** I nomi delle voci che fanno salire il prezzo, nell'ordine della pagina (solo quelle accese). */
+export let PERSONALIZZAZIONI = [];
+export const MISURE = testiFile.scheda.misure.campi;
+export const COLORI = testiFile.scheda.colori_filo;
+export let SPEDIZIONI = S.spedizione.opzioni;
 /** I Paesi dove si spedisce ({ id, nome, zona, cap }) e le zone ({ italia: { gratis_da }, ue: { gratis_da } }). */
-export const PAESI = S.spedizione.paesi;
-export const ZONE = S.spedizione.zone;
-/** I campi di una camicia (il passo Camicia, con i sotto-campi), nell'ordine della pagina. */
-export const CAMPI_CAMICIA = CAMPI.flatMap((c) => [c.nome, ...(c.se_si || []).map((f) => f.nome)]);
+export const PAESI = testiFile.scheda.spedizione.paesi;
+export let ZONE = S.spedizione.zone;
+/** I campi di una camicia (il passo Camicia, con i sotto-campi), nell'ordine della pagina: tutti, anche quelli spenti dal
+ *  backoffice (il Worker li legge per accorgersi di una scelta spenta mentre la pagina era aperta). */
+export const CAMPI_CAMICIA = CAMPI_FILE.flatMap((c) => [c.nome, ...(c.se_si || []).map((f) => f.nome)]);
 /** Quante camicie diverse al più in un ordine. */
-export const MASSIMO_CAMICIE = S.carrello.massimo;
+export const MASSIMO_CAMICIE = testiFile.scheda.carrello.massimo;
 /** Quante camicie in tutto, al più, si ordinano online: oltre si chiede un'offerta dedicata (proprietario, 2026-11-29:
  *  «Contattaci per ordini superiori ai 100 pz per un'offerta dedicata», «Si ferma: solo contatto»). */
-export const MASSIMO_PEZZI = S.carrello.massimo_pezzi;
-export const PROMO = promo;
+export let MASSIMO_PEZZI = S.carrello.massimo_pezzi;
+export let PROMO = promo;
+
+/**
+ * Mette in vigore le impostazioni del backoffice (`grezze`: { chiave: valore }, come nel database; {} per tornare ai
+ * file). Il Worker la chiama a ogni ordine, subito prima delle regole.
+ */
+export function usaImpostazioni(grezze = {}) {
+  const e = conImpostazioni(testiFile, promoFile, grezze);
+  testi = TESTI = e.testi;
+  promo = PROMO = e.promo;
+  S = testi.scheda;
+  CAMPI = S.camicia.campi;
+  PERSONALIZZAZIONI = CAMPI.filter((c) => c.personalizzazione).map((c) => c.nome);
+  SPEDIZIONI = S.spedizione.opzioni;
+  ZONE = S.spedizione.zone;
+  MASSIMO_PEZZI = S.carrello.massimo_pezzi;
+  SPENTE = e.personalizzazioniSpente;
+  TESSUTI_SPENTI = e.tessutiSpenti;
+  COLLI_SPENTI = e.colliSpenti;
+}
+// nella pagina del configuratore le impostazioni arrivano con l'HTML (un blocco di dati, non uno script)
+usaImpostazioni((() => {
+  try { return typeof document === 'undefined' ? {} : JSON.parse(document.getElementById('impostazioni-configuratore')?.textContent || '{}'); } catch { return {}; }
+})());
 // Le province italiane, sigla e nome (per il campo «Provincia»). Il nome serve a chi scrive «Roma» al posto di «RM»:
 // con il campo fermo a due lettere restava «RO», che è Rovigo, e l'ordine partiva così (revisione del 2026-11-26).
 const PROVINCE_NOMI = {
@@ -167,7 +205,8 @@ export function personalizzazioni(o) {
 /** Il prezzo di una camicia con `n` personalizzazioni. */
 export function prezzoCamicia(n) {
   const p = S.prezzi;
-  if (n >= PERSONALIZZAZIONI.length) return p.tutte;
+  // («tutte» sono quelle accese: proprietario, 2026-12-08, «Con tutte quelle accese»)
+  if (PERSONALIZZAZIONI.length && n >= PERSONALIZZAZIONI.length) return p.tutte;
   let prezzo = p.base;
   for (const s of p.scaglioni) if (n >= s.da) prezzo = s.prezzo;
   return prezzo;
@@ -184,9 +223,10 @@ const quanteDi = (c) => {
   return Number.isFinite(q) && q >= 1 ? q : 1;
 };
 
-/** La Promo Natale vale in questo momento (`adesso` in millisecondi; di serie, ora). */
+/** La Promo Natale vale in questo momento (`adesso` in millisecondi; di serie, ora). Una promo creata dal backoffice
+ *  può avere anche un `inizio`. */
 export function promoAttiva(adesso = Date.now()) {
-  return promo.attiva !== false && adesso < Date.parse(promo.fine);
+  return promo.attiva !== false && !(adesso < Date.parse(promo.inizio)) && adesso < Date.parse(promo.fine);
 }
 
 /**
@@ -197,7 +237,8 @@ export function sconto(n, adesso = Date.now()) {
   let percento = 0;
   for (const x of S.prezzi.sconti || []) if (n >= x.da && x.sconto > percento) percento = x.sconto;
   const conPromo = promoAttiva(adesso) && n >= promo.da && promo.sconto > percento;
-  return { percento: conPromo ? promo.sconto : percento, promo: conPromo };
+  // (con la promo, anche il suo nome: dal backoffice cambia, e l'ordine salvato dice quale era)
+  return conPromo ? { percento: promo.sconto, promo: true, nome: promo.nome } : { percento, promo: false };
 }
 
 /** La soglia della spedizione gratuita di un modo, in centesimi (Italia 200 €, Unione Europea 300 €). */
@@ -293,25 +334,36 @@ export function controllaCamicia(d, { tessuti = null } = {}) {
   const E = S.errori;
   const tessuto = (nome) => {
     const v = pulito(d[nome]);
-    if (!v || !ID.test(v) || (tessuti && !tessuti.has(v))) e[nome] = E[nome] || E.tessuto;
+    // (un tessuto spento dal backoffice mentre la pagina era aperta: lo si dice, invece di «scegli un tessuto»)
+    if (v && TESSUTI_SPENTI.has(v)) e[nome] = FRASI.tessuto_spento;
+    else if (!v || !ID.test(v) || (tessuti && !tessuti.has(v))) e[nome] = E[nome] || E.tessuto;
   };
   const tra = (nome, opzioni) => { if (!opzioni.some((x) => x.id === d[nome])) e[nome] = E[nome] || E.scelta; };
-  const c = campo('quantita');
+  // Una personalizzazione spenta dal backoffice: nella pagina non c'è, e vale solo com'è senza (nessun valore, o quello
+  // di partenza); una scelta diversa arriva da una pagina aperta prima che si spegnesse, e l'ordine si ferma lì.
+  const spenta = (nome, ...senza) => {
+    if (!SPENTE.has(nome)) return false;
+    const v = typeof d[nome] === 'string' ? pulito(d[nome]) : d[nome];
+    if (!(v === undefined || v === null || v === '' || senza.includes(v))) e[nome] = FRASI.scelta_spenta;
+    return true;
+  };
+  const c = campoFile('quantita');
   const q = pulito(d.quantita);
   // (tante cifre quante ne ha il massimo: oltre 100 non è un errore del campo, è l'offerta dedicata)
   if (!/^\d+$/.test(q) || q.length > String(c.max).length || Number(q) < c.min || Number(q) > c.max) e.quantita = E.quantita;
   tessuto('tessuto');
-  tra('collo', campo('collo').opzioni);
-  if (d.taschino === 'si') tessuto('taschino_tessuto'); else if (d.taschino !== 'no') e.taschino = E.scelta;
-  if (d.asola === 'si') tra('asola_colore', COLORI); else if (d.asola !== 'no') e.asola = E.scelta;
-  tra('bottone', campo('bottone').opzioni);
-  if (pulito(d.filato_bottone)) tra('filato_bottone', COLORI);
-  if (d.iniziali === 'si') {
-    tra('iniziali_posizione', campo('iniziali').se_si[0].opzioni);
+  if (COLLI_SPENTI.has(d.collo)) e.collo = FRASI.scelta_spenta; else tra('collo', campo('collo').opzioni);
+  if (spenta('taschino', 'no')) { /* resta senza */ } else if (d.taschino === 'si') tessuto('taschino_tessuto'); else if (d.taschino !== 'no') e.taschino = E.scelta;
+  if (spenta('asola', 'no')) { /* resta senza */ } else if (d.asola === 'si') tra('asola_colore', COLORI); else if (d.asola !== 'no') e.asola = E.scelta;
+  if (!spenta('bottone', campoFile('bottone').predefinita || 'tinta')) tra('bottone', campoFile('bottone').opzioni);
+  if (!spenta('filato_bottone') && pulito(d.filato_bottone)) tra('filato_bottone', COLORI);
+  if (spenta('iniziali', 'no')) { /* resta senza */ } else if (d.iniziali === 'si') {
+    tra('iniziali_posizione', campoFile('iniziali').se_si[0].opzioni);
     if (!/^\p{L}{1,3}$/u.test(lettere(d.iniziali_lettere))) e.iniziali_lettere = E.iniziali_lettere;
     tra('iniziali_colore', COLORI);
   } else if (d.iniziali !== 'no') e.iniziali = E.scelta;
   for (const nome of ['interno_collo', 'interno_polso', 'polsino', 'fintone']) {
+    if (spenta(nome, 'standard')) continue;
     // (una pagina rimasta aperta da prima del 3 dicembre non manda il fintone: era standard, e l'ordine non si ferma
     // su una voce che quella pagina non ha)
     if (nome === 'fintone' && (d[nome] === undefined || d[nome] === null || d[nome] === '')) continue;
@@ -327,7 +379,7 @@ export function controllaCamicia(d, { tessuti = null } = {}) {
 export function bottoneSuRichiesta(lista) {
   // il bottone personalizzato si fa solo su richiesta (proprietario, 2026-11-29: «Solo su richiesta»; prima si ordinava
   // da 600 pezzi, ma oltre 100 camicie si chiede un'offerta e online non sarebbe mai arrivato)
-  const quali = new Set(campo('bottone').opzioni.filter((o) => o.su_richiesta).map((o) => o.id));
+  const quali = new Set(campoFile('bottone').opzioni.filter((o) => o.su_richiesta).map((o) => o.id));
   return lista.some((c) => quali.has(c?.bottone)) ? S.errori.bottone_richiesta : '';
 }
 /** Quante camicie in tutto, sommando le quantità valide. */
@@ -418,7 +470,8 @@ export function camiciaPulita(d) {
     collo: d.collo,
     taschino: d.taschino === 'si' ? { tessuto: pulito(d.taschino_tessuto) } : null,
     asola: d.asola === 'si' ? { colore: d.asola_colore } : null,
-    bottone: d.bottone,
+    // (con il bottone spento dal backoffice la pagina non lo manda: è quello di partenza, tinta su tinta)
+    bottone: d.bottone || campoFile('bottone').predefinita || 'tinta',
     filato_bottone: pulito(d.filato_bottone) || null,
     iniziali: d.iniziali === 'si' ? { posizione: d.iniziali_posizione, lettere: lettere(d.iniziali_lettere), colore: d.iniziali_colore } : null,
     interno_collo: d.interno_collo === 'personalizzato' ? { tessuto: pulito(d.interno_collo_tessuto) } : null,

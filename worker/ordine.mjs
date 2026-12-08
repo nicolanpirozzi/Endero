@@ -40,7 +40,7 @@
 import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
 import sito from '../contenuti/it/sito.json';
-import { controllaOrdine, ordinePulito, ordineDiOggi, conti as contiDi, euro, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO, pezziDi, camicieDi } from '../src/configuratore/ordine.mjs';
+import { controllaOrdine, ordinePulito, ordineDiOggi, conti as contiDi, euro, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO, pezziDi, camicieDi, usaImpostazioni } from '../src/configuratore/ordine.mjs';
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
@@ -229,6 +229,26 @@ function paginaSemplice(titolo, frasi, status, tasti = []) {
   return new Response(html, { status, headers: { ...BASE, 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
+// ---------------------------------------------------------------- impostazioni del backoffice
+
+/**
+ * Le impostazioni del configuratore salvate dal backoffice (prezzi, sconti, spedizioni, scelte e tessuti spenti,
+ * promo: src/configuratore/impostazioni.mjs), lette a ogni ordine: { chiave: valore }. Senza database, o con un database
+ * che non ha la tabella del backoffice, {}: valgono i file. Un altro errore del database si fa sentire (l'ordine non
+ * parte con i prezzi sbagliati).
+ */
+export async function impostazioniOrdine(env) {
+  if (!env.DB) return {};
+  let righe;
+  try {
+    righe = (await env.DB.prepare("SELECT chiave, valore FROM impostazioni WHERE chiave LIKE 'configuratore.%'").all()).results || [];
+  } catch (e) {
+    if (/no such table/i.test(String(e?.message || e))) return {};
+    throw e;
+  }
+  return Object.fromEntries(righe.map((r) => { try { return [r.chiave, JSON.parse(r.valore)]; } catch { return [r.chiave, null]; } }));
+}
+
 // ---------------------------------------------------------------- configurazione riservata
 
 /** Legge un JSON dall'archivio riservato; null se il legame, la voce o il JSON mancano. */
@@ -273,7 +293,7 @@ export function sessioneStripe(ordine, { id, numero, origine, scade = 0 }) {
   // una riga per camicia, al prezzo già scontato (i conti sono in centesimi: src/configuratore/ordine.mjs)
   const kc = c.codice && c.codice.applicato !== false ? c.codice : null;
   const parole = [
-    c.sconto?.percento ? `${c.sconto.promo ? `${PROMO.nome}: ` : ''}sconto ${c.sconto.percento}%` : '',
+    c.sconto?.percento ? `${c.sconto.promo ? `${c.sconto.nome || PROMO.nome}: ` : ''}sconto ${c.sconto.percento}%` : '',
     kc && kc.importo ? `codice ${kc.codice}` : '',
   ].filter(Boolean);
   const sconto = parole.length ? ` · ${parole.join(', ')} compreso` : '';
@@ -392,6 +412,15 @@ export async function ordine(request, env, ctx) {
   if (testo(leggi('sito_web'), 200)) return vuoleJson ? json({ ok: true, pagamento: 'non_attivo' }) : paginaSemplice('Pagamento non attivo', [senzaSegnaposto(T.non_attivo)], 200);
 
   const d = datiPuliti(fonte);
+  // le impostazioni del backoffice (prezzi, scelte e tessuti spenti, promo), dal database a ogni ordine: le regole qui
+  // sotto le usano. Si rimettono in vigore subito prima di ogni conto: fra un'attesa e l'altra il Worker può servire
+  // un altro ordine
+  let imp;
+  try { imp = await impostazioniOrdine(env); } catch (e) {
+    console.error('impostazioni del configuratore non lette', String(e?.message || e));
+    return sbaglio(500, senzaSegnaposto(T.errore));
+  }
+  usaImpostazioni(imp);
   const errori = controllaOrdine(d, { tessuti: TESSUTI });
   if (Object.keys(errori).length) {
     if (vuoleJson) return json({ ok: false, errori }, 422);
@@ -412,7 +441,9 @@ export async function ordine(request, env, ctx) {
   // Acceso solo se c'è TUTTO ciò che serve perché un ordine pagato arrivi a Endero: con una chiave sola il cliente
   // pagherebbe e l'ordine non arriverebbe a nessuno (revisione del 2026-11-26)
   if (!pagamentoAcceso(env)) {
-    return vuoleJson ? json({ ok: true, pagamento: 'non_attivo' }) : paginaSemplice('Pagamento non attivo', [senzaSegnaposto(T.non_attivo)], 200);
+    // (con il totale rifatto qui, senza codice, e l'ora: la pagina non li usa, servono alle prove del sito di prova)
+    const ora = Date.now();
+    return vuoleJson ? json({ ok: true, pagamento: 'non_attivo', totale: contiDi(d, { adesso: ora }).totale, adesso: ora }) : paginaSemplice('Pagamento non attivo', [senzaSegnaposto(T.non_attivo)], 200);
   }
 
   // il codice sconto, se c'è (2026-12-08): esiste, è acceso, non è scaduto né esaurito, il cliente non l'ha già usato, e
@@ -431,6 +462,7 @@ export async function ordine(request, env, ctx) {
     let frase = x.errore ? (KC.errori[x.errore] || KC.errori.non_valido) : '';
     if (x.errore === 'rete') return sbaglio(500, senzaSegnaposto(T.errore));
     if (!frase) {
+      usaImpostazioni(imp);
       const prova = contiDi(d, { adesso, codice: x.codice });
       if (prova.codice?.applicato === false) frase = prova.codice.motivo === 'minimo' ? KC.errori.minimo.replace('{minimo}', euro(prova.codice.minimo)) : KC.errori[prova.codice.motivo] || KC.errori.non_valido;
     }
@@ -454,6 +486,7 @@ export async function ordine(request, env, ctx) {
   }
 
   // l'ordine come lo vuole il reparto: pulito, con il prezzo rifatto qui (all'ora di sopra) e la taglia di partenza
+  usaImpostazioni(imp);
   const o = ordinePulito(d, { adesso, codice });
   const t = await taglia(env, o.misure);
   const id = casuale();

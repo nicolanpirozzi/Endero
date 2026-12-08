@@ -392,8 +392,12 @@ function finestraMisure(g) {
  *   gli indirizzi dell'immagine ferma, la cartella dei tre pezzi che si muovono (se ci sono) e la loro impronta
  * @param {object} o.tessuti  contenuti/it/tessuti.json: categorie, colori, disegni, tessuti
  */
-export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessuti: [] }, camicia, risorse, anteprima }) {
+export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessuti: [] }, camicia, risorse, anteprima, impostazioni = null }) {
   const p = c.palco;
+  // le impostazioni del backoffice (prezzi, scelte e tessuti spenti, promo: src/configuratore/impostazioni.mjs), quando
+  // il Worker rifà la pagina: dati, non uno script (le regole della pagina li leggono, src/configuratore/ordine.mjs)
+  const blocco = impostazioni && Object.keys(impostazioni).length
+    ? `\n<script type="application/json" id="impostazioni-configuratore">${JSON.stringify(impostazioni).replace(/</g, '\\u003c')}</script>` : '';
   const S = c.scheda;
   const totale = S.passi.length;
   // per i dettagli da vicino del passo Camicia (vesti.js): la camicia appesa a grandezza quadrupla e il suo riquadro
@@ -405,7 +409,7 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
   const serie = (file, largo, doppio) => `${file} ${largo}w` + (doppio ? `, ${doppio} ${largo * 2}w` : '');
   const pr = S.prezzi;
   const g = S.grazie;
-  const corpo = `<main>
+  const corpo = `<main>${blocco}
 <section class="configura" id="contenuto" tabindex="-1">
   <div class="configura__palco"${camicia.leggera ? ` data-leggera="${esc(camicia.leggera)}" data-leggera-v="${esc(camicia.leggeraV)}"` : ''}${datiGuida}${camicia.opzioni ? ` data-opzioni="${esc(camicia.opzioni)}"` : ''}${camicia.trame ? ` data-trame="${esc(camicia.trame)}"` : ''} data-cucitura="${esc(S.camicia.caricamento)}">
     <picture>

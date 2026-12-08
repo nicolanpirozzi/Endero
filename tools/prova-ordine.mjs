@@ -359,6 +359,94 @@ controlla('un importo negativo non aggiunge niente', c.capi === 8000, JSON.strin
   controlla('senza codice letto dal Worker, il codice scritto non sconta niente', n.conti.codice === null && n.conti.capi === 16000);
 }
 
+console.log('Impostazioni del backoffice (2026-12-08): prezzi, scelte spente, tessuti spenti, promo');
+{
+  await build({ entryPoints: [join(RADICE, 'src/configuratore/impostazioni.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: join(cartella, 'imp.mjs'), logLevel: 'silent' });
+  const I = await import(pathToFileURL(join(cartella, 'imp.mjs')).href);
+  const testiFile = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/configuratore.json'), 'utf8'));
+  const { usaImpostazioni } = R;
+  const PREZZI = { base: 85, scaglioni: [105, 125], tutte: 155, sconti: [{ da: 3, sconto: 10 }, { da: 5, sconto: 15 }, { da: 10, sconto: 25 }],
+    spedizioni: { sette: 16, cinque: 31, ue_quindici: 32, ue_sette: 52 }, gratis: { italia: 250, ue: 350 }, massimo_pezzi: 50 };
+  usaImpostazioni({ [I.CHIAVI.prezzi]: PREZZI });
+  controlla('prezzi: la base nuova', dopo(BASE).totale === 8500, String(dopo(BASE).totale));
+  controlla('… una personalizzazione 105 €, tre 125 €, tutte e nove 155 €', dopo(ordineCon(UNA[0])).totale === 10500 && dopo(ordineCon(UNA[0], UNA[1], UNA[2])).totale === 12500 && dopo(ordineCon(TUTTE)).totale === 15500);
+  controlla('… 4 camicie: −10% (il −15% ora è da 5)', dopo(ordineCon({ quantita: '4' })).sconto.percento === 10 && dopo(ordineCon({ quantita: '5' })).sconto.percento === 15 && dopo(ordineCon({ quantita: '10' })).sconto.percento === 25);
+  let c = dopo(ordineCon(SPEDIRE, { quantita: '2', spedizione: 'sette' }));
+  controlla('… spedizione 16 €, gratis solo da 250 € (170 € di camicie)', c.spedizione === 1600 && c.totale === 18600, JSON.stringify(c));
+  c = dopo(ordineCon(SPEDIRE, { quantita: '3', spedizione: 'sette' }));
+  controlla('… 3 camicie da 85 € −10% = 229,50 €: sotto i 250 €, si paga', c.capi === 22950 && c.spedizione === 1600, JSON.stringify(c));
+  c = dopo(ordineCon(SPEDIRE, { quantita: '4', spedizione: 'cinque' }));
+  controlla('… 4 camicie da 85 € −10% = 306 €: gratis', c.capi === 30600 && c.spedizione === 0, JSON.stringify(c));
+  controlla('… la frase della spedizione gratuita dice 250 € e 350 €', /da 250 €/.test(R.TESTI.scheda.spedizione.gratis_nota) && /da 350 €/.test(R.TESTI.scheda.spedizione.gratis_nota) && !/200|300/.test(R.TESTI.scheda.spedizione.gratis_nota), R.TESTI.scheda.spedizione.gratis_nota);
+  controlla('… oltre 50 camicie l\'offerta dedicata, con la frase che dice 50', R.MASSIMO_PEZZI === 50 && errori(ordineCon({ quantita: '51' })).pezzi?.includes('50') && !errori(ordineCon({ quantita: '50' })).pezzi, JSON.stringify(errori(ordineCon({ quantita: '51' }))));
+  controlla('… e i file non sono cambiati', testiFile.scheda.prezzi.base === 80 && JSON.parse(readFileSync(join(RADICE, 'contenuti/it/configuratore.json'), 'utf8')).scheda.prezzi.base === 80);
+
+  usaImpostazioni({ [I.CHIAVI.prezzi]: { base: -5, scaglioni: ['x', 1.5], sconti: 'no', spedizioni: null, massimo_pezzi: 0 } });
+  controlla('valori salvati che non vanno: restano quelli dei file', dopo(BASE).totale === 8000 && dopo(ordineCon(UNA[0])).totale === 10000 && R.MASSIMO_PEZZI === 100);
+
+  usaImpostazioni({ [I.CHIAVI.scelte]: { personalizzazioni_spente: ['taschino', 'fintone', 'inventata'], colli_spenti: ['club'] } });
+  controlla('scelte spente: le personalizzazioni accese sono sette', R.PERSONALIZZAZIONI.join() === 'asola,bottone,filato_bottone,iniziali,interno_collo,interno_polso,polsino', R.PERSONALIZZAZIONI.join());
+  const senza = { ...BASE }; delete senza.taschino; delete senza.fintone;
+  controlla('… un ordine senza le voci spente va bene', chiavi(errori(senza)) === '', JSON.stringify(errori(senza)));
+  controlla('… e anche con «no» e «Standard» (una pagina di prima)', chiavi(errori(BASE)) === '');
+  let e = errori(ordineCon({ taschino: 'si', taschino_tessuto: T2 }));
+  controlla('… il taschino scelto da una pagina aperta prima: l\'ordine si ferma, con la frase', e.taschino === I.FRASI.scelta_spenta, JSON.stringify(e));
+  e = errori(ordineCon({ fintone: 'personalizzato', fintone_tessuto: T2 }));
+  controlla('… e così il fintone personalizzato', e.fintone === I.FRASI.scelta_spenta, JSON.stringify(e));
+  const sette = { ...TUTTE, taschino: 'no', fintone: 'standard' };
+  controlla('… con tutte e sette quelle accese si paga «tutte» (150 €)', dopo(ordineCon(sette)).totale === 15000 && dopo(ordineCon(UNA[1], UNA[2], UNA[3])).totale === 12000, String(dopo(ordineCon(sette)).totale));
+  e = errori(ordineCon({ collo: 'club' }));
+  controlla('… il collo spento si ferma, gli altri no', e.collo === I.FRASI.scelta_spenta && !errori(ordineCon({ collo: 'francese' })).collo, JSON.stringify(e));
+  controlla('… il collo spento non è tra le opzioni della pagina', !R.TESTI.scheda.camicia.campi.find((x) => x.nome === 'collo').opzioni.some((o) => o.id === 'club') && !R.TESTI.scheda.camicia.campi.some((x) => x.nome === 'taschino'));
+  controlla('… una camicia ripulita senza le voci spente è senza taschino e con il bottone di partenza', JSON.stringify(ordinePulito(senza, { adesso: DOPO }).camicie[0].taschino) === 'null' && ordinePulito({ ...senza, bottone: undefined }, { adesso: DOPO }).camicie[0].bottone === 'tinta');
+  usaImpostazioni({ [I.CHIAVI.scelte]: { personalizzazioni_spente: ['bottone', 'filato_bottone', 'iniziali'] } });
+  const senzaBottone = { ...BASE }; delete senzaBottone.bottone; delete senzaBottone.filato_bottone; delete senzaBottone.iniziali;
+  controlla('bottone, filato e iniziali spenti: un ordine senza va bene, con il bottone a contrasto no', chiavi(errori(senzaBottone)) === '' && errori(ordineCon({ bottone: 'contrasto' })).bottone === I.FRASI.scelta_spenta && errori(ordineCon({ filato_bottone: 'blu' })).filato_bottone === I.FRASI.scelta_spenta && errori(ordineCon({ iniziali: 'si', iniziali_lettere: 'AB' })).iniziali === I.FRASI.scelta_spenta, JSON.stringify(errori(senzaBottone)));
+  usaImpostazioni({ [I.CHIAVI.scelte]: { colli_spenti: testiFile.scheda.camicia.campi.find((x) => x.nome === 'collo').opzioni.map((o) => o.id) } });
+  controlla('tutti i colli spenti non si può: restano tutti', R.TESTI.scheda.camicia.campi.find((x) => x.nome === 'collo').opzioni.length === 9);
+  usaImpostazioni({ [I.CHIAVI.scelte]: { colli_spenti: ['italiano'] } });
+  controlla('il collo di partenza spento: si parte dal primo acceso', R.TESTI.scheda.camicia.campi.find((x) => x.nome === 'collo').predefinita === 'francese');
+
+  usaImpostazioni({ [I.CHIAVI.tessuti]: { spenti: [T1] } });
+  e = errori(BASE);
+  controlla('tessuto spento: l\'ordine si ferma, con la frase', e.tessuto === I.FRASI.tessuto_spento, JSON.stringify(e));
+  e = errori(ordineCon({ tessuto: T2, polsino: 'personalizzato', polsino_tessuto: T1 }));
+  controlla('… anche come tessuto del polsino', e.polsino_tessuto === I.FRASI.tessuto_spento && !e.tessuto, JSON.stringify(e));
+
+  const PROMO = { attiva: true, nome: 'Promo Prova', da: 3, sconto: 20, inizio: '2027-02-01T23:00:00Z', fine: '2027-02-10T23:00:00Z', barra: { accesa: false } };
+  usaImpostazioni({ [I.CHIAVI.promo]: PROMO });
+  const FEB = Date.parse('2027-02-05T10:00:00Z');
+  controlla('promo nuova: non vale prima dell\'inizio, vale dentro, non vale dopo', !promoAttiva(PRIMA) && promoAttiva(FEB) && !promoAttiva(Date.parse('2027-02-11T10:00:00Z')) && !promoAttiva(Date.parse('2027-02-01T22:59:00Z')) && promoAttiva(Date.parse('2027-02-01T23:00:00Z')));
+  const s = sconto(3, FEB);
+  controlla('… da 3 camicie −20%, con il suo nome', s.percento === 20 && s.promo === true && s.nome === 'Promo Prova', JSON.stringify(s));
+  controlla('… prima dell\'inizio valgono gli sconti per quantità', sconto(3, PRIMA).percento === 10 && sconto(3, PRIMA).promo === false);
+  controlla('… le frasi del riquadro dicono il nome nuovo', R.TESTI.scheda.carrello.con_promo.startsWith('Promo Prova') && !JSON.stringify(R.TESTI.scheda.carrello).includes('Promo Natale') && R.TESTI.scheda.pagamento.cambiato_promo.includes('Promo Prova'));
+  controlla('… barra spenta: niente barra', R.PROMO.barra === null && R.PROMO.nome === 'Promo Prova');
+  usaImpostazioni({ [I.CHIAVI.promo]: { ...PROMO, attiva: false } });
+  controlla('promo spenta: nessuno sconto della promo', !promoAttiva(FEB) && sconto(5, FEB).percento === 15);
+
+  usaImpostazioni({});
+  controlla('senza impostazioni si torna ai file', R.TESTI === R.TESTI && dopo(BASE).totale === 8000 && R.PERSONALIZZAZIONI.length === 9 && promoAttiva(PRIMA) && R.PROMO.nome === 'Promo Natale' && R.MASSIMO_PEZZI === 100);
+
+  // i controlli del modulo del backoffice (worker/gestione/configuratore.mjs)
+  const giusti = I.prezziPiatti(I.prezziDi(testiFile));
+  let m = I.prezziDaModulo(giusti, testiFile);
+  controlla('modulo dei prezzi: quelli di oggi vanno bene', !!m.prezzi && JSON.stringify(m.prezzi) === JSON.stringify(I.prezziDi(testiFile)), JSON.stringify(m));
+  m = I.prezziDaModulo({ ...giusti, base: '85' }, testiFile);
+  controlla('… «85» scritto nella casella', m.prezzi?.base === 85);
+  for (const [nome, v, campo] of [['vuoto', { base: '' }, 'base'], ['zero', { base: '0' }, 'base'], ['negativo', { base: '-5' }, 'base'], ['con i centesimi', { base: '85,50' }, 'base'], ['lettere', { tutte: 'tanti' }, 'tutte'],
+    ['assurdo', { base: '999999' }, 'base'], ['meno della base', { scaglione_0: '70' }, 'scaglione_0'], ['tutte meno di tre', { tutte: '110' }, 'tutte'],
+    ['sconti non in ordine', { sconto_da_1: '3' }, 'sconto_da_1'], ['sconto che scende', { sconto_2: '5' }, 'sconto_2'], ['sconto oltre 90', { sconto_0: '95' }, 'sconto_0'],
+    ['spedizione a zero', { spedizione_sette: '0' }, 'spedizione_sette'], ['massimo a zero', { massimo_pezzi: 0 }, 'massimo_pezzi'], ['massimo con la virgola', { massimo_pezzi: 2.5 }, 'massimo_pezzi']]) {
+    m = I.prezziDaModulo({ ...giusti, ...v }, testiFile);
+    controlla(`… ${nome}: errore sotto «${campo}»`, !m.prezzi && m.campo === campo && !!m.errore, JSON.stringify(m));
+  }
+  m = I.prezziDaModulo({ ...giusti, gratis_italia: '0' }, testiFile);
+  controlla('… spedizione gratis da 0 € (sempre gratis) va bene', m.prezzi?.gratis.italia === 0);
+  controlla('le voci del modulo hanno nomi che si capiscono', I.vociPrezzi(testiFile).map((v) => v.etichetta).slice(0, 4).join(' | ') === 'Prezzo di partenza | Con 1 o 2 personalizzazioni | Da 3 personalizzazioni | Con tutte le personalizzazioni accese', I.vociPrezzi(testiFile).map((v) => v.etichetta).join(' | '));
+  controlla('mezzanotte a Roma: d\'inverno e d\'estate', I.mezzanotteRoma('2027-01-07') === '2027-01-06T23:00:00Z' && I.mezzanotteRoma('2027-07-01') === '2027-06-30T22:00:00Z' && I.mezzanotteRoma('2027-02-30') === '' && I.mezzanotteRoma('ieri') === '');
+}
+
 rmSync(cartella, { recursive: true, force: true });
 console.log(`\n${passati} controlli passati, ${falliti.length} falliti`);
 if (falliti.length) { console.log(falliti.map((x) => ' - ' + x).join('\n')); process.exit(1); }

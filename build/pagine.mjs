@@ -14,8 +14,9 @@ import semplice from '../src/pagine/semplice.mjs';
 // gli elenchi delle foto, cartella per cartella: se cambiano le foto di una pagina, cambia la sua data (mappa del sito)
 export const FOTO = { collezione: 'public/foto/collezione/foto.json', artigianato: 'public/foto/artigianato/foto.json', sede: 'public/foto/sede/foto.json', suMisura: 'public/foto/su-misura/foto.json' };
 
-/** La barra della promozione in cima a ogni pagina: solo se la promo è «attiva» e la sua «fine» non è ancora passata. */
-export const promoInCima = (promo, adesso) => (promo?.attiva && promo.barra && adesso < Date.parse(promo.fine) ? promo : null);
+/** La barra della promozione in cima a ogni pagina: solo se la promo è «attiva» e la sua «fine» non è ancora passata
+ *  (e, per una promo creata dal backoffice con un `inizio`, se è già cominciata). */
+export const promoInCima = (promo, adesso) => (promo?.attiva && promo.barra && adesso < Date.parse(promo.fine) && !(adesso < Date.parse(promo.inizio)) ? promo : null);
 
 /**
  * Tutte le pagine: [{ percorso, file, html, fonti, mappa }]. `fonti`: i testi e gli elenchi di foto da cui dipende
@@ -24,7 +25,11 @@ export const promoInCima = (promo, adesso) => (promo?.attiva && promo.barra && a
  * @param {number} adesso  l'ora per la barra della promo (millisecondi)
  */
 export function pagineDelSito(c, adesso) {
-  const { testiHome, servizio, testi, prodotti, testiConfiguratore, tessuti, camicia, risorsa, base, anteprima } = c;
+  const { testiHome, servizio, testi, prodotti, testiConfiguratore, tessuti, camicia, risorsa, anteprima } = c;
+  // (nel Worker le misure delle immagini arrivano come tabella, da worker/generato/contesto.json: qui tornano una
+  // funzione, come nel build; senza, ogni pagina rifatta dal Worker si fermava su «risorse.misure is not a function»)
+  const tabella = c.base?.misure && typeof c.base.misure === 'object' ? c.base.misure : null;
+  const base = tabella ? { ...c.base, misure: (indirizzo) => tabella[indirizzo] || null } : c.base;
   const sito = { ...c.sito, promo: promoInCima(c.promo, adesso) };
   const uscita = [];
   const genera = (percorso, html, fonti = [], { mappa = true, file = '' } = {}) => uscita.push({ percorso, file: file || (percorso === '/' ? 'index.html' : percorso.slice(1) + 'index.html'), html, fonti, mappa });
@@ -48,7 +53,7 @@ export function pagineDelSito(c, adesso) {
     },
   }), ['home.json', 'collezione.json', 'chi-siamo.json', 'configuratore.json', 'tessuti.json', 'su-misura.json', 'diventa-rivenditore.json', 'prodotti.json', FOTO.collezione, FOTO.artigianato]);
   genera('/camicie-su-misura/', paginaSuMisura({ sito, testi: testi.suMisura, risorse: base, anteprima }), ['su-misura.json', FOTO.sede, FOTO.suMisura]);
-  genera('/camicie-su-misura/configuratore/', paginaConfiguratore({ sito, testi: testiConfiguratore, tessuti, camicia, risorse: base, anteprima }), ['configuratore.json', 'tessuti.json']);
+  genera('/camicie-su-misura/configuratore/', paginaConfiguratore({ sito, testi: testiConfiguratore, tessuti, camicia, risorse: base, anteprima, impostazioni: c.impostazioniConfiguratore }), ['configuratore.json', 'tessuti.json']);
   genera('/collezione/', paginaCollezione({ sito, testi: testi.collezione, prodotti, risorse: base, anteprima }), ['collezione.json', 'prodotti.json', FOTO.collezione]);
   // una pagina per ogni categoria della collezione che ha i suoi testi (collezione.json, "categorie") e almeno una foto
   const visti = new Set();

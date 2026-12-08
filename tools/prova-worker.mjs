@@ -1163,6 +1163,51 @@ console.log('L\'ordine del configuratore');
     const o = readFileSync(join(RADICE, 'db/ordini.sql'), 'utf8'), sc = readFileSync(join(RADICE, 'db/schema.sql'), 'utf8');
     controlla('… e le stesse tabelle dei codici e dei tentativi', ['codici', 'tentativi'].every((t) => colonneT(o, t) === colonneT(sc, t) && colonneT(sc, t) !== '[]'));
   }
+  // le impostazioni del backoffice (2026-12-08, src/configuratore/impostazioni.mjs): l'ordine le legge dal database a
+  // ogni ordine; senza la tabella del backoffice valgono i file
+  {
+    const { db: dbI, d1: d1I } = nuovoDb();
+    dbI.exec(readFileSync(join(RADICE, 'db/gestione.sql'), 'utf8'));
+    const envI = { DB: d1I, RISERVATO, PAGAMENTO_PROVA: '1', RESEND_API_KEY: 'finta', EMAIL_DESTINATARIO: 'reparto@esempio.it', EMAIL_MITTENTE: 'Endero <noreply@endero.men>' };
+    const metti = (k, v) => dbI.prepare('INSERT INTO impostazioni (chiave, valore) VALUES (?, ?) ON CONFLICT (chiave) DO UPDATE SET valore = excluded.valore').run(k, JSON.stringify(v));
+    const ultimo = () => dbI.prepare('SELECT totale_centesimi, ordine FROM ordini ORDER BY n DESC').get();
+    let ji = await (await manda(envI, ORDINE)).json();
+    controlla('impostazioni: con la tabella vuota l\'ordine costa come nei file (80 €)', ji.ok && ji.totale === 8000 && ultimo().totale_centesimi === 8000, JSON.stringify(ji));
+    metti('configuratore.prezzi', { base: 85, scaglioni: [105, 125], tutte: 155, sconti: [{ da: 3, sconto: 10 }, { da: 5, sconto: 15 }, { da: 10, sconto: 25 }],
+      spedizioni: { sette: 16, cinque: 31, ue_quindici: 32, ue_sette: 52 }, gratis: { italia: 250, ue: 350 }, massimo_pezzi: 50 });
+    ji = await (await manda(envI, ORDINE)).json();
+    controlla('… prezzo di partenza 85 €: il Worker lo usa dall\'ordine dopo', ji.ok && ji.totale === 8500 && ultimo().totale_centesimi === 8500, JSON.stringify(ji));
+    ji = await (await manda(envI, { ...ORDINE, ...SPEDIRE, spedizione: 'sette', quantita: '2' })).json();
+    controlla('… 2 camicie (170 €) con la spedizione a 16 €, gratis solo da 250 €', ji.ok && ji.totale === 18600, JSON.stringify(ji));
+    // la spesa minima di un codice si conta con i prezzi salvati: da 90 € non basta una camicia da 85 €, da 95 € sì
+    dbI.prepare("INSERT INTO codici (codice, tipo, valore, spesa_minima) VALUES ('MINIMO90', 'percento', 10, 9000)").run();
+    ji = await (await manda(envI, { ...ORDINE, codice: 'MINIMO90', email: 'minimo@esempio.it' })).json();
+    controlla('… codice con spesa minima di 90 €: una camicia da 85 € non basta', ji.ok === false && /90/.test(ji.errori?.codice || ''), JSON.stringify(ji));
+    metti('configuratore.prezzi', { base: 95, scaglioni: [105, 125], tutte: 155, sconti: [{ da: 3, sconto: 10 }, { da: 5, sconto: 15 }, { da: 10, sconto: 25 }],
+      spedizioni: { sette: 16, cinque: 31, ue_quindici: 32, ue_sette: 52 }, gratis: { italia: 250, ue: 350 }, massimo_pezzi: 50 });
+    ji = await (await manda(envI, { ...ORDINE, codice: 'MINIMO90', email: 'minimo@esempio.it' })).json();
+    controlla('… con la camicia a 95 € il codice vale: 95 € −10% = 85,50 €', ji.ok && ji.totale === 8550, JSON.stringify(ji));
+    metti('configuratore.prezzi', { base: 85, scaglioni: [105, 125], tutte: 155, sconti: [{ da: 3, sconto: 10 }, { da: 5, sconto: 15 }, { da: 10, sconto: 25 }],
+      spedizioni: { sette: 16, cinque: 31, ue_quindici: 32, ue_sette: 52 }, gratis: { italia: 250, ue: 350 }, massimo_pezzi: 50 });
+    ji = await (await manda(envI, { ...ORDINE, quantita: '51' })).json();
+    controlla('… oltre 50 camicie l\'ordine online si ferma', ji.ok === false && /50/.test(ji.errori?.pezzi || ''), JSON.stringify(ji));
+    metti('configuratore.tessuti', { spenti: [T1] });
+    ji = await (await manda(envI, ORDINE)).json();
+    controlla('… tessuto spento: l\'ordine si ferma, con la frase sotto il tessuto', ji.ok === false && /non è più disponibile/.test(ji.errori?.tessuto || ''), JSON.stringify(ji));
+    metti('configuratore.scelte', { personalizzazioni_spente: ['taschino'], colli_spenti: ['francese'] });
+    ji = await (await manda(envI, { ...ORDINE, tessuto: T2, taschino: 'si', taschino_tessuto: T2 })).json();
+    controlla('… taschino e collo spenti, scelti da una pagina aperta prima: l\'ordine si ferma', ji.ok === false && !!ji.errori?.taschino && !!ji.errori?.collo, JSON.stringify(ji));
+    const senza = { ...ORDINE, tessuto: T2, collo: 'italiano' };
+    delete senza.taschino;
+    ji = await (await manda(envI, senza)).json();
+    controlla('… senza le voci spente (la pagina nuova non le manda) l\'ordine parte', ji.ok && ji.totale === 8500, JSON.stringify(ji));
+    metti('configuratore.promo', { attiva: true, nome: 'Promo Prova', da: 2, sconto: 20, inizio: '2020-01-01T00:00:00Z', fine: '2099-01-01T00:00:00Z', barra: { accesa: false } });
+    ji = await (await manda(envI, { ...senza, quantita: '2' })).json();
+    controlla('… promo nuova da 2 camicie −20%: 136 €, e l\'ordine salvato dice il suo nome', ji.ok && ji.totale === 13600 && JSON.parse(ultimo().ordine).conti.sconto.nome === 'Promo Prova', JSON.stringify(ji));
+    dbI.exec('DROP TABLE impostazioni');
+    ji = await (await manda(envI, ORDINE)).json();
+    controlla('… un database senza la tabella del backoffice: i prezzi dei file', ji.ok && ji.totale === 8000, JSON.stringify(ji));
+  }
   controlla('la pulizia dei 24 mesi non tocca gli ordini', !/ordini/.test(conservazione.DIMENTICA));
   controlla('la pulizia degli ordini non tocca quelli pagati davvero', /stato <> 'pagato' OR pagamento = 'prova'/.test(conservazione.PULISCI_ORDINI));
 
