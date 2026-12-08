@@ -16,13 +16,30 @@
 
 import testi from '../contenuti/it/email.json';
 import rivenditori from '../contenuti/it/diventa-rivenditore.json';
-import sito from '../contenuti/it/sito.json';
+import sitoDiPartenza from '../contenuti/it/sito.json';
 import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
 import promo from '../contenuti/it/promo.json';
 import doveSiamo from '../contenuti/it/dove-siamo.json';
 import { numeroInternazionale, controlla } from '../src/controlli.mjs';
 import { ordineDiOggi, nomePaese } from '../src/configuratore/ordine.mjs';
+import { sitoConAzienda } from './gestione/azienda.mjs';
+import { scriviOrari } from '../src/parti/orari.mjs';
+
+// I dati dell'azienda (contatti, società, Instagram) e gli orari della sede: quelli di contenuti/it/sito.json e
+// dove-siamo.json finché il backoffice non li cambia (worker/gestione/sito.mjs). Ogni invio li rilegge dal database
+// (impostazioni «azienda» e «orari») prima di scrivere le email: senza database, o senza le tabelle, restano quelli dei file.
+let sito = sitoDiPartenza;
+let orariSede = '';
+export async function datiDelBackoffice(env) {
+  sito = await sitoConAzienda(env, sitoDiPartenza);
+  orariSede = '';
+  try {
+    const r = env?.DB && await env.DB.prepare("SELECT valore FROM impostazioni WHERE chiave = 'orari'").first();
+    const s = r ? JSON.parse(r.valore)?.settimana : null;
+    if (s) orariSede = scriviOrari(s);
+  } catch { /* senza tabella: gli orari dei file */ }
+}
 
 const BLU = '#0f285e', CARTA = '#faf9f7', PANNELLO = '#eceae5', FILO = '#fbf9f4', TENUE = '#5b6b8c';
 const CARATTERE = `'Archivo', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
@@ -297,6 +314,7 @@ async function manda(env, { a, oggetto, testo, html, rispondiA, allegati = [] })
 
 /** Dopo il salvataggio: l'avviso a Endero e la conferma al cliente. Non blocca la risposta al modulo. */
 export async function avvisa(env, r) {
+  await datiDelBackoffice(env);
   if (!env.RESEND_API_KEY || !env.EMAIL_DESTINATARIO) return { endero: false, cliente: false };
   const destinatari = String(env.EMAIL_DESTINATARIO).split(',').map((x) => x.trim()).filter(Boolean);
   const esito = { endero: false, cliente: false };
@@ -410,7 +428,7 @@ export function importi(o, { dettagli = true, totaleCentesimi = null } = {}) {
     out.push([voce, `${riempi(v.listino, { q: r.quantita, prezzo: euro(r.prezzo) })}${pers}`]);
   });
   if (c.sconto?.percento) {
-    const voce = c.sconto.promo ? riempi(v.promo, { nome: promo.nome, percento: c.sconto.percento }) : riempi(v.sconto, { percento: c.sconto.percento, quante: c.quantita });
+    const voce = c.sconto.promo ? riempi(v.promo, { nome: c.sconto.nome || promo.nome, percento: c.sconto.percento }) : riempi(v.sconto, { percento: c.sconto.percento, quante: c.quantita });
     // (dal 2026-12-08 lo sconto ha il suo importo, a parte quello del codice; gli ordini di prima hanno solo il risparmio)
     out.push([voce, `−${euro((Number.isInteger(c.sconto.importo) ? c.sconto.importo : c.risparmio || 0) / 100)}`]);
   }
@@ -674,6 +692,7 @@ export function ordinePerCliente(dati) {
  *  `dopoEndero`, se c'è, si chiama appena l'ordine a Endero è partito, prima della conferma al cliente (worker/ordine.mjs
  *  lo segna come arrivato: se il Worker si fermasse fra le due email, Endero non lo riceverebbe una seconda volta). */
 export async function avvisaOrdine(env, dati, { dopoEndero } = {}) {
+  await datiDelBackoffice(env);
   const esito = { endero: false, cliente: false };
   const elenco = String(env.EMAIL_ORDINI || env.EMAIL_DESTINATARIO || '').split(',').map((x) => x.trim()).filter(Boolean);
   if (!env.RESEND_API_KEY || !elenco.length) return esito;
@@ -730,7 +749,7 @@ export function avanzamentoPerCliente(dati, passo) {
   const c = sito.contatti;
   let elenco;
   if (passo === 'pronta') {
-    elenco = [[A.ordine, dati.numero], [T.indirizzo, `${c.via}\n${c.cap} ${c.citta} (${c.provincia})`], [T.orari, dati.orari || doveSiamo.sede?.pannello?.orari || '']];
+    elenco = [[A.ordine, dati.numero], [T.indirizzo, `${c.via}\n${c.cap} ${c.citta} (${c.provincia})`], [T.orari, dati.orari || orariSede || doveSiamo.sede?.pannello?.orari || '']];
   } else {
     const a = o.spedizione?.indirizzo;
     const paese = a?.paese && a.paese !== 'IT' ? `\n${nomePaese(a.paese) || a.paese}` : '';
@@ -762,6 +781,7 @@ export function avanzamentoPerCliente(dati, passo) {
  * 'errore' (Resend ha detto di no, o la rete).
  */
 export async function avvisaAvanzamento(env, dati, passo) {
+  await datiDelBackoffice(env);
   const a = emailDelCliente(dati);
   if (!a) return { partita: false, a: '', motivo: 'senza_email' };
   const e = avanzamentoPerCliente(dati, passo);

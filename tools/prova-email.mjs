@@ -374,6 +374,32 @@ console.log('Testi nuovi da far vedere al proprietario');
   }
 }
 
+console.log('Dati dell\'azienda e orari dal backoffice (dati inventati)');
+{
+  const { datiDelBackoffice, avanzamentoPerCliente, ordinePerCliente } = await import(pathToFileURL(uscita).href);
+  // un database finto con le impostazioni «azienda» e «orari» del backoffice
+  const azienda = { ragione_sociale: 'Esempio S.r.l.', partita_iva: '01234567897', via: 'Via Inventata 9', cap: '80100', citta: 'Napoli', provincia: 'NA', whatsapp: '333 0000000', email: 'info@endero.men', instagram: '' };
+  const settimana = { lun: [{ apre: '10:00', chiude: '13:00' }], mar: [], mer: [], gio: [], ven: [], sab: [], dom: [] };
+  const valori = { azienda: { ...azienda }, orari: { settimana } };
+  const db = { prepare: (q) => ({ first: async () => { const k = (q.match(/chiave = '([^']+)'/) || [])[1]; return valori[k] ? { valore: JSON.stringify(valori[k]) } : null; } }) };
+  const ritiro = { camicie: [{ quantita: 1, tessuto: 't0501', collo: 'francese' }], cliente: { nome: 'Mario Rossi', telefono: '333 1234567', email: 'mario@esempio.it' }, spedizione: { modo: 'ritiro' },
+    conti: { righe: [{ personalizzazioni: [], prezzo: 80, quantita: 1, unitario: 8000, importo: 8000 }], quantita: 1, percento: 0, pieno: 8000, capi: 8000, risparmio: 0, spedizione: 0, gratis: false, totale: 8000 } };
+  await datiDelBackoffice({ DB: db });
+  const p = avanzamentoPerCliente({ numero: 'E-2026-000043', ordine: ritiro }, 'pronta');
+  controlla('con i dati salvati: indirizzo e orari nuovi nell\'email «pronta da ritirare»', /Via Inventata 9/.test(p.testo) && /Lunedì, 10:00–13:00/.test(p.testo) && !/Viale del Toro/.test(p.testo), p.testo);
+  controlla('con i dati salvati: WhatsApp nuovo e ragione sociale nuova in fondo', /wa\.me\/393330000000/.test(p.html) && /Esempio S\.r\.l\./.test(p.html) && !/393338548712/.test(p.html));
+  // una promo nuova dal backoffice: il nome nell'email è quello dell'ordine salvato, non quello del file
+  const promo = ordinePerCliente({ numero: 'E-2026-000044', ordine: { ...ritiro, conti: { ...ritiro.conti, sconto: { percento: 25, promo: true, nome: 'Promo Primavera' } } } });
+  controlla('il nome della promo viene dall\'ordine (promo cambiata dal backoffice)', /Promo Primavera 25%/.test(promo.html) && !/Promo Natale/.test(promo.html), promo.testo.match(/.*Promo.*/)?.[0]);
+  // senza database (o senza tabelle): tornano quelli dei file
+  await datiDelBackoffice({});
+  const q = avanzamentoPerCliente({ numero: 'E-2026-000043', ordine: ritiro }, 'pronta');
+  controlla('senza database: indirizzo e orari dei file', /Viale del Toro 22/.test(q.testo) && /9:00/.test(q.testo) && /393338548712/.test(q.html), q.testo);
+  await datiDelBackoffice({ DB: { prepare: () => ({ first: async () => { throw new Error('no such table: impostazioni'); } }) } });
+  const r = avanzamentoPerCliente({ numero: 'E-2026-000043', ordine: ritiro }, 'pronta');
+  controlla('senza le tabelle del backoffice: indirizzo dei file, nessun errore', /Viale del Toro 22/.test(r.testo));
+}
+
 rmSync(cartella, { recursive: true, force: true });
 console.log(`\n${passati} controlli passati, ${falliti.length} falliti`);
 if (falliti.length) { console.log(falliti.map((x) => ' - ' + x).join('\n')); process.exit(1); }
