@@ -68,7 +68,64 @@ const CASI = {
 };
 const DA_PAGARE = 'E-2026-000017', DI_PROVA = 'E-2026-000018';
 
+// Un database su cui db/gestione-ordini.sql non è ancora stato lanciato (niente corriere né avvisato): le API degli
+// ordini, delle richieste e delle vendite rispondono lo stesso, l'avanzamento si salva e l'email non parte.
+async function senzaMigrazione() {
+  console.log('\nsenza db/gestione-ordini.sql');
+  const { build } = require('esbuild');
+  const { DatabaseSync } = require('node:sqlite');
+  const { mkdtempSync, rmSync } = require('node:fs');
+  const { pathToFileURL } = require('node:url');
+  const RADICE = join(__dirname, '..');
+  const cartella = mkdtempSync(join(tmpdir(), 'endero-ordini-'));
+  const mod = {};
+  try {
+    for (const n of ['ordini', 'richieste', 'numeri']) {
+      await build({ entryPoints: [join(RADICE, `worker/gestione/${n}.mjs`)], bundle: true, format: 'esm', platform: 'neutral', outfile: join(cartella, `${n}.mjs`), logLevel: 'silent', mainFields: ['module', 'main'] });
+      mod[n] = await import(pathToFileURL(join(cartella, `${n}.mjs`)));
+    }
+  } finally { rmSync(cartella, { recursive: true, force: true }); }
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8'));
+  db.exec(readFileSync(join(RADICE, 'db/gestione.sql'), 'utf8'));
+  // i dati finti: quelli che nominano le colonne nuove non entrano
+  for (const st of readFileSync(join(RADICE, 'tools/banco/ordini.sql'), 'utf8').split(/;\n/).map((x) => x.replace(/^--.*$/gm, '').trim()).filter(Boolean)) {
+    try { db.exec(st); } catch { /* colonna che manca */ }
+  }
+  const colonne = db.prepare('PRAGMA table_info(ordini)').all().map((c) => c.name);
+  controlla('il database di prova non ha corriere né avvisato', !colonne.includes('corriere') && !colonne.includes('avvisato'));
+  const passo = (sql) => { let v = []; const p = { bind: (...x) => { v = x; return p; }, run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...v).changes) } }), first: async () => db.prepare(sql).get(...v) ?? null, all: async () => ({ results: db.prepare(sql).all(...v) }) }; return p; };
+  const env = { DB: { prepare: passo, batch: (l) => Promise.all(l.map((s) => s.all())) }, SITO_DI_PROVA: '1' };
+  const errori = console.error;
+  console.error = () => {}; // (le righe «no such column» che il Worker scrive nei registri)
+  const api = async (n, metodo, percorso, corpo) => {
+    const url = new URL(`http://x/gestione/api/${n}/${percorso}`);
+    const r = { env, metodo, parti: url.pathname.split('/').slice(4).filter(Boolean), url, request: new Request(url, { method: metodo, body: corpo ? JSON.stringify(corpo) : undefined }),
+      gestore: { email: EMAIL, nome: 'Prova' }, registra: async () => {}, tocca: async () => {} };
+    try { const risposta = await mod[n].api(r); return { stato: risposta.status, x: await risposta.clone().json().catch(() => ({})) }; } catch (e) { return { stato: 0, x: { eccezione: String(e.message) } }; }
+  };
+  try {
+    let r = await api('ordini', 'GET', '');
+    controlla('elenco degli ordini', r.stato === 200 && r.x.ordini?.length > 0, JSON.stringify(r.x).slice(0, 200));
+    r = await api('ordini', 'GET', 'esporta');
+    controlla('esportazione degli ordini', r.stato === 200);
+    const id = db.prepare("SELECT id FROM ordini WHERE stato = 'pagato' ORDER BY n DESC").get()?.id;
+    db.prepare("UPDATE ordini SET avanzamento = 'lavorazione', tracciamento = '' WHERE id = ?").run(id);
+    r = await api('ordini', 'GET', id);
+    controlla('scheda di un ordine', r.stato === 200 && !!r.x.ordine?.numero, JSON.stringify(r.x).slice(0, 200));
+    const ritiro = r.x.ordine?.passi?.some((p) => p.id === 'pronta');
+    r = await api('ordini', 'PATCH', id, ritiro ? { avanzamento: 'pronta' } : { avanzamento: 'spedito', corriere: 'BRT', tracciamento: 'ABC123' });
+    controlla('avanzamento salvato (il corriere no: manca la colonna)', r.stato === 200 && r.x.ordine?.avanzamento === (ritiro ? 'pronta' : 'spedito'), JSON.stringify(r.x).slice(0, 200));
+    controlla('… e l\'email al cliente non parte (non si saprebbe se è già partita)', r.x.email?.esito === 'spenta', JSON.stringify(r.x.email));
+    r = await api('richieste', 'GET', '');
+    controlla('elenco delle richieste', r.stato === 200 && Array.isArray(r.x.richieste));
+    r = await api('numeri', 'GET', '?periodo=anno');
+    controlla('vendite dell\'anno', r.stato === 200);
+  } finally { console.error = errori; }
+}
+
 (async () => {
+  await senzaMigrazione();
   const browser = await chromium.launch();
   for (const [formato, opzioni] of [['computer', { viewport: { width: 1366, height: 800 }, acceptDownloads: true }], ['telefono', { ...devices['iPhone 14'], acceptDownloads: true }]]) {
     console.log(`\n${formato}`);

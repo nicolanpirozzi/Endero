@@ -97,7 +97,7 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     const qui = o.passi.findIndex((p) => p.id === o.avanzamento);
     const passi = h('ol', { class: 'go-passi' }, o.passi.map((p, i) => h('li', { class: `go-passo${i < qui ? ' go-passo--fatto' : ''}${i === qui ? ' go-passo--qui' : ''}` },
       h('button', { type: 'button', class: 'go-passo__tasto', disabled: !pagato, 'aria-current': i === qui ? 'step' : null, onclick: () => cambia(p) },
-        h('span', { class: 'go-passo__segno', 'aria-hidden': 'true' }, i < qui ? '✓' : String(i + 1)),
+        h('span', { class: 'go-passo__segno', 'aria-hidden': 'true' }, i < qui ? '' : String(i + 1)),
         h('span', { class: 'go-passo__nome' }, p.nome)))));
     const spedizione = o.tracciamento ? h('div', { class: 'go-spedizione' },
       h('div', {}, h('span', { class: 'go-etichetta' }, 'Spedizione'), h('span', { class: 'go-spedizione__numero' }, [o.corriere, o.tracciamento].filter(Boolean).join(' · '))),

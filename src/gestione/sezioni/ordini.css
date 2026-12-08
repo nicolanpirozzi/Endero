@@ -205,6 +205,7 @@
   left: -50%;
   height: 2px;
   background: var(--blu-filo);
+  z-index: 0;
 }
 
 .go-passo--fatto + .go-passo::before,
@@ -214,6 +215,7 @@
 
 .go-passo__tasto {
   position: relative;
+  z-index: 1; /* il filo del passo dopo passa sotto il cerchio, non sopra la spunta */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -265,6 +267,23 @@
   background: var(--blu);
   box-shadow: none;
   color: var(--filo);
+}
+
+/* la spunta disegnata: il segno «✓» del carattere esce storto */
+.go-passo--fatto .go-passo__segno::after {
+  content: '';
+  width: 6px;
+  height: 11px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+
+/* sul telefono le pillole dell'elenco vanno sotto il testo: il nome resta leggibile */
+@media (max-width: 640px) {
+  .g-elenco__tocca:has(.go-pillole) .g-elenco__testo {
+    flex-basis: 100%;
+  }
 }
 
 .go-passo--fatto .go-passo__tasto {
