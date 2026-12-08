@@ -87,7 +87,7 @@ async function scelte(corpo, segnale) {
           const n = await api('configuratore/scelte', { metodo: 'PATCH', corpo: { personalizzazione: p.nome, accesa: si } });
           avviso(si ? `${p.etichetta}: accesa` : `${p.etichetta}: spenta`);
           disegna(n);
-        }, `${p.etichetta}: accesa`),
+        }, p.etichetta),
       })))),
     scheda('Colli', h('p', { class: 'gc-frase' }, 'Almeno uno resta acceso.'),
       elenco(x.colli.map((c) => ({
@@ -98,7 +98,7 @@ async function scelte(corpo, segnale) {
           const n = await api('configuratore/scelte', { metodo: 'PATCH', corpo: { collo: c.id, acceso: si } });
           avviso(si ? `Collo ${c.nome}: acceso` : `Collo ${c.nome}: spento`);
           disegna(n);
-        }, `Collo ${c.nome}: acceso`),
+        }, `Collo ${c.nome}`),
       })))));
   disegna(r);
 }
@@ -186,7 +186,7 @@ async function tessuti(corpo, segnale) {
         li?.classList.toggle('g-elenco__voce--spenta', !si);
         disegnaFiltri();
         disegnaTasti(voci);
-      }, `${t.nome}: acceso`),
+      }, t.nome),
     })), { vuotoFrase: 'Nessun tessuto con questa ricerca.' });
     metti(lista, ul);
   }

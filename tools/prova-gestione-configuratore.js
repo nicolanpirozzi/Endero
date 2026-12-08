@@ -218,7 +218,7 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     controlla('scelte: 9 personalizzazioni e 9 colli', (await page.$$('.g-schermata .g-interruttore')).length === 18);
     controlla('scelte: nessuna striscia di lato', await senzaStriscia(page));
     await page.screenshot({ path: join(CARTELLA, `configuratore-scelte-${formato}.png`), fullPage: true });
-    await premi(page.getByRole('switch', { name: 'Taschino: accesa' }), tel);
+    await premi(page.getByRole('switch', { name: 'Taschino', exact: true }), tel);
     controlla('spegnere il taschino: «Taschino: spenta»', /Taschino: spenta/.test(await avviso(page, /Taschino: spenta/)));
     let sc = await apiG(page, 'configuratore/scelte');
     controlla('… salvato', sc.personalizzazioni.find((p) => p.nome === 'taschino').accesa === false);
@@ -242,7 +242,7 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     for (const c of sc.colli.slice(1)) await apiG(page, 'configuratore/scelte', 'PATCH', { collo: c.id, acceso: false });
     await page.reload();
     await page.waitForSelector('.g-schermata .g-interruttore');
-    const ultimo = page.getByRole('switch', { name: `Collo ${sc.colli[0].nome}: acceso` });
+    const ultimo = page.getByRole('switch', { name: `Collo ${sc.colli[0].nome}`, exact: true });
     await premi(ultimo, tel);
     controlla('l\'ultimo collo acceso non si spegne: «Almeno un collo…», e l\'interruttore torna acceso', /Almeno un collo/.test(await avviso(page, /Almeno un collo/)) && await ultimo.isChecked());
     const colli = (x) => (x.match(/<option value="[a-z_]+"[^>]*>(Italiano|Francese|Mezzo francese|Small|Button down|Small button down|Coreano|Diplomatico|Club)</g) || []).length;
@@ -253,7 +253,7 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     for (const c of sc.colli.slice(1)) await apiG(page, 'configuratore/scelte', 'PATCH', { collo: c.id, acceso: true });
     await page.reload();
     await page.waitForSelector('.g-schermata .g-interruttore');
-    await premi(page.getByRole('switch', { name: 'Taschino: accesa' }), tel);
+    await premi(page.getByRole('switch', { name: 'Taschino', exact: true }), tel);
     controlla('riaccendere il taschino', /Taschino: accesa/.test(await avviso(page, /Taschino: accesa/)) && (await apiG(page, 'configuratore/scelte')).personalizzazioni.every((p) => p.accesa));
 
     // ---------------------------------------------------------------- tessuti
@@ -269,14 +269,14 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     await cerca.pressSequentially(uno.id, { delay: 20 });
     await page.waitForTimeout(500);
     controlla(`ricerca «${uno.id}»: una riga`, (await page.$$('.gc-tessuti .g-elenco__voce')).length === 1);
-    await premi(page.getByRole('switch', { name: `${uno.nome}: acceso` }), tel);
+    await premi(page.getByRole('switch', { name: uno.nome, exact: true }), tel);
     controlla(`spegnere «${uno.nome}»`, /: spento/.test(await avviso(page, /: spento/)) && (await page.$$('.gc-tessuti .g-elenco__voce--spenta')).length === 1);
     controlla('… la pagina del configuratore non lo propone più', (await paginaCon(page, '/camicie-su-misura/configuratore/', (x) => !x.includes(`tessuti/${uno.id}.webp`) && x.includes(`tessuti/${tutti[1].id}.webp`))).ok);
     o = await ordine(page, { tessuto: uno.id });
     controlla('… il Worker lo rifiuta con la frase', o.stato === 422 && /non è più disponibile/.test(o.x.errori?.tessuto || ''), JSON.stringify(o.x));
     o = await ordine(page, { tessuto: tutti[1].id });
     controlla('… e accetta gli altri', o.x.ok === true, JSON.stringify(o.x));
-    await premi(page.getByRole('switch', { name: `${uno.nome}: acceso` }), tel);
+    await premi(page.getByRole('switch', { name: uno.nome, exact: true }), tel);
     await page.waitForTimeout(400);
     controlla('… e si riaccende', (await apiG(page, 'configuratore/tessuti')).tessuti.every((t) => t.acceso));
     // un filtro intero: spegnere tutti quelli del filtro, poi riaccenderli
