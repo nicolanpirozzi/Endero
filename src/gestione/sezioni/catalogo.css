@@ -1,1 +1,378 @@
-/* Backoffice, parte «catalogo»: gli stili delle sue schermate (src/gestione/sezioni/). */
+/* Backoffice, parte «catalogo»: gli stili delle sue schermate (src/gestione/sezioni/prodotti.js). */
+
+/* ------------------------------------------------------------------ elenco: gruppi e righe con i comandi */
+
+.c-gruppo {
+  padding: 4px 0;
+}
+
+.c-gruppo__titolo {
+  margin: 0;
+  padding: 16px 22px 6px;
+  color: var(--blu-tenue);
+  font-size: 12px;
+  font-weight: 600;
+  font-stretch: 125%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.c-riga {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 16px;
+}
+
+.c-riga__apri {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 6px 10px 22px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms;
+}
+
+@media (hover: hover) {
+  .c-riga__apri:hover {
+    background: var(--blu-velo);
+  }
+}
+
+.c-riga__apri:active {
+  background: var(--blu-velo);
+}
+
+.c-riga__comandi {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.c-riga__comandi .g-interruttore {
+  margin-right: 6px;
+}
+
+.c-pillole {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.c-senza-foto {
+  display: grid;
+  place-items: center;
+  background:
+    repeating-linear-gradient(135deg, transparent 0 6px, var(--blu-filo) 6px 7px),
+    var(--carta);
+  color: var(--blu-tenue);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* le frecce per spostare (su, giù, prima, dopo) e la x per togliere: tonde, grandi abbastanza per il dito */
+.c-freccia {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bianco);
+  box-shadow: inset 0 0 0 1px var(--blu-filo);
+  color: var(--blu);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms, transform 160ms var(--morbido);
+}
+
+.c-freccia svg {
+  width: 20px;
+  height: 20px;
+}
+
+.c-freccia:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.c-freccia:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .c-freccia:hover:not(:disabled) {
+    background: var(--blu-velo);
+  }
+}
+
+@media (max-width: 640px) {
+  /* sul telefono i comandi vanno sotto, a tutta riga: l'interruttore a sinistra, le frecce a destra */
+  .c-riga {
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 0 16px 12px;
+  }
+
+  .c-riga__apri {
+    flex-basis: 100%;
+    margin: 0 -16px;
+    padding: 12px 16px 8px;
+  }
+
+  .c-riga__comandi {
+    width: 100%;
+    padding-left: 62px;
+  }
+
+  .c-riga__comandi .g-interruttore {
+    margin-right: auto;
+  }
+
+  .c-gruppo__titolo {
+    padding: 14px 16px 4px;
+  }
+}
+
+/* ------------------------------------------------------------------ un prodotto */
+
+.c-frase {
+  margin: -6px 0 14px;
+  color: var(--blu-tenue);
+  font-size: 14px;
+}
+
+.c-vedi {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  text-decoration: none;
+}
+
+.c-vedi > span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.g-finestra .c-vedi {
+  margin-bottom: 10px;
+}
+
+.c-fondo {
+  display: flex;
+  justify-content: flex-end;
+  margin: 8px 0 24px;
+}
+
+/* le foto: una griglia di schede verticali, come nel lookbook */
+.c-foto {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.c-foto__voce,
+.c-foto__aggiungi {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto;
+  gap: 8px;
+}
+
+.c-foto__img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  background: var(--carta);
+  object-fit: cover;
+  outline: 1px solid rgba(0, 0, 0, 0.06);
+  outline-offset: -1px;
+}
+
+.c-foto__prima {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 40, 94, 0.82);
+  color: var(--filo);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.c-foto__tasti {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.c-foto__togli {
+  margin-left: auto;
+  color: var(--errore);
+}
+
+.c-foto__scegli {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 10px;
+  background: var(--blu-velo);
+  box-shadow: inset 0 0 0 1.5px var(--blu-filo);
+  color: var(--blu);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 140ms;
+}
+
+@media (hover: hover) {
+  .c-foto__scegli:hover {
+    background: rgba(15, 40, 94, 0.09);
+  }
+}
+
+.c-foto__scegli:focus-within {
+  outline: 2px solid var(--blu);
+  outline-offset: 2px;
+}
+
+.c-foto__piu {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--blu);
+  color: var(--filo);
+  font-size: 28px;
+  line-height: 1;
+}
+
+.c-foto__aggiungi--spento {
+  align-content: center;
+  aspect-ratio: 2 / 3;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--carta);
+  color: var(--blu-tenue);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* il campo per scegliere il file: invisibile, ma raggiungibile con la tastiera (il riquadro si accende) */
+.c-nascosto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+@media (max-width: 640px) {
+  .c-foto {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+/* ------------------------------------------------------------------ il ritaglio */
+
+.c-ritaglio__dentro {
+  display: grid;
+  justify-items: center;
+}
+
+.c-ritaglio__dentro .c-frase {
+  justify-self: stretch;
+  margin: 0 0 14px;
+}
+
+.c-ritaglio {
+  position: relative;
+  width: min(100%, 300px, calc((100dvh - 330px) * 2 / 3));
+  min-width: 180px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--blu-notte);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.c-ritaglio--presa {
+  cursor: grabbing;
+}
+
+.c-ritaglio__foto {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* le righe dei terzi, per comporre */
+.c-ritaglio__righe {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.33% - 0.5px) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.66% - 0.5px) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px)),
+    linear-gradient(180deg, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.33% - 0.5px) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.66% - 0.5px) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.c-ritaglio__zoom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 300px);
+  min-height: 44px;
+  margin-top: 10px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.c-ritaglio__lente {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--blu);
+}
+
+.c-ritaglio__dentro .g-modulo__tasti {
+  justify-self: stretch;
+  margin-top: 8px;
+}
