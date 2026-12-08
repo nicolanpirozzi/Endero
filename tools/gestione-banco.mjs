@@ -39,6 +39,8 @@ if (!existsSync(join(CARTELLA, 'pronto'))) {
   console.log('Database nuovo…');
   sql(join(RADICE, 'db/schema.sql'));
   sql(join(RADICE, 'db/gestione.sql'));
+  // le aggiunte di ogni parte del backoffice (db/gestione-*.sql), in ordine di nome
+  for (const f of execFileSync('ls', [join(RADICE, 'db')], { encoding: 'utf8' }).split('\n').filter((x) => /^gestione-.+\.sql$/.test(x)).sort()) sql(join(RADICE, 'db', f));
   // i dati finti: chi entra, e quello che le parti del backoffice aggiungono (tools/banco/*.sql)
   const finti = join(CARTELLA, 'finti.sql');
   writeFileSync(finti, GESTORI.map((e, i) => `INSERT OR IGNORE INTO gestori (email, nome) VALUES ('${e}', '${i ? 'Seconda persona' : 'Prova'}');`).join('\n') + '\n');

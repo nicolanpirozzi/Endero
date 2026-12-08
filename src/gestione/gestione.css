@@ -2,6 +2,12 @@
    il menu sta a sinistra; sul telefono le sezioni principali stanno in una barra in basso, sotto il pollice. Tutto si
    tocca con il dito: almeno 44 px. */
 
+/* gli stili delle parti, ognuna nel suo file (si scrivono in parallelo) */
+@import "./sezioni/ordini.css";
+@import "./sezioni/catalogo.css";
+@import "./sezioni/configuratore.css";
+@import "./sezioni/sito.css";
+
 @font-face {
   font-family: "Archivo";
   src: url("/font/archivo-var.woff2") format("woff2");
