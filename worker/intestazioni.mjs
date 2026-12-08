@@ -30,3 +30,19 @@ export const INTESTAZIONI = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
+
+// La pagina del backoffice (/gestione/, src/gestione/): nessuno script esterno, nessun antispam; le foto scelte dal
+// telefono si vedono prima di caricarle (blob:).
+export const CSP_GESTIONE = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "style-src-attr 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');

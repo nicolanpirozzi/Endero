@@ -699,3 +699,6 @@ export async function avvisaOrdine(env, dati, { dopoEndero } = {}) {
   }
   return esito;
 }
+
+// per il backoffice (worker/gestione/accesso.mjs: il codice per entrare)
+export { manda };

@@ -1,7 +1,6 @@
 // Mattoni comuni dei modelli di pagina. Ogni modello è una funzione che riceve i testi e restituisce HTML.
-import { readFileSync } from 'node:fs';
+import TRACCIATI from '../../brand/logo/tracciati.mjs';
 
-const RADICE = new URL('../../', import.meta.url);
 
 /** Testo sicuro dentro l'HTML. */
 export function esc(v) {
@@ -89,12 +88,10 @@ export function logo(quale, { classe = '', etichetta = '' } = {}) {
   return `<svg class="${classe}" viewBox="${viste[quale]}" ${accessibile}><use href="#endero-${quale}"/></svg>`;
 }
 
-/** Foglio di simboli con i tre logo, da mettere una volta per pagina. Le cifre si arrotondano per alleggerire. */
+/** Foglio di simboli con i tre logo, da mettere una volta per pagina (tracciati arrotondati: tools/tracciati-logo.mjs). */
 export function foglioSimboli() {
   const simboli = ['scritta', 'completo', 'simbolo'].map((nome) => {
-    const svg = readFileSync(new URL(`brand/logo/endero-${nome}.svg`, RADICE), 'utf8');
-    const vista = svg.match(/viewBox="([^"]+)"/)[1];
-    const d = svg.match(/ d="([^"]+)"/)[1].replace(/(\d+\.\d)\d+/g, '$1');
+    const { vista, d } = TRACCIATI[nome];
     return `<symbol id="endero-${nome}" viewBox="${vista}"><path fill="currentColor" fill-rule="evenodd" d="${d}"/></symbol>`;
   });
   return `<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>${simboli.join('')}</defs></svg>`;

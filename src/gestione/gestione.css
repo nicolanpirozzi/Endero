@@ -1,0 +1,1207 @@
+/* Il backoffice (/gestione/), nello stile del sito: Archivo, blu Endero su fondo carta, tasti a pillola. Sul computer
+   il menu sta a sinistra; sul telefono le sezioni principali stanno in una barra in basso, sotto il pollice. Tutto si
+   tocca con il dito: almeno 44 px. */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("/font/archivo-var.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+:root {
+  --blu: #0f285e;
+  --blu-notte: #0a1b45;
+  --blu-tenue: rgba(15, 40, 94, 0.66);
+  --blu-filo: rgba(15, 40, 94, 0.12);
+  --blu-velo: rgba(15, 40, 94, 0.05);
+  --carta: #faf9f7;
+  --bianco: #ffffff;
+  --filo: #fbf9f4;
+  --errore: #b42318;
+  --verde: #1d6b3a;
+  --giallo: #8a5a00;
+  --raggio: 14px;
+  --morbido: cubic-bezier(0.23, 1, 0.32, 1);
+  --menu: 248px;
+  --barra: 64px;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--carta);
+  color: var(--blu);
+  font-family: "Archivo", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blu);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.g-noscript {
+  padding: 40px 20px;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ tasti */
+
+.g-tasto {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--blu);
+  color: var(--filo);
+  font-size: 12px;
+  font-weight: 500;
+  font-stretch: 125%;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 160ms var(--morbido), background-color 160ms;
+}
+
+.g-tasto:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.g-tasto:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.g-tasto--chiaro {
+  background: var(--bianco);
+  color: var(--blu);
+  box-shadow: inset 0 0 0 1px var(--blu-filo);
+}
+
+.g-tasto--pericolo {
+  background: var(--errore);
+  color: #fff;
+}
+
+.g-tasto--piccolo {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 11px;
+}
+
+.g-tasto--largo {
+  width: 100%;
+}
+
+@media (hover: hover) {
+  .g-tasto:hover:not(:disabled) {
+    background: var(--blu-notte);
+  }
+
+  .g-tasto--chiaro:hover:not(:disabled) {
+    background: var(--blu-velo);
+  }
+
+  .g-tasto--pericolo:hover:not(:disabled) {
+    background: #8f1c13;
+  }
+}
+
+.g-link {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.g-x {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -10px -8px 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------ accesso */
+
+.g-accesso {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.g-accesso__scheda {
+  width: min(400px, 100%);
+  padding: 36px 28px 28px;
+  border-radius: 24px;
+  background: var(--bianco);
+  box-shadow: 0 1px 2px rgba(15, 40, 94, 0.06), 0 12px 40px rgba(15, 40, 94, 0.08);
+}
+
+.g-accesso__logo {
+  display: block;
+  width: 132px;
+  height: auto;
+  margin-bottom: 28px;
+}
+
+.g-accesso__titolo {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 600;
+  font-stretch: 110%;
+  letter-spacing: -0.01em;
+}
+
+.g-accesso__frase {
+  min-height: 1.45em;
+  margin: 0 0 18px;
+  color: var(--blu-tenue);
+  overflow-wrap: anywhere;
+}
+
+.g-accesso__modulo {
+  display: grid;
+  gap: 14px;
+}
+
+.g-accesso__modulo .g-link {
+  justify-self: center;
+}
+
+.g-codice {
+  font-size: 26px !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.35em;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ campi */
+
+.g-campo {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.g-campo__etichetta {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.g-campo input:not([type="checkbox"]),
+.g-campo select,
+.g-campo textarea,
+.g-cerca {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border: 1px solid rgba(15, 40, 94, 0.22);
+  border-radius: 10px;
+  background: var(--bianco);
+  font-size: 16px; /* sotto i 16 px l'iPhone ingrandisce la pagina */
+  transition: border-color 160ms;
+}
+
+.g-campo textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.g-campo select {
+  appearance: none;
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f285e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 18px;
+}
+
+.g-campo input:focus,
+.g-campo select:focus,
+.g-campo textarea:focus,
+.g-cerca:focus {
+  border-color: var(--blu);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(15, 40, 94, 0.12);
+}
+
+.g-campo [aria-invalid="true"] {
+  border-color: var(--errore) !important;
+}
+
+.g-campo__aiuto {
+  margin: 0;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.g-campo__errore {
+  margin: 0;
+  color: var(--errore);
+  font-size: 13px;
+}
+
+.g-campo--interruttore {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.g-campo--interruttore .g-campo__etichetta {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.g-campo--interruttore .g-campo__aiuto {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.g-campo--interruttore .g-campo__errore {
+  grid-column: 1 / -1;
+}
+
+/* l'interruttore sì/no: una pillola che scorre */
+.g-interruttore {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  margin: 8px 0;
+  border-radius: 999px;
+  background: rgba(15, 40, 94, 0.22);
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 200ms var(--morbido);
+}
+
+.g-interruttore::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 200ms var(--morbido);
+}
+
+.g-interruttore:checked {
+  background: var(--blu);
+}
+
+.g-interruttore:checked::after {
+  transform: translateX(20px);
+}
+
+.g-interruttore:disabled {
+  opacity: 0.5;
+}
+
+/* ------------------------------------------------------------------ moduli */
+
+.g-modulo {
+  display: grid;
+  gap: 20px;
+}
+
+.g-modulo__campi {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 16px;
+}
+
+.g-campo--largo,
+.g-modulo__sezione {
+  grid-column: 1 / -1;
+}
+
+.g-modulo__sezione {
+  margin: 12px 0 -4px;
+  padding-top: 18px;
+  border-top: 1px solid var(--blu-filo);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.g-modulo__sezione:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.g-modulo__tasti {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .g-modulo__campi {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* il tasto «Salva» resta in vista sopra la barra in basso */
+  .g-schermata .g-modulo__tasti {
+    position: sticky;
+    bottom: calc(var(--barra) + env(safe-area-inset-bottom) + 8px);
+    z-index: 2;
+    padding: 10px 0 0;
+  }
+
+  .g-schermata .g-modulo__tasti .g-tasto:last-child {
+    flex: 1;
+    box-shadow: 0 6px 20px rgba(15, 40, 94, 0.22);
+  }
+}
+
+/* ------------------------------------------------------------------ guscio */
+
+.g-guscio {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.g-menu {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: var(--menu);
+  padding: 24px 14px 18px;
+  border-right: 1px solid var(--blu-filo);
+  background: var(--bianco);
+  overflow-y: auto;
+}
+
+.g-menu__logo {
+  display: grid;
+  gap: 4px;
+  margin: 0 10px 26px;
+  text-decoration: none;
+}
+
+.g-menu__scritta {
+  width: 112px;
+  height: auto;
+}
+
+.g-menu__sotto {
+  color: var(--blu-tenue);
+  font-size: 11px;
+  font-weight: 500;
+  font-stretch: 125%;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.g-menu__voci {
+  display: grid;
+  gap: 2px;
+}
+
+.g-menu__voce {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  text-decoration: none;
+  transition: background-color 160ms;
+}
+
+.g-menu__voce svg,
+.g-barra__voce svg,
+.g-altro__voce svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.g-menu__voce[aria-current] {
+  background: var(--blu);
+  color: var(--filo);
+}
+
+@media (hover: hover) {
+  .g-menu__voce:not([aria-current]):hover {
+    background: var(--blu-velo);
+  }
+}
+
+.g-menu__piede {
+  display: grid;
+  gap: 2px;
+  margin-top: auto;
+  padding: 18px 12px 0;
+  font-size: 13px;
+}
+
+.g-menu__sito {
+  min-height: 32px;
+  text-decoration: none;
+}
+
+.g-menu__io {
+  margin: 10px 0 0;
+  color: var(--blu-tenue);
+  overflow-wrap: anywhere;
+}
+
+.g-menu__piede .g-link {
+  justify-self: start;
+  min-height: 32px;
+}
+
+.g-corpo {
+  min-width: 0;
+  margin-left: var(--menu);
+  padding: 36px clamp(20px, 4vw, 56px) 80px;
+}
+
+.g-corpo:focus {
+  outline: none;
+}
+
+.g-schermata {
+  max-width: 1080px;
+}
+
+.g-barra {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .g-menu {
+    display: none;
+  }
+
+  .g-corpo {
+    margin-left: 0;
+    padding: 20px 16px calc(var(--barra) + env(safe-area-inset-bottom) + 32px);
+  }
+
+  .g-barra {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 5;
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    height: calc(var(--barra) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--blu-filo);
+    background: rgba(255, 255, 255, 0.94);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+}
+
+.g-barra__voce {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--blu-tenue);
+  font-size: 11px;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.g-barra__voce span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.g-barra__voce[aria-current] {
+  color: var(--blu);
+  font-weight: 600;
+}
+
+.g-barra__voce svg circle {
+  fill: currentColor;
+}
+
+/* «Altro» sul telefono: un foglio che sale dal basso con tutte le sezioni */
+.g-altro {
+  width: 100%;
+  max-width: 100%;
+  max-height: 85dvh;
+  margin: auto 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 22px 22px 0 0;
+  background: var(--bianco);
+  color: var(--blu);
+}
+
+.g-altro::backdrop {
+  background: rgba(10, 27, 69, 0.4);
+}
+
+.g-altro__dentro {
+  display: grid;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+}
+
+.g-altro__voce {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 50px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 16px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.g-altro__voce:active {
+  background: var(--blu-velo);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .g-altro[open] {
+    animation: g-sale 260ms var(--morbido);
+  }
+}
+
+@keyframes g-sale {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+/* il «Mostra altre» in fondo a un elenco */
+.g-ancora {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+/* ------------------------------------------------------------------ schermata */
+
+.g-testa {
+  margin-bottom: 22px;
+}
+
+.g-indietro {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-bottom: 4px;
+  color: var(--blu-tenue);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.g-testa__riga {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 20px;
+}
+
+.g-titolo {
+  margin: 0;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 600;
+  font-stretch: 115%;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.g-sotto {
+  margin: 6px 0 0;
+  color: var(--blu-tenue);
+}
+
+.g-testa__tasti {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.g-scheda {
+  margin: 0 0 18px;
+  padding: 22px;
+  border-radius: var(--raggio);
+  background: var(--bianco);
+  box-shadow: 0 0 0 1px var(--blu-filo);
+}
+
+.g-scheda:has(> .g-elenco:first-child),
+.g-scheda:has(> .g-elenco:only-child) {
+  padding: 4px 0;
+}
+
+.g-scheda__titolo {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .g-scheda {
+    padding: 18px 16px;
+  }
+}
+
+.g-vuoto {
+  padding: 40px 20px;
+  color: var(--blu-tenue);
+  text-align: center;
+}
+
+.g-vuoto p {
+  margin: 0 0 14px;
+}
+
+.g-pillola {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.g-pillola--blu {
+  background: rgba(15, 40, 94, 0.1);
+  color: var(--blu);
+}
+
+.g-pillola--verde {
+  background: rgba(29, 107, 58, 0.12);
+  color: var(--verde);
+}
+
+.g-pillola--giallo {
+  background: rgba(244, 187, 41, 0.22);
+  color: var(--giallo);
+}
+
+.g-pillola--grigio {
+  background: rgba(15, 40, 94, 0.06);
+  color: var(--blu-tenue);
+}
+
+.g-pillola--rosso {
+  background: rgba(180, 35, 24, 0.1);
+  color: var(--errore);
+}
+
+/* ------------------------------------------------------------------ elenchi */
+
+.g-elenco {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.g-elenco__voce + .g-elenco__voce {
+  border-top: 1px solid var(--blu-filo);
+}
+
+.g-elenco__tocca {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 22px;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+}
+
+a.g-elenco__tocca,
+button.g-elenco__tocca {
+  cursor: pointer;
+  transition: background-color 140ms;
+}
+
+@media (hover: hover) {
+  a.g-elenco__tocca:hover,
+  button.g-elenco__tocca:hover {
+    background: var(--blu-velo);
+  }
+}
+
+a.g-elenco__tocca:active,
+button.g-elenco__tocca:active {
+  background: var(--blu-velo);
+}
+
+.g-elenco__foto {
+  flex: none;
+  width: 48px;
+  height: 60px;
+  border-radius: 8px;
+  background: var(--carta);
+  object-fit: cover;
+  outline: 1px solid rgba(0, 0, 0, 0.06);
+  outline-offset: -1px;
+}
+
+.g-elenco__testo {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.g-elenco__titolo {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.g-elenco__sotto {
+  color: var(--blu-tenue);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.g-elenco__destra {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  max-width: 50%;
+}
+
+.g-elenco__valore {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.g-elenco__voce--spenta .g-elenco__testo,
+.g-elenco__voce--spenta .g-elenco__foto {
+  opacity: 0.5;
+}
+
+.g-riga-tasti {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .g-elenco__tocca {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+
+  .g-elenco__destra {
+    max-width: 100%;
+  }
+}
+
+/* filtri: una fila di pillole che si scorre di lato sul telefono */
+.g-filtri {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.g-filtri::-webkit-scrollbar {
+  display: none;
+}
+
+.g-filtro {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bianco);
+  box-shadow: inset 0 0 0 1px var(--blu-filo);
+  font-size: 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.g-filtro[aria-selected="true"] {
+  background: var(--blu);
+  color: var(--filo);
+  box-shadow: none;
+}
+
+.g-filtro__quanti {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.g-cerca {
+  margin-bottom: 14px;
+}
+
+/* riepilogo «etichetta: valore» */
+.g-dati {
+  display: grid;
+  margin: 0;
+}
+
+.g-dati__riga {
+  display: grid;
+  grid-template-columns: minmax(120px, 34%) 1fr;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--blu-filo);
+}
+
+.g-dati__riga:first-child {
+  border-top: 0;
+}
+
+.g-dati dt {
+  color: var(--blu-tenue);
+}
+
+.g-dati dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .g-dati__riga {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* prima e dopo nel registro */
+.g-confronto {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.g-confronto h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.g-confronto pre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--carta);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .g-confronto {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ------------------------------------------------------------------ finestre e conferme */
+
+.g-finestra,
+.g-dialogo {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: var(--bianco);
+  color: var(--blu);
+  box-shadow: 0 24px 80px rgba(10, 27, 69, 0.28);
+}
+
+.g-finestra--larga {
+  width: min(860px, calc(100% - 32px));
+}
+
+.g-finestra::backdrop,
+.g-dialogo::backdrop {
+  background: rgba(10, 27, 69, 0.4);
+}
+
+.g-finestra__testa {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px 14px;
+  background: var(--bianco);
+}
+
+.g-finestra__titolo {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.g-finestra__corpo {
+  padding: 4px 22px 22px;
+}
+
+@media (max-width: 640px) {
+  /* sul telefono le finestre salgono dal basso e prendono tutta la larghezza */
+  .g-finestra {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    border-radius: 22px 22px 0 0;
+  }
+
+  .g-finestra__corpo {
+    padding: 4px 16px calc(20px + env(safe-area-inset-bottom));
+  }
+
+  .g-finestra__testa {
+    padding: 16px 16px 12px;
+  }
+
+  .g-finestra .g-modulo__tasti {
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .g-finestra[open],
+  .g-dialogo[open] {
+    animation: g-compare 220ms var(--morbido);
+  }
+}
+
+@keyframes g-compare {
+  from {
+    transform: translateY(12px) scale(0.98);
+    opacity: 0;
+  }
+}
+
+.g-dialogo__dentro {
+  padding: 24px 22px 20px;
+}
+
+.g-dialogo__domanda {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.g-dialogo__dettaglio {
+  margin: 8px 0 0;
+  color: var(--blu-tenue);
+}
+
+.g-dialogo__tasti {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+/* ------------------------------------------------------------------ avvisi e attese */
+
+.g-avvisi {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 50;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  width: min(420px, calc(100% - 32px));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  .g-avvisi {
+    bottom: calc(var(--barra) + env(safe-area-inset-bottom) + 12px);
+  }
+}
+
+.g-avviso {
+  padding: 12px 18px;
+  border-radius: 999px;
+  background: var(--blu);
+  color: var(--filo);
+  box-shadow: 0 8px 28px rgba(10, 27, 69, 0.25);
+  font-size: 14px;
+  text-align: center;
+  transition: opacity 260ms, transform 260ms var(--morbido);
+}
+
+.g-avviso--errore {
+  border-radius: 16px;
+  background: var(--errore);
+}
+
+.g-avviso--via {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .g-avviso {
+    animation: g-compare 220ms var(--morbido);
+  }
+}
+
+/* la rotella «filo che cuce» del configuratore, qui in blu su carta */
+.g-attesa {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 48px 16px;
+  color: var(--blu);
+}
+
+.g-attesa p {
+  margin: 0;
+  color: var(--blu-tenue);
+  font-size: 14px;
+}
+
+.cucitura__filo {
+  width: 44px;
+  height: 44px;
+  overflow: visible;
+}
+
+.cucitura__giro {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 6.6 4.4;
+  transform-origin: 28px 28px;
+}
+
+.cucitura__ago path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.cucitura__ago circle {
+  fill: var(--carta);
+  stroke: currentColor;
+  stroke-width: 0.9;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cucitura__giro {
+    animation: g-gira 2.4s linear infinite;
+  }
+
+  .cucitura__ago {
+    animation: g-punto 0.8s ease-in-out infinite;
+  }
+}
+
+@keyframes g-gira {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes g-punto {
+  50% {
+    transform: translate(-2px, 5px);
+  }
+}

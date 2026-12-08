@@ -1,0 +1,31 @@
+# Il sito di prova del backoffice (proprietario, 2026-12-08: prima «Su un sito di prova», con dati finti, poi il suo ok
+# per endero.men). Stesso Worker di endero.men, con un database e un archivio delle foto suoi: quello che si cambia qui
+# non tocca il sito vero. Si pubblica con
+#   URL_ANTEPRIMA=<indirizzo> node build/costruisci.mjs && npx wrangler deploy --config wrangler.prova.toml
+# Il codice per entrare parte dal servizio di posta di endero-sito (POSTA), solo verso le email di chi gestisce.
+name = "endero-prova"
+main = "worker/anteprima.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[site]
+bucket = "./dist"
+exclude = ["_headers", "_redirects"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "endero-prova"
+database_id = "da-creare"   # npx wrangler d1 create endero-prova
+
+[[kv_namespaces]]
+binding = "FOTO"
+id = "da-creare"            # npx wrangler kv namespace create endero-prova-foto
+
+[vars]
+EMAIL_MITTENTE = "Endero <noreply@endero.men>"
+EMAIL_RISPOSTE = "info@endero.men"
+PAGAMENTO_PROVA = "1"
+SITO_DI_PROVA = "1"
+
+[observability]
+enabled = true

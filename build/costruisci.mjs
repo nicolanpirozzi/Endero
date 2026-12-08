@@ -12,15 +12,9 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import home from '../src/pagine/home.mjs';
-import paginaSuMisura from '../src/pagine/su-misura.mjs';
-import paginaConfiguratore from '../src/pagine/configuratore.mjs';
-import paginaCollezione, { paginaCapo, paginaCategoria, indirizzoCapo, indirizzoCategoria } from '../src/pagine/collezione.mjs';
-import paginaCultura, { PERCORSO as PERCORSO_CULTURA } from '../src/pagine/chi-siamo.mjs';
-import paginaRivenditori, { PERCORSO as PERCORSO_RIVENDITORI } from '../src/pagine/rivenditori.mjs';
-import paginaDoveSiamo from '../src/pagine/dove-siamo.mjs';
-import paginaLegale from '../src/pagine/legale.mjs';
-import semplice from '../src/pagine/semplice.mjs';
+import { pagineDelSito, promoInCima } from './pagine.mjs';
+import paginaGestione from '../src/pagine/gestione.mjs';
+import { modulo as moduloTracciati } from '../tools/tracciati-logo.mjs';
 import { INTESTAZIONI, IMPRONTA_SCRIPT_IN_LINEA } from '../worker/intestazioni.mjs';
 import { fileRedirects } from '../worker/reindirizzamenti.mjs';
 
@@ -47,7 +41,6 @@ const prodotti = leggi('prodotti.json').prodotti;
 // (il primo istante in cui non vale più) non è ancora passata. Costruendo dopo la fine, la barra non c'è proprio.
 const promo = existsSync(join(RADICE, 'contenuti', lingua, 'promo.json')) ? leggi('promo.json') : null;
 if (promo?.attiva && Number.isNaN(Date.parse(promo.fine))) throw new Error(`promo.json: «fine» non è una data valida: "${promo.fine}"`);
-sito.promo = promo?.attiva && promo.barra && Date.now() < Date.parse(promo.fine) ? promo : null;
 
 function scrivi(percorso, contenuto) {
   const file = join(DIST, percorso);
@@ -56,6 +49,8 @@ function scrivi(percorso, contenuto) {
 }
 
 const inizio = performance.now();
+// il logo delle pagine viene da brand/logo/tracciati.mjs: deve corrispondere ai disegni
+if (readFileSync(join(RADICE, 'brand/logo/tracciati.mjs'), 'utf8') !== moduloTracciati()) throw new Error('brand/logo/tracciati.mjs non corrisponde ai disegni del logo: node tools/tracciati-logo.mjs');
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
@@ -67,6 +62,8 @@ cpSync(join(RADICE, 'public'), DIST, { recursive: true });
 const ENTRATE = {
   sito: 'src/sito.js', apertura: 'src/apertura/apertura.js', stile: 'src/stili/sito.css',
   configuratore: 'src/configuratore/configuratore.js', 'stile-configuratore': 'src/configuratore/configuratore.css',
+  // il backoffice (/gestione/): solo la sua pagina li carica
+  gestione: 'src/gestione/gestione.js', 'stile-gestione': 'src/gestione/gestione.css',
 };
 // I testi (contenuti/**/*.json) entrano negli script senza le voci che cominciano per «_»: sono note di lavoro
 // (parole del proprietario, interpretazioni nostre) e chi apre lo script del sito non deve leggerle (revisione del 2026-11-26)
@@ -233,58 +230,23 @@ function ultimaModifica(file) {
  */
 // (i campioni dei tessuti della finestra del configuratore no: sono centinaia di ritagli, non foto da trovare su Google)
 const fotoDi = (html) => [...new Set([...html.matchAll(/<img\b[^>]*\bsrc="(\/(?:foto|camicia(?!\/tessuti\/))\/[^"]+)"/g)].map((m) => m[1]))];
-// gli elenchi delle foto, cartella per cartella: se cambiano le foto di una pagina, cambia la sua data
-const FOTO = { collezione: 'public/foto/collezione/foto.json', artigianato: 'public/foto/artigianato/foto.json', sede: 'public/foto/sede/foto.json', suMisura: 'public/foto/su-misura/foto.json' };
 // la mappa del sito: per ogni pagina l'indirizzo, la data dell'ultima modifica dei suoi testi e le sue foto
 const pagine = [];
-function genera(percorso, html, fonti = []) {
-  scrivi(percorso === '/' ? 'index.html' : percorso.slice(1) + 'index.html', html);
-  pagine.push({ percorso, modificata: fonti.length ? ultimaModifica(fonti) : '', foto: fotoDi(html) });
+// le misure delle immagini lette dalle pagine (per le anteprime dei link): il Worker le ritrova nel contesto
+const misureViste = {};
+const contesto = { sito, promo, testiHome, servizio, testi, prodotti, testiConfiguratore, tessuti, camicia, risorsa, anteprima,
+  base: { ...base, misure: (indirizzo) => (misureViste[indirizzo] = misure(indirizzo)) } };
+for (const p of pagineDelSito(contesto, Date.now())) {
+  scrivi(p.file, p.html);
+  if (p.mappa) pagine.push({ percorso: p.percorso, modificata: p.fonti.length ? ultimaModifica(p.fonti) : '', foto: fotoDi(p.html) });
 }
-genera('/', home({
-  sito,
-  testi: testiHome,
-  cultura: testi.cultura,
-  suMisura: testi.suMisura,
-  configuratore: testiConfiguratore,
-  camicia: camicia.ferma,
-  campioni: camicia.campioni,
-  quantiTessuti: tessuti.tessuti.length,
-  rivenditori: testi.rivenditori,
-  prodotti,
-  collezione: testi.collezione,
-  anteprima,
-  risorse: {
-    ...base,
-    js: [risorsa.sito, risorsa.apertura],
-    precarica: ['<link rel="preload" href="/film/film.json" as="fetch" crossorigin>'],
-  },
-}), ['home.json', 'collezione.json', 'chi-siamo.json', 'configuratore.json', 'tessuti.json', 'su-misura.json', 'diventa-rivenditore.json', 'prodotti.json', FOTO.collezione, FOTO.artigianato]);
-genera('/camicie-su-misura/', paginaSuMisura({ sito, testi: testi.suMisura, risorse: base, anteprima }), ['su-misura.json', FOTO.sede, FOTO.suMisura]);
-genera('/camicie-su-misura/configuratore/', paginaConfiguratore({ sito, testi: testiConfiguratore, tessuti, camicia, risorse: base, anteprima }), ['configuratore.json', 'tessuti.json']);
-genera('/collezione/', paginaCollezione({ sito, testi: testi.collezione, prodotti, risorse: base, anteprima }), ['collezione.json', 'prodotti.json', FOTO.collezione]);
-// una pagina per ogni categoria della collezione che ha i suoi testi (collezione.json, "categorie") e almeno una foto
-const visti = new Set();
-for (const tipo of testi.collezione.lookbook.tipi) {
-  if (!testi.collezione.categorie?.[tipo.id] || !sito.foto.collezione || !testi.collezione.look.some((k) => k.tipo === tipo.id)) continue;
-  visti.add(tipo.id);
-  genera(indirizzoCategoria(tipo.id), paginaCategoria({ sito, testi: testi.collezione, tipo, risorse: base, anteprima }), ['collezione.json', FOTO.collezione]);
-}
-for (const capo of prodotti) {
-  // l'indirizzo del capo diventa una cartella: solo minuscole, cifre e trattini, e mai due uguali
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(capo.slug || '')) throw new Error(`prodotti.json: slug non valido per "${capo.nome}": "${capo.slug}"`);
-  if (visti.has(capo.slug)) throw new Error(`prodotti.json: slug doppio, o uguale al nome di una categoria: "${capo.slug}"`);
-  visti.add(capo.slug);
-}
-for (const capo of prodotti) genera(indirizzoCapo(capo), paginaCapo({ sito, testi: testi.collezione, capo, risorse: base, anteprima }), ['prodotti.json']);
-genera(PERCORSO_CULTURA, paginaCultura({ sito, testi: testi.cultura, nastro: testiHome.nastro, richiamo: testi.rivenditori.richiami.cultura, risorse: base, anteprima }), ['chi-siamo.json', FOTO.artigianato]);
-genera(PERCORSO_RIVENDITORI, paginaRivenditori({ sito, testi: testi.rivenditori, nastro: testiHome.nastro, risorse: base, anteprima }), ['diventa-rivenditore.json', FOTO.sede]);
-genera('/dove-siamo/', paginaDoveSiamo({ sito, testi: testi.doveSiamo, risorse: base, anteprima }), ['dove-siamo.json', FOTO.sede]);
-genera('/privacy/', paginaLegale({ sito, testi: testi.legale, quale: 'privacy', risorse: base, anteprima }), ['legale.json']);
-genera('/cookie/', paginaLegale({ sito, testi: testi.legale, quale: 'cookie', risorse: base, anteprima }), ['legale.json']);
-genera('/condizioni-di-vendita/', paginaLegale({ sito, testi: testi.legale, quale: 'condizioni', percorso: '/condizioni-di-vendita/', risorse: base, anteprima }), ['legale.json']);
-scrivi('grazie/index.html', semplice({ sito, testi: servizio.grazie, percorso: '/grazie/', risorse: base }));
-scrivi('404.html', semplice({ sito, testi: servizio.non_trovata, percorso: '/404', risorse: base }));
+// Tutto ciò con cui le pagine si sono fatte, per il Worker (worker/pagine.mjs), che le rifà quando dal backoffice cambia
+// qualcosa: lo stesso build, quindi gli stessi script, stili e foto. Non va nel repository (.gitignore): si rifà a ogni
+// build, e wrangler lo mette nel Worker a ogni pubblicazione.
+// la pagina del backoffice: un guscio senza dati, fuori dalla mappa del sito (i dati li danno le API a chi è entrato)
+scrivi('gestione/index.html', paginaGestione({ css: risorsa['stile-gestione'], js: risorsa.gestione }));
+mkdirSync(join(RADICE, 'worker/generato'), { recursive: true });
+writeFileSync(join(RADICE, 'worker/generato/contesto.json'), JSON.stringify({ ...contesto, base: { ...base, misure: misureViste } }));
 
 // 4 · il logo vettoriale, dal disegno approvato. Le icone quadrate e il logo in PNG per Google stanno già in public/:
 // li fa tools/icone.js dallo stesso disegno, e si rifanno solo se il logo cambia.
@@ -338,5 +300,5 @@ ${anteprima ? '  X-Robots-Tag: noindex, nofollow\n' : ''}
 `);
 
 console.log(`${pagine.length} pagine generate in dist/ (${anteprima ? 'anteprima, non indicizzabile' : 'pubblico'}) in ${Math.round(performance.now() - inizio)} ms`);
-if (promo) console.log(`  barra «${promo.nome}»: ${sito.promo ? `in cima a ogni pagina fino a ${promo.fine}` : promo.attiva ? 'finita, non c\'è' : 'spenta («attiva»: false)'}`);
+if (promo) console.log(`  barra «${promo.nome}»: ${promoInCima(promo, Date.now()) ? `in cima a ogni pagina fino a ${promo.fine}` : promo.attiva ? 'finita, non c\'è' : 'spenta («attiva»: false)'}`);
 for (const [nome, file] of Object.entries(risorsa)) console.log(`  ${nome.padEnd(9)} ${file}`);

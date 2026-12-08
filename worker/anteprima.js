@@ -7,7 +7,10 @@ import manifestJSON from '__STATIC_CONTENT_MANIFEST';
 import { contatto } from './index.js';
 import { ordine, stripe, pagamentoProva, miniaturaCamicia, giroDelCron } from './ordine.mjs';
 import { provaCodice } from './codici.mjs';
-import { INTESTAZIONI } from './intestazioni.mjs';
+import { INTESTAZIONI, CSP_GESTIONE } from './intestazioni.mjs';
+import { apiGestione, intestazioniGestione } from './gestione/index.mjs';
+import { puliziaAccessi } from './gestione/accesso.mjs';
+import { paginaDinamica } from './pagine.mjs';
 import { destinazione } from './reindirizzamenti.mjs';
 
 const manifest = JSON.parse(manifestJSON);
@@ -105,6 +108,19 @@ export default {
       r.headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
       return r;
     }
+    // il backoffice (worker/gestione/): le sue API, e la sua pagina solo dove c'è il database
+    if (url.pathname === '/gestione') return new Response(null, { status: 301, headers: { Location: '/gestione/', 'X-Robots-Tag': 'noindex, nofollow' } });
+    if (url.pathname.startsWith('/gestione/api/')) return apiGestione(request, env, ctx);
+    const inGestione = url.pathname.startsWith('/gestione/');
+    if (inGestione && !env.DB) return new Response('Pagina non trovata', { status: 404, headers: { 'X-Robots-Tag': 'noindex, nofollow' } });
+    // le pagine rifatte dal Worker dopo un salvataggio del backoffice (worker/pagine.mjs); se no, quelle del build
+    if (!inGestione) {
+      const fatta = await paginaDinamica(request, env).catch((e) => { console.error('pagina non fatta', String(e?.stack || e)); return null; });
+      if (fatta) {
+        const r = new Response(request.method === 'HEAD' ? null : fatta.html, { status: fatta.stato, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        return conIntestazioni(r, url.pathname, fatta.stato);
+      }
+    }
     // _redirects qui non viene caricato (vedi wrangler.anteprima.toml): gli stessi reindirizzamenti li fa il Worker
     const altrove = destinazione(request.url);
     if (altrove) return new Response(null, { status: 301, headers: { Location: altrove, 'X-Robots-Tag': 'noindex, nofollow' } });
@@ -114,6 +130,12 @@ export default {
     const evento = { request: intera, waitUntil: ctx.waitUntil.bind(ctx) };
     const opzioni = { ASSET_NAMESPACE: env.__STATIC_CONTENT, ASSET_MANIFEST: manifest, cacheControl: { bypassCache: false, edgeTTL: 3600, browserTTL: null } };
     try {
+      if (inGestione) {
+        // (la pagina del backoffice: mai in cache, chiusa ai motori, con la sua Content-Security-Policy)
+        const r = intestazioniGestione(new Response((await getAssetFromKV(evento, opzioni)).body, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+        r.headers.set('Content-Security-Policy', CSP_GESTIONE);
+        return r;
+      }
       return conIntestazioni(await aPezzi(request, await getAssetFromKV(evento, opzioni)), url.pathname);
     } catch (errore) {
       if (errore instanceof MethodNotAllowedError) return new Response('Metodo non consentito', { status: 405, headers: { Allow: 'GET, HEAD' } });
@@ -132,5 +154,7 @@ export default {
   // Ogni lavoro fino in fondo, anche se un altro fallisce (giroDelCron)
   async scheduled(evento, env, ctx) {
     if (env.DB) ctx.waitUntil(giroDelCron(evento, env));
+    // il backoffice: via sessioni e codici scaduti (dove le sue tabelle non ci sono ancora, non fa niente)
+    if (env.DB) ctx.waitUntil(puliziaAccessi(env).catch(() => {}));
   },
 };

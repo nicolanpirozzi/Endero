@@ -20,3 +20,7 @@ __pycache__/
 # copie di lavoro degli agenti
 .claude/worktrees/
 /.dist-prima-seo/
+
+# fatto dal build per il Worker (build/costruisci.mjs)
+/worker/generato/
+.wrangler-banco.toml
