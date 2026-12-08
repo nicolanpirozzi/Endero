@@ -75,8 +75,11 @@ const righe = [
   '-- Fatto da tools/banco/fai-ordini.mjs: non si scrive a mano.',
 ];
 
+// (gli ordini sono scritti dal più nuovo: il numero cresce con la data, come sul sito vero, dove n è il contatore)
+const idDi = new Map();
 ORDINI.forEach(([giorni, ore, stato, avanzamento, pagamento, [nome, telefono, email], camicie, spedizione, indirizzo, piuMisure = {}, codice = '', spedito = null], i) => {
-  const n = i + 1;
+  const n = ORDINI.length - i;
+  idDi.set(nome, idFinto(n));
   const id = idFinto(n);
   const numero = `E-2026-${String(n).padStart(6, '0')}`;
   const d = {
@@ -123,19 +126,21 @@ const RICHIESTE = [
   [77, 4, 'contatto', 'Giorgia Pellegrini', '333 000 0214', 'giorgia.pellegrini@esempio.it', 1, null, 'Avete un negozio a Napoli città?'],
   [88, 6, 'presa-misure', 'Emanuele Longo', '333 000 0215', 'emanuele.longo@esempio.it', 1, ['-80', 'Pomeriggio'], 'Mi servono quattro camicie.'],
 ];
+const idRichiesta = new Map();
 RICHIESTE.forEach(([giorni, ore, tipo, nome, telefono, email, gestita, quandoMisure, messaggio, dettagli = null], i) => {
+  idRichiesta.set(nome, RICHIESTE.length - i);
   const giorno = quandoMisure ? `date('now', '${quandoMisure[0]} days')` : "''";
   const pagina = { 'presa-misure': '/camicie-su-misura/', contatto: '/dove-siamo/', rivenditore: '/diventa-rivenditore/' }[tipo];
   righe.push(`INSERT INTO richieste (id, creata, tipo, nome, telefono, email, giorno, fascia, messaggio, dettagli, pagina, paese, gestita) VALUES (${[
-    i + 1, quando(giorni, ore), q(tipo), q(nome), q(telefono), q(email), giorno, q(quandoMisure ? quandoMisure[1] : ''), q(messaggio), q(dettagli ? JSON.stringify(dettagli) : ''), q(pagina),
+    RICHIESTE.length - i, quando(giorni, ore), q(tipo), q(nome), q(telefono), q(email), giorno, q(quandoMisure ? quandoMisure[1] : ''), q(messaggio), q(dettagli ? JSON.stringify(dettagli) : ''), q(pagina),
     q(/^\+49/.test(telefono) ? 'DE' : 'IT'), gestita,
   ].join(', ')});`);
 });
 
 // qualche nota interna
-righe.push(`INSERT INTO note (tipo, rif, testo, email, quando) VALUES ('ordine', '${idFinto(5)}', 'Tessuto ordinato al fornitore, arriva giovedì.', 'prova@esempio.it', ${quando(4, 1)});`);
-righe.push(`INSERT INTO note (tipo, rif, testo, email, quando) VALUES ('ordine', '${idFinto(6)}', 'Il cliente passa a ritirarle insieme.', 'secondo@esempio.it', ${quando(6, 2)});`);
-righe.push(`INSERT INTO note (tipo, rif, testo, email, quando) VALUES ('richiesta', '3', 'Richiamata: manda le foto del negozio.', 'prova@esempio.it', ${quando(1, 4)});`);
+righe.push(`INSERT INTO note (tipo, rif, testo, email, quando) VALUES ('ordine', '${idDi.get('Hans Beispiel')}', 'Tessuto ordinato al fornitore, arriva giovedì.', 'prova@esempio.it', ${quando(4, 1)});`);
+righe.push(`INSERT INTO note (tipo, rif, testo, email, quando) VALUES ('ordine', '${idDi.get('Antonio De Luca')}', 'Il cliente passa a ritirarle insieme.', 'secondo@esempio.it', ${quando(6, 2)});`);
+righe.push(`INSERT INTO note (tipo, rif, testo, email, quando) VALUES ('richiesta', '${idRichiesta.get('Laura Testa')}', 'Richiamata: manda le foto del negozio.', 'prova@esempio.it', ${quando(1, 4)});`);
 
 writeFileSync(join(RADICE, 'tools/banco/ordini.sql'), righe.join('\n') + '\n');
 console.log(`tools/banco/ordini.sql: ${ORDINI.length} ordini, ${RICHIESTE.length} richieste, 3 note`);

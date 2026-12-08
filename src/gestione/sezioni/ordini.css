@@ -578,12 +578,18 @@
 }
 
 .go-colonna__giorno {
+  display: flex;
   height: 22px;
   padding-top: 6px;
   overflow: visible;
   color: var(--blu-tenue);
   font-size: 11px;
   white-space: nowrap;
+}
+
+/* l'ultima data finisce sotto la sua colonna, senza uscire dal riquadro */
+.go-colonna:last-child .go-colonna__giorno {
+  justify-content: flex-end;
 }
 
 /* le classifiche: una barra orizzontale per voce */

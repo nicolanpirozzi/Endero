@@ -112,7 +112,7 @@ async function mostraOrdine(dove, chiave, { segnale }) {
           const t = ev.currentTarget;
           if (!(await conferma(`Mandare l'email a ${o.emailAvviso}?`, { si: 'Manda', pericolo: false, dettaglio: passoEmail.id === 'pronta' ? 'Con indirizzo e orari della sede.' : 'Con il numero di spedizione.' }))) return;
           t.disabled = true;
-          try { const x = await api(`ordini/${o.id}/email`, { corpo: {} }); dopo(x); } catch (e) { errore(e); } finally { t.disabled = false; }
+          try { const x = await api(`ordini/${o.id}/email`, { corpo: {} }); dopo(x, { soloEmail: true }); } catch (e) { errore(e); } finally { t.disabled = false; }
         }, { tipo: 'chiaro piccolo' }));
     } else if (pagato && !arrivato) {
       email = h('p', { class: 'go-email' }, o.emailAvviso ? `A «${passoEmail.nome}» parte un'email al cliente.` : 'Il cliente non ha un\'email: nessuna email partirà.');
@@ -122,17 +122,18 @@ async function mostraOrdine(dove, chiave, { segnale }) {
   };
 
   /** Dopo un salvataggio: la scheda nuova e la frase giusta sull'email. */
-  function dopo(x) {
+  function dopo(x, { soloEmail = false } = {}) {
     o = x.ordine;
     disegnaStato();
     disegnaTesta();
     const e = x.email;
+    const s = soloEmail ? '' : 'Salvato. ';
     if (!e) avviso('Salvato');
-    else if (e.esito === 'partita') avviso(`Email mandata a ${e.a}`);
-    else if (e.esito === 'gia_partita') avviso('Salvato. L\'email era già partita.');
-    else if (e.esito === 'spenta') avviso('Salvato. Qui le email non partono.');
-    else if (e.esito === 'senza_email') avviso('Salvato. Il cliente non ha un\'email.');
-    else avviso('Salvato, ma l\'email non è partita. Riprova dalla scheda.', 'errore');
+    else if (e.esito === 'partita') avviso(`${s}Email mandata a ${e.a}`);
+    else if (e.esito === 'gia_partita') avviso(`${s}L'email era già partita.`);
+    else if (e.esito === 'spenta') avviso(`${s}Qui le email non partono.`);
+    else if (e.esito === 'senza_email') avviso(`${s}Il cliente non ha un'email.`);
+    else avviso(`${s}L'email non è partita: riprova dalla scheda.`, 'errore');
   }
 
   let occupato = false;

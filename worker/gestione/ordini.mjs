@@ -53,11 +53,21 @@ export const FILTRI = [
 export const PROVA_SQL = "(pagamento = 'prova' OR sessione LIKE 'cs\\_test\\_%' ESCAPE '\\')";
 const diProva = (riga) => riga.pagamento === 'prova' || /^cs_test_/.test(String(riga.sessione || ''));
 
+/**
+ * Il modello LIKE di una ricerca («%testo%», con % _ \ protetti), o '' se non c'è niente da cercare. D1 rifiuta i
+ * modelli oltre i 50 byte («LIKE or GLOB pattern too complex»): il testo si accorcia finché ci sta.
+ */
+export function modelloLike(cerca) {
+  let t = testo(cerca, 60);
+  const fai = (x) => `%${x.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  while (t && new TextEncoder().encode(fai(t)).length > 50) t = [...t].slice(0, -1).join('').trim();
+  return t ? fai(t) : '';
+}
+
 /** La condizione della ricerca (numero, nome, email) e i suoi valori. */
 function ricerca(cerca) {
-  const t = testo(cerca, 60);
-  if (!t) return { sql: '1 = 1', valori: [] };
-  const like = `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const like = modelloLike(cerca);
+  if (!like) return { sql: '1 = 1', valori: [] };
   return {
     sql: "(numero LIKE ?1 ESCAPE '\\' OR email LIKE ?1 ESCAPE '\\' OR email_pagamento LIKE ?1 ESCAPE '\\' OR json_extract(ordine, '$.cliente.nome') LIKE ?1 ESCAPE '\\')",
     valori: [like],

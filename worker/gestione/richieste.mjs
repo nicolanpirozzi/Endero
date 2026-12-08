@@ -10,9 +10,9 @@
 //
 // Le righe della scheda sono quelle dell'email che arriva a Endero (worker/email.mjs, righe): anche i dati propri dei
 // rivenditori (città, Paese, interesse…), con le etichette della loro pagina.
-import { json, errore, nonTrovato, corpoJson, testo, csv, scarica } from './base.mjs';
+import { json, errore, nonTrovato, corpoJson, csv, scarica } from './base.mjs';
 import { leggiNote, aggiungiNota } from './note.mjs';
-import { contatti } from './ordini.mjs';
+import { contatti, modelloLike } from './ordini.mjs';
 import { righe } from '../email.mjs';
 import rivenditori from '../../contenuti/it/diventa-rivenditore.json';
 import testiEmail from '../../contenuti/it/email.json';
@@ -32,9 +32,8 @@ const tipoDi = (t) => (TIPI[t] ? t : 'contatto');
 const leggi = (x) => { try { const v = x ? JSON.parse(x) : {}; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
 
 function ricerca(cerca) {
-  const t = testo(cerca, 60);
-  if (!t) return { sql: '1 = 1', valori: [] };
-  const like = `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const like = modelloLike(cerca);
+  if (!like) return { sql: '1 = 1', valori: [] };
   return { sql: "(nome LIKE ?1 ESCAPE '\\' OR email LIKE ?1 ESCAPE '\\' OR telefono LIKE ?1 ESCAPE '\\' OR messaggio LIKE ?1 ESCAPE '\\' OR dettagli LIKE ?1 ESCAPE '\\')", valori: [like] };
 }
 

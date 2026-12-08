@@ -97,10 +97,11 @@ function andamento(secchi, perMese) {
     h('ol', { class: 'go-colonne' }, secchi.map((s, i) => {
       const pieno = h('span', { class: 'go-colonna__pieno' });
       pieno.style.setProperty('--quanto', String(Math.max(s.incassato ? 3 : 0, Math.round((s.incassato / massimo) * 100))));
-      const ultimo = i === secchi.length - 1;
+      // (le date sotto: una ogni settimana contando dall'ultimo giorno, che c'è sempre)
+      const scritta = (secchi.length - 1 - i) % ogni === 0;
       return h('li', { class: 'go-colonna', title: `${s.etichetta}: ${euro(s.incassato)} · ${s.ordini} ${s.ordini === 1 ? 'ordine' : 'ordini'}`, 'aria-label': `${s.etichetta}: ${euro(s.incassato) || '0 €'}, ${s.ordini} ${s.ordini === 1 ? 'ordine' : 'ordini'}` },
         h('span', { class: 'go-colonna__barra' }, pieno),
-        h('span', { class: 'go-colonna__giorno', 'aria-hidden': 'true' }, i % ogni === 0 || ultimo ? s.etichetta : ''));
+        h('span', { class: 'go-colonna__giorno', 'aria-hidden': 'true' }, scritta ? s.etichetta : ''));
     })));
 }
 
