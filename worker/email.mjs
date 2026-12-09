@@ -24,6 +24,7 @@ import promo from '../contenuti/it/promo.json';
 import doveSiamo from '../contenuti/it/dove-siamo.json';
 import { numeroInternazionale, controlla } from '../src/controlli.mjs';
 import { ordineDiOggi, nomePaese } from '../src/configuratore/ordine.mjs';
+import { CHIAVI, scelteLette, tessutiLetti } from '../src/configuratore/impostazioni.mjs';
 import { sitoConAzienda } from './gestione/azienda.mjs';
 import { scriviOrari } from '../src/parti/orari.mjs';
 
@@ -32,6 +33,9 @@ import { scriviOrari } from '../src/parti/orari.mjs';
 // (impostazioni «azienda» e «orari») prima di scrivere le email: senza database, o senza le tabelle, restano quelli dei file.
 let sito = sitoDiPartenza;
 let orariSede = '';
+// I nomi sul sito di tessuti, colli e personalizzazioni cambiati dal backoffice (nomiDelSito, sotto).
+const SENZA_NOMI = { tessuti: new Map(), personalizzazioni: {}, colli: {} };
+let nomiSito = SENZA_NOMI;
 /** Dove rispondono i clienti alle email che ricevono: l'email dell'azienda, se il backoffice l'ha cambiata (revisione
  *  del 2026-12-09: restava quella di prima); se no EMAIL_RISPOSTE. Le email a Endero non la usano. */
 const rispostaCliente = (env) => (sito.contatti?.email && sito.contatti.email !== sitoDiPartenza.contatti.email ? sito.contatti.email : env.EMAIL_RISPOSTE || 'info@endero.men');
@@ -43,6 +47,27 @@ export async function datiDelBackoffice(env) {
     const s = r ? JSON.parse(r.valore)?.settimana : null;
     if (s) orariSede = scriviOrari(s);
   } catch { /* senza tabella: gli orari dei file */ }
+  nomiSito = await nomiDelSito(env);
+}
+
+/**
+ * I nomi sul sito cambiati dal backoffice (proprietario, 2026-12-09; src/configuratore/impostazioni.mjs):
+ * { tessuti: Map id → nome, personalizzazioni: { nome: etichetta }, colli: { id: nome } }. Al cliente si scrive il nome
+ * nuovo; a Endero (email e scheda dell'ordine del backoffice) il nuovo con quello di partenza fra parentesi. Senza
+ * database, o senza la tabella del backoffice, nessuno.
+ */
+export async function nomiDelSito(env) {
+  if (!env?.DB) return SENZA_NOMI;
+  try {
+    const { results } = await env.DB.prepare('SELECT chiave, valore FROM impostazioni WHERE chiave IN (?1, ?2)').bind(CHIAVI.scelte, CHIAVI.tessuti).all();
+    const v = {};
+    for (const r of results || []) { try { v[r.chiave] = JSON.parse(r.valore); } catch { /* una voce rotta non conta */ } }
+    const s = scelteLette(v[CHIAVI.scelte], configuratore);
+    const t = tessutiLetti(v[CHIAVI.tessuti]);
+    return { tessuti: new Map(Object.entries(t.nomi).filter(([id, n]) => NOMI_TESSUTI.has(id) && n !== NOMI_TESSUTI.get(id))), personalizzazioni: s.nomi.personalizzazioni, colli: s.nomi.colli };
+  } catch {
+    return SENZA_NOMI;
+  }
 }
 
 const BLU = '#0f285e', CARTA = '#faf9f7', PANNELLO = '#eceae5', FILO = '#fbf9f4', TENUE = '#5b6b8c';
@@ -373,17 +398,30 @@ export function euro(n) {
 }
 const cm = (n) => String(Math.round(Number(n) * 100) / 100).replace('.', ',');
 
-/** Il nome del sito di un tessuto («Popeline bianco»), o l'id se non è nel catalogo. */
-const tessutoSito = (id) => NOMI_TESSUTI.get(id) || id || '';
+/** Un nome sul sito: il nuovo se il backoffice l'ha cambiato (con quello di partenza fra parentesi, per Endero). */
+const nomeCon = (partenza, nuovo, conPartenza) => (!nuovo || nuovo === partenza ? partenza : conPartenza ? `${nuovo} (${partenza})` : nuovo);
+/**
+ * Il nome del sito di un tessuto («Popeline bianco»), o l'id se non è nel catalogo. `nomi`: i nomi cambiati dal
+ * backoffice (di serie, quelli letti con l'ultimo invio); `conPartenza`: anche quello di partenza, fra parentesi.
+ */
+export const tessutoSito = (id, { nomi = nomiSito, conPartenza = false } = {}) => nomeCon(NOMI_TESSUTI.get(id) || id || '', NOMI_TESSUTI.has(id) ? nomi.tessuti?.get(id) : '', conPartenza);
+/** L'etichetta di una voce della camicia («Taschino»), con il nome cambiato dal backoffice. */
+const etichettaSito = (nome, { nomi = nomiSito, conPartenza = false } = {}) => nomeCon(campoConf(nome)?.etichetta || nome, nomi.personalizzazioni?.[nome], conPartenza);
+/** Il nome di un collo, con quello cambiato dal backoffice. */
+const colloSito = (id, { nomi = nomiSito, conPartenza = false } = {}) => nomeCon(opzione(campoConf('collo')?.opzioni, id), nomi.colli?.[id], conPartenza);
 
-/** Le scelte della camicia, [voce, valore], con i nomi del sito. Per il cliente e per Endero. */
-export function scelteCamicia(o) {
+/**
+ * Le scelte della camicia, [voce, valore], con i nomi del sito. Per il cliente e per Endero (`opzioni`: { nomi,
+ * conPartenza }, come tessutoSito).
+ */
+export function scelteCamicia(o, opzioni = {}) {
   const v = testi.ordine.a_endero.voci;
-  const et = (nome) => campoConf(nome)?.etichetta || nome;
+  const et = (nome) => etichettaSito(nome, opzioni);
+  const tessutoSito_ = (id) => tessutoSito(id, opzioni);
   const personalizzato = C.personalizzato || 'Personalizzato';
-  const out = [[v.quantita, String(o.quantita || 1)], [et('tessuto'), tessutoSito(o.tessuto)]];
-  out.push([et('collo'), opzione(campoConf('collo')?.opzioni, o.collo)]);
-  out.push([et('taschino'), o.taschino ? `${v.si} · ${tessutoSito(o.taschino.tessuto)}` : v.no]);
+  const out = [[v.quantita, String(o.quantita || 1)], [et('tessuto'), tessutoSito_(o.tessuto)]];
+  out.push([et('collo'), colloSito(o.collo, opzioni)]);
+  out.push([et('taschino'), o.taschino ? `${v.si} · ${tessutoSito_(o.taschino.tessuto)}` : v.no]);
   out.push([et('asola'), o.asola ? `${v.si} · ${colore(o.asola.colore)}` : v.no]);
   out.push([et('bottone'), opzione(campoConf('bottone')?.opzioni, o.bottone)]);
   out.push([et('filato_bottone'), o.filato_bottone ? colore(o.filato_bottone) : v.nessuna]);
@@ -392,7 +430,7 @@ export function scelteCamicia(o) {
   out.push([et('iniziali'), o.iniziali ? riempi(v.iniziali, { lettere: o.iniziali.lettere, posizione: opzione(posizioni, o.iniziali.posizione), colore: o.iniziali.colore ? colore(o.iniziali.colore).toLowerCase() : v.filo_predefinito }) : v.no]);
   // (un ordine salvato prima del 3 dicembre non ha il fintone: era standard)
   for (const nome of ['interno_collo', 'interno_polso', 'polsino', 'fintone']) {
-    out.push([et(nome), o[nome] ? `${personalizzato} · ${tessutoSito(o[nome].tessuto)}` : (C.standard || v.standard)]);
+    out.push([et(nome), o[nome] ? `${personalizzato} · ${tessutoSito_(o[nome].tessuto)}` : (C.standard || v.standard)]);
   }
   return out;
 }
@@ -501,11 +539,11 @@ function rigaTessuto(parte, id, vero, primo) {
   const a = testi.ordine.a_endero;
   const f = a.campo_tessuto;
   const buono = haNomeVero(vero);
-  const titolo = buono ? [vero.articolo, vero.codice].filter(Boolean).join(' · ') : tessutoSito(id);
+  const titolo = buono ? [vero.articolo, vero.codice].filter(Boolean).join(' · ') : tessutoSito(id, { conPartenza: true });
   // il gruppo: nelle cartelle con più articoli lo stesso codice torna in gruppi diversi, e senza il gruppo non si sa quale sia
   const dettagli = buono ? [['gruppo', vero.gruppo], ['cartella', vero.cartella], ['posizione', vero.posizione], ['composizione', vero.composizione]]
     .filter(([, x]) => x).map(([k, x]) => `${f[k]}: ${x}`) : [];
-  const sito = riempi(a.tessuto_sito, { nome: tessutoSito(id), id });
+  const sito = riempi(a.tessuto_sito, { nome: tessutoSito(id, { conPartenza: true }), id });
   const dubbio = dubbioTessuto(vero);
   const campione = `${dominio()}/camicia/tessuti/${encodeURIComponent(id)}.webp`;
   return `<tr><td style="${primo ? '' : `border-top:1px solid ${PANNELLO};`}padding:14px 0;">
@@ -523,9 +561,9 @@ function rigaTessuto(parte, id, vero, primo) {
   </td></tr>`;
 }
 
-/** I tessuti dell'ordine: [parte, id, nome vero o null], nell'ordine della pagina. */
-export function tessutiOrdine(o, veri = {}) {
-  return PARTI_TESSUTO.map(([nome, prendi]) => [campoConf(nome)?.etichetta || nome, prendi(o)]).filter(([, id]) => id)
+/** I tessuti dell'ordine: [parte, id, nome vero o null], nell'ordine della pagina (`opzioni`: come scelteCamicia). */
+export function tessutiOrdine(o, veri = {}, opzioni = {}) {
+  return PARTI_TESSUTO.map(([nome, prendi]) => [etichettaSito(nome, opzioni), prendi(o)]).filter(([, id]) => id)
     .map(([parte, id]) => [parte, id, veri && Object.hasOwn(veri, id) ? veri[id] : null]);
 }
 
@@ -541,7 +579,7 @@ const miniatureBuone = (dati) => (Array.isArray(dati.miniature) ? dati.miniature
 /** Gli allegati delle miniature per Resend (nessuno se non ce ne sono). */
 export const allegatiMiniature = (dati) => miniatureBuone(dati).map(([i, m]) => ({ filename: `camicia-${i + 1}.jpg`, content: m, content_id: cid(i), content_type: 'image/jpeg' }));
 /** La descrizione della miniatura: il tessuto (nome del sito) e il collo. */
-const descriviCamicia = (modello, o, valori = {}) => riempi(modello, { ...valori, tessuto: tessutoSito(o.tessuto), collo: opzione(campoConf('collo')?.opzioni, o.collo).toLowerCase() });
+const descriviCamicia = (modello, o, valori = {}) => riempi(modello, { ...valori, tessuto: tessutoSito(o.tessuto), collo: colloSito(o.collo).toLowerCase() });
 
 /** Le misure scritte dal cliente, come le ha scritte, in centimetri (la taglia e le variazioni restano a Endero). */
 export function misureCliente(o) {
@@ -559,6 +597,8 @@ export function misureOrdine(o) {
  * L'email dell'ordine per Endero e per Ennio. `dati` è quello di comeEmail in worker/ordine.mjs:
  * { numero, ordine, taglia, pagato, pagatoCentesimi, totaleCentesimi, emailCliente, tessutiVeri }.
  */
+// a Endero i nomi cambiati dal backoffice hanno accanto quello di partenza
+const A_ENDERO = { conPartenza: true };
 export function ordinePerEndero(dati) {
   const a = testi.ordine.a_endero, v = a.voci;
   // (un ordine salvato prima del 2026-11-28, con una camicia sola nei campi in cima, nella forma di oggi)
@@ -604,10 +644,10 @@ export function ordinePerEndero(dati) {
   const tessutiCamicia = (c) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${CARTA}" style="border-collapse:separate;background:${CARTA};border-radius:14px;">
       <tr><td style="padding:22px 24px 8px;">
         <div style="padding-bottom:12px;border-bottom:1px solid ${PANNELLO};font-family:${CARATTERE};font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:${BLU};">${pulisci(a.tessuti)}</div>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${tessutiOrdine(c, dati.tessutiVeri).map(([p, id, vero], k) => rigaTessuto(p, id, vero, k === 0)).join('\n')}</table>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${tessutiOrdine(c, dati.tessutiVeri, A_ENDERO).map(([p, id, vero], k) => rigaTessuto(p, id, vero, k === 0)).join('\n')}</table>
       </td></tr></table>`;
   // le camicie (`sotto`: lo spazio dopo l'ultima), e il resto dell'ordine: misure, cliente con i tasti, consegna, importi
-  const blocchiCamicie = (sotto) => camicie.map((c, i) => [fotoCamicia(c, i) && blocco(fotoCamicia(c, i)), blocco(colonne(titoloCamicia(i), scelteCamicia(c))), blocco(tessutiCamicia(c), i === tot - 1 ? sotto : 14)].filter(Boolean).join('\n    ')).join('\n    ');
+  const blocchiCamicie = (sotto) => camicie.map((c, i) => [fotoCamicia(c, i) && blocco(fotoCamicia(c, i)), blocco(colonne(titoloCamicia(i), scelteCamicia(c, A_ENDERO))), blocco(tessutiCamicia(c), i === tot - 1 ? sotto : 14)].filter(Boolean).join('\n    ')).join('\n    ');
   const restoOrdine = (sotto) => [
     blocco(colonne(a.misure, misureOrdine(o), { nota: a.misure_nota })),
     blocco(riquadro(a.cliente, clienti.filter(([, x]) => x)), 16),
@@ -627,10 +667,10 @@ export function ordinePerEndero(dati) {
 
   const rigaVera = ([p, id, x]) => `${p}: ${haNomeVero(x)
     ? [x.articolo, x.codice, dubbioTessuto(x), x.gruppo && `${a.campo_tessuto.gruppo}: ${x.gruppo}`, x.cartella && `${a.campo_tessuto.cartella}: ${x.cartella}`, x.posizione && `${a.campo_tessuto.posizione}: ${x.posizione}`, x.composizione].filter(Boolean).join(' · ')
-    : a.tessuto_mancante.toUpperCase()} (${riempi(a.tessuto_sito, { nome: tessutoSito(id), id })})`;
+    : a.tessuto_mancante.toUpperCase()} (${riempi(a.tessuto_sito, { nome: tessutoSito(id, A_ENDERO), id })})`;
   const sezione = (titolo, elenco) => [titolo.toUpperCase(), ...elenco.map(([e, x]) => `${e}: ${String(x).replace(/\n/g, ', ')}`), ''];
   // (nel testo semplice lo stesso ordine dell'HTML)
-  const testoCamicie = camicie.flatMap((c, i) => [...sezione(titoloCamicia(i), scelteCamicia(c)), a.tessuti.toUpperCase(), ...tessutiOrdine(c, dati.tessutiVeri).map(rigaVera), '']);
+  const testoCamicie = camicie.flatMap((c, i) => [...sezione(titoloCamicia(i), scelteCamicia(c, A_ENDERO)), a.tessuti.toUpperCase(), ...tessutiOrdine(c, dati.tessutiVeri, A_ENDERO).map(rigaVera), '']);
   const testoResto = [
     `${a.misure.toUpperCase()} · ${a.misure_nota}`, ...misureOrdine(o).map(([e, x]) => `${e}: ${x}`), '',
     ...sezione(a.cliente, clienti.filter(([, x]) => x)), wa ? `WhatsApp: https://wa.me/${wa}` : '', '',
@@ -645,7 +685,7 @@ export function ordinePerEndero(dati) {
     ...(tot > 1 ? [...testoResto, ...testoCamicie] : [...testoCamicie, ...testoResto]), nota,
   ].filter((x, i, arr) => x !== '' || (i > 0 && arr[i - 1] !== '')).join('\n');
   const oggetto = inRiga(`${P ? `${P.oggetto} ` : ''}${t?.riga ? riempi(a.oggetto, { numero: dati.numero, nome, taglia: t.riga }) : riempi(a.oggetto_senza_taglia, { numero: dati.numero, nome })}`);
-  const anteprima = [P?.a_endero, t?.riga, tot > 1 ? riempi(a.quante, { n: o.conti?.quantita || tot }) : `${camicie[0].quantita || 1} × ${tessutoSito(camicie[0].tessuto)}`, euro(totale / 100)].filter(Boolean).join(' · ');
+  const anteprima = [P?.a_endero, t?.riga, tot > 1 ? riempi(a.quante, { n: o.conti?.quantita || tot }) : `${camicie[0].quantita || 1} × ${tessutoSito(camicie[0].tessuto, A_ENDERO)}`, euro(totale / 100)].filter(Boolean).join(' · ');
   return { oggetto, testo: P ? `${P.a_endero}\n\n${testo}` : testo, html: pagina({ titolo: oggetto, anteprima, tipo: 'ordine', corpo, nota: a.piede, avviso: P?.a_endero }), allegati };
 }
 

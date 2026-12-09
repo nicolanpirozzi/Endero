@@ -20,7 +20,7 @@
 import { json, errore, nonTrovato, corpoJson } from './base.mjs';
 import { chiudiPagamento, taglia as tagliaPerIlReparto } from '../ordine.mjs';
 import { chiaveCliente } from '../codici.mjs';
-import { controllaOrdine, MISURE, PAESI, SPEDIZIONI, numero, pulisciCap, provincia } from '../../src/configuratore/ordine.mjs';
+import { controllaOrdine, controllaIndirizzo, MISURE, PAESI_TUTTI as PAESI, SPEDIZIONI_TUTTE as SPEDIZIONI, numero, pulisciCap, provincia } from '../../src/configuratore/ordine.mjs';
 import { senzaInvisibili } from '../../src/controlli.mjs';
 import configuratore from '../../contenuti/it/configuratore.json';
 
@@ -130,9 +130,10 @@ export async function correggiOrdine(r, riga, { scheda }) {
     // il modo di consegna è pagato: il Paese cambia solo dentro la sua zona
     if (!paese || paese.zona !== zona) e.paese = zona === 'italia' ? 'La spedizione pagata è per l\'Italia: il Paese non cambia.' : 'La spedizione pagata è per l\'Unione Europea: scegli uno dei suoi Paesi.';
     else {
-      const modo = SPEDIZIONI.find((s) => s.zona === zona && (s.prezzo > 0 || s.giorni));
-      for (const [k, frase] of Object.entries(controllaOrdine({ ...v, note_consegna: v.note, spedizione: modo?.id, paese: paese.id }, { passo: 'spedizione' }))) {
-        e[k === 'note_consegna' ? 'note' : k === 'spedizione' ? 'paese' : k] = frase;
+      // (gli stessi controlli dell'indirizzo del configuratore, senza guardare se il modo di consegna pagato è ancora
+      // acceso: spento dal backoffice dopo l'ordine, l'indirizzo dell'ordine si corregge lo stesso)
+      for (const [k, frase] of Object.entries(controllaIndirizzo({ ...v, note_consegna: v.note }, paese))) {
+        e[k === 'note_consegna' ? 'note' : k] = frase;
       }
     }
     Object.assign(errori, e);

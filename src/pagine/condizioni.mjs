@@ -82,24 +82,77 @@ export function frasiVendita(testi, promo, adesso = null) {
   return f;
 }
 
+// Le frasi della consegna che cambiano quando il backoffice spegne un modo di consegna (proprietario, 2026-12-09:
+// «Tutto quello che è presente sul sito può essere… cancellato»), e quella del bottone personalizzato, che si toglie con
+// la sua personalizzazione: come stanno in legale.json (il build lo controlla, `controllaCondizioni`). Le frasi nuove
+// sono nostre, da far vedere al proprietario (e al consulente, se le vuole rileggere).
+const CONSEGNA = {
+  oppure: 'Oppure la spediamo.',
+  spesa: 'La spesa si conta sul prezzo delle camicie, dopo tutti gli sconti.',
+  giorni: 'I giorni si contano da quando il sarto ha confermato le misure.',
+  dove: "Spediamo in Italia e negli altri Paesi dell'Unione Europea, tranne le zone che non fanno parte del suo territorio doganale o fiscale (per esempio le isole Canarie, Ceuta e Melilla, i territori francesi d'oltremare, le isole Åland, la Groenlandia, Livigno e Campione d'Italia), San Marino e la Città del Vaticano.",
+  bottone: "Per ordini più grandi e per il bottone personalizzato contattaci: ti facciamo un'offerta dedicata.",
+};
+const CONSEGNA_NUOVE = {
+  oppure: 'La spediamo.',
+  solo_italia: "Spediamo solo in Italia, tranne Livigno, Campione d'Italia, San Marino e la Città del Vaticano.",
+  solo_ue: "Spediamo negli altri Paesi dell'Unione Europea, non in Italia, tranne le zone che non fanno parte del territorio doganale o fiscale dell'Unione (per esempio le isole Canarie, Ceuta e Melilla, i territori francesi d'oltremare, le isole Åland e la Groenlandia).",
+  bottone: "Per ordini più grandi contattaci: ti facciamo un'offerta dedicata.",
+};
+// (il ritiro dice l'indirizzo della sede, che cambia con i dati dell'azienda salvati dal backoffice: si riconosce
+// dall'inizio e dalla fine)
+const RITIRO = /Puoi ritirare la camicia in laboratorio\b[\s\S]*?senza costi\.\s*/;
+
+/** Toglie da un paragrafo una frase intera, con lo spazio che la separa dalla dopo (o dalla prima). */
+const togli = (s, frase) => s.split(`${frase} `).join('').split(` ${frase}`).join('').split(frase).join('');
+
+/** Le consegne accese nei testi: { ritiro, zone: Set, bottone } (bottone: la personalizzazione del bottone è accesa). */
+function consegneDi(testi) {
+  const S = testi.scheda;
+  return {
+    ritiro: S.spedizione.opzioni.some((o) => !o.zona),
+    zone: new Set(S.spedizione.opzioni.filter((o) => o.zona).map((o) => o.zona)),
+    bottone: S.camicia.campi.some((c) => c.nome === 'bottone'),
+  };
+}
+
+/** Un paragrafo con le frasi della consegna (e del bottone) come sono ora, rispetto a quelle di partenza. */
+function conConsegneInVigore(x, prima, ora) {
+  let s = x;
+  if (prima.bottone && !ora.bottone) s = s.split(CONSEGNA.bottone).join(CONSEGNA_NUOVE.bottone);
+  const spedisce = ora.zone.size > 0;
+  if (prima.ritiro && !ora.ritiro && spedisce) {
+    s = s.replace(RITIRO, '');
+    s = s.split(CONSEGNA.oppure).join(CONSEGNA_NUOVE.oppure);
+  }
+  if (!spedisce && prima.zone.size) {
+    for (const f of [CONSEGNA.oppure, CONSEGNA.spesa, CONSEGNA.giorni, CONSEGNA.dove]) s = togli(s, f);
+  } else if (prima.zone.has('italia') && prima.zone.has('ue') && ora.zone.size === 1) {
+    s = s.split(CONSEGNA.dove).join(ora.zone.has('italia') ? CONSEGNA_NUOVE.solo_italia : CONSEGNA_NUOVE.solo_ue);
+  }
+  return s;
+}
+
 /**
  * I paragrafi delle condizioni con le frasi in vigore al posto di quelle di partenza. `rif`: { testi, promo } da cui
  * sono scritte le frasi di legale.json (i file); `ora`: { testi, promo } in vigore; `adesso`: l'ora. Una frase che non
- * si trova resta com'è (il build se ne accorge prima, con `controllaCondizioni`).
+ * si trova resta com'è (il build se ne accorge prima, con `controllaCondizioni`). Un paragrafo rimasto vuoto si toglie.
  */
 export function conNumeriInVigore(paragrafi, rif, ora, adesso) {
   const prima = frasiVendita(rif.testi, rif.promo);
   const dopo = frasiVendita(ora.testi, ora.promo, adesso);
+  const consegnePrima = consegneDi(rif.testi), consegneOra = consegneDi(ora.testi);
   return paragrafi.map((x) => {
     let s = x;
     for (const k of Object.keys(prima)) {
       if (!prima[k] || prima[k] === dopo[k] || !s.includes(prima[k])) continue;
       if (dopo[k]) s = s.split(prima[k]).join(dopo[k]);
       // (una frase che non c'è più si toglie con lo spazio che la separa dalla frase dopo, o da quella prima)
-      else s = s.split(`${prima[k]} `).join('').split(` ${prima[k]}`).join('').split(prima[k]).join('');
+      else s = togli(s, prima[k]);
     }
-    return s;
-  });
+    const nuovo = conConsegneInVigore(s, consegnePrima, consegneOra);
+    return nuovo === x ? x : nuovo.trim();
+  }).filter((s, i) => s || !paragrafi[i]);
 }
 
 /** Per il build: le frasi di partenza devono essere nelle condizioni così come sono; altrimenti un errore che dice quale. */
@@ -108,4 +161,9 @@ export function controllaCondizioni(condizioni, testi, promo) {
   for (const [k, frase] of Object.entries(frasiVendita(testi, promo))) {
     if (frase && !tutto.includes(frase)) throw new Error(`legale.json, condizioni: manca la frase «${k}» com'è con i numeri di configuratore.json e promo.json: «${frase}». Se i numeri sono cambiati, va cambiata anche la frase (e riletta dal consulente).`);
   }
+  // le frasi della consegna e del bottone, che cambiano con le consegne e le personalizzazioni spente dal backoffice
+  for (const [k, frase] of Object.entries(CONSEGNA)) {
+    if (!tutto.includes(frase)) throw new Error(`legale.json, condizioni: manca la frase «${k}» della consegna: «${frase}». Se è cambiata, va cambiata anche in src/pagine/condizioni.mjs (CONSEGNA), che la riscrive quando il backoffice spegne un modo di consegna.`);
+  }
+  if (!RITIRO.test(tutto)) throw new Error('legale.json, condizioni: manca la frase del ritiro («Puoi ritirare la camicia in laboratorio… senza costi.»), che src/pagine/condizioni.mjs toglie quando il backoffice spegne il ritiro.');
 }

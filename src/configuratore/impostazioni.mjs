@@ -3,8 +3,9 @@
 // tabella `impostazioni` del database, una voce per parte (prezzi in euro interi):
 //   configuratore.prezzi   { base, scaglioni: [prezzo, …], tutte, sconti: [{ da, sconto }, …], spedizioni: { id: euro },
 //                            gratis: { italia, ue }, massimo_pezzi }
-//   configuratore.scelte   { personalizzazioni_spente: [nome, …], colli_spenti: [id, …] }
-//   configuratore.tessuti  { spenti: [id, …] }
+//   configuratore.scelte   { personalizzazioni_spente: [nome, …], colli_spenti: [id, …], consegne_spente: [id, …],
+//                            nomi: { personalizzazioni: { nome: «nome sul sito» }, colli: { id: «nome sul sito» } } }
+//   configuratore.tessuti  { spenti: [id, …], nomi: { id: «nome sul sito» } }
 //   configuratore.promo    { attiva, nome, da, sconto, inizio, fine, barra: { accesa, etichetta, testo, breve, scadenza,
 //                            invito, invito_breve } }
 // Qui si applicano ai testi del configuratore (contenuti/it/configuratore.json) e alla promo (contenuti/it/promo.json):
@@ -22,6 +23,7 @@ export const CHIAVI = { prezzi: 'configuratore.prezzi', scelte: 'configuratore.s
 export const FRASI = {
   scelta_spenta: 'Questa scelta non è più disponibile: ricarica la pagina.',
   tessuto_spento: 'Questo tessuto non è più disponibile: ricarica la pagina e scegline un altro.',
+  consegna_spenta: 'Questo modo di consegna non c\'è più: ricarica la pagina e scegline un altro.',
 };
 
 const oggetto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -133,10 +135,17 @@ export function prezziDaModulo(v, testi) {
   for (let i = 1; i < scala.length; i++) {
     if (valori[scala[i]] < valori[scala[i - 1]]) return no(scala[i], `Non può costare meno del prezzo sopra (${valori[scala[i - 1]]} €).`);
   }
-  // gli sconti: ognuno da più camicie del precedente, e mai più piccolo
-  for (let i = 1; i < p.sconti.length; i++) {
-    if (valori[`sconto_da_${i}`] <= valori[`sconto_da_${i - 1}`]) return no(`sconto_da_${i}`, `Deve essere più di ${valori[`sconto_da_${i - 1}`]}, come nello sconto sopra.`);
-    if (valori[`sconto_${i}`] < valori[`sconto_${i - 1}`]) return no(`sconto_${i}`, `Non può essere meno dello sconto sopra (${valori[`sconto_${i - 1}`]}%).`);
+  // gli sconti: ognuno da più camicie del precedente, e mai più piccolo. Uno sconto a 0 è spento (proprietario,
+  // 2026-12-09: «Tutto quello che è presente sul sito può essere… cancellato»): non conta nel confronto, che si fa con
+  // lo sconto acceso sopra; pagina, Worker e condizioni lo saltano (ordine.mjs, sconto; src/pagine/condizioni.mjs)
+  let sopra = -1;
+  for (let i = 0; i < p.sconti.length; i++) {
+    if (valori[`sconto_${i}`] === 0) continue;
+    if (sopra >= 0) {
+      if (valori[`sconto_da_${i}`] <= valori[`sconto_da_${sopra}`]) return no(`sconto_da_${i}`, `Deve essere più di ${valori[`sconto_da_${sopra}`]}, come nello sconto sopra.`);
+      if (valori[`sconto_${i}`] < valori[`sconto_${sopra}`]) return no(`sconto_${i}`, `Non può essere meno dello sconto sopra (${valori[`sconto_${sopra}`]}%).`);
+    }
+    sopra = i;
   }
   return {
     prezzi: {
@@ -168,35 +177,92 @@ export function prezziLetti(x, testi) {
   };
 }
 
-// ------------------------------------------------------------------ scelte e tessuti
+// ------------------------------------------------------------------ scelte, consegne e tessuti
 
-/** Le personalizzazioni e i colli che si possono spegnere: { personalizzazioni: [{ nome, etichetta }], colli: [{ id, nome }] }. */
+/**
+ * Le voci che si spengono o si rinominano: { personalizzazioni: [{ nome, etichetta }], colli: [{ id, nome }],
+ * consegne: [{ id, nome, dettaglio, zona }] } (il ritiro non ha zona).
+ */
 export function scelteDi(testi) {
   const campi = testi.scheda.camicia.campi;
   return {
     personalizzazioni: campi.filter((c) => c.personalizzazione).map((c) => ({ nome: c.nome, etichetta: c.etichetta })),
     colli: (campi.find((c) => c.nome === 'collo')?.opzioni || []).map((o) => ({ id: o.id, nome: o.nome })),
+    consegne: testi.scheda.spedizione.opzioni.map((o) => ({ id: o.id, nome: o.nome, dettaglio: o.dettaglio, zona: o.zona || '' })),
   };
 }
 
-/** Le scelte spente, ripulite: solo nomi che esistono, e almeno un collo acceso. */
-export function scelteLette(x, testi) {
-  const o = oggetto(x);
-  if (!o) return { personalizzazioni_spente: [], colli_spenti: [] };
-  const { personalizzazioni, colli } = scelteDi(testi);
-  const nomi = new Set(personalizzazioni.map((p) => p.nome));
-  const id = new Set(colli.map((c) => c.id));
-  const pers = [...new Set(Array.isArray(o.personalizzazioni_spente) ? o.personalizzazioni_spente : [])].filter((n) => nomi.has(n));
-  let col = [...new Set(Array.isArray(o.colli_spenti) ? o.colli_spenti : [])].filter((n) => id.has(n));
-  if (col.length >= colli.length) col = [];
-  return { personalizzazioni_spente: pers, colli_spenti: col };
+// ------------------------------------------------------------------ nomi sul sito
+
+// I nomi sul sito di tessuti, colli e personalizzazioni (proprietario, 2026-12-09: «Tutto quello che è presente sul
+// sito può essere… aggiornato, modificato»): il nome nuovo vale nel configuratore, nella scheda del su misura in pagina
+// iniziale, nelle condizioni, nell'email al cliente e nella scheda dell'ordine; a Endero arriva anche quello di
+// partenza, fra parentesi (worker/email.mjs, worker/gestione/ordini.mjs). I nomi veri delle cartelle dei tessuti non
+// c'entrano: restano nell'archivio riservato.
+/** Le lettere al più di un nome sul sito (il nome di partenza più lungo, fra i tessuti, ne ha 35). */
+export const NOME_MASSIMO = 40;
+// (nessun segno di HTML né di segnaposto: i nomi finiscono in pagine ed email, e «[[ ]]» in giallo nelle anteprime)
+const SEGNI = /[<>{}[\]]/;
+/** Un nome scritto nel backoffice, ripulito (spazi semplici, niente a capo). */
+export const nomePulito = (v) => parola(v, 1000);
+
+/**
+ * Controlla un nome sul sito (già ripulito): '' se va bene, o la frase da mostrare sotto la casella. `altri`: i nomi in
+ * vigore delle altre voci dello stesso gruppo (due tessuti con lo stesso nome nel configuratore non si distinguono).
+ */
+export function erroreNome(nome, altri = []) {
+  if (!nome) return 'Scrivi un nome.';
+  if (nome.length > NOME_MASSIMO) return `Al massimo ${NOME_MASSIMO} lettere.`;
+  if (SEGNI.test(nome)) return 'Non usare i segni < > { } [ ].';
+  const k = nome.toLocaleLowerCase('it');
+  if (altri.some((a) => String(a).toLocaleLowerCase('it') === k)) return 'C\'è già un\'altra voce con questo nome.';
+  return '';
 }
 
-/** I tessuti spenti, ripuliti (solo la forma: un id che non c'è nel catalogo non fa niente). */
+/**
+ * I nomi salvati ({ id: nome }), letti con tolleranza: solo voci che esistono (`partenza`: Map id → nome di partenza;
+ * senza, basta la forma dell'id) e nomi che vanno, diversi da quello di partenza.
+ */
+function nomiLetti(x, partenza = null) {
+  const o = oggetto(x);
+  const out = {};
+  if (!o) return out;
+  for (const [id, v] of Object.entries(o)) {
+    if (partenza ? !partenza.has(id) : !ID.test(id)) continue;
+    const n = parola(v, NOME_MASSIMO);
+    if (n && !SEGNI.test(n) && n !== partenza?.get(id)) out[id] = n;
+  }
+  return out;
+}
+
+/**
+ * Le scelte salvate, ripulite: solo voci che esistono, almeno un collo e una consegna accesi, i nomi sul sito che vanno.
+ * { personalizzazioni_spente, colli_spenti, consegne_spente, nomi: { personalizzazioni, colli } }.
+ */
+export function scelteLette(x, testi) {
+  const o = oggetto(x) || {};
+  const { personalizzazioni, colli, consegne } = scelteDi(testi);
+  const tra = (v, quali) => [...new Set(Array.isArray(v) ? v : [])].filter((n) => quali.has(n));
+  const pers = tra(o.personalizzazioni_spente, new Set(personalizzazioni.map((p) => p.nome)));
+  let col = tra(o.colli_spenti, new Set(colli.map((c) => c.id)));
+  if (col.length >= colli.length) col = [];
+  let con = tra(o.consegne_spente, new Set(consegne.map((c) => c.id)));
+  if (con.length >= consegne.length) con = [];
+  const nomi = oggetto(o.nomi) || {};
+  return {
+    personalizzazioni_spente: pers, colli_spenti: col, consegne_spente: con,
+    nomi: {
+      personalizzazioni: nomiLetti(nomi.personalizzazioni, new Map(personalizzazioni.map((p) => [p.nome, p.etichetta]))),
+      colli: nomiLetti(nomi.colli, new Map(colli.map((c) => [c.id, c.nome]))),
+    },
+  };
+}
+
+/** I tessuti spenti e rinominati, ripuliti (solo la forma: un id che non c'è nel catalogo non fa niente). */
 export function tessutiLetti(x) {
   const o = oggetto(x);
   const v = Array.isArray(o?.spenti) ? o.spenti : [];
-  return { spenti: [...new Set(v.filter((t) => typeof t === 'string' && ID.test(t)))].slice(0, 5000) };
+  return { spenti: [...new Set(v.filter((t) => typeof t === 'string' && ID.test(t)))].slice(0, 5000), nomi: nomiLetti(o?.nomi) };
 }
 
 // ------------------------------------------------------------------ promo
@@ -258,10 +324,45 @@ function ogniFrase(o, f) {
   }
 }
 
+// Le consegne spente (proprietario, 2026-12-09): una consegna spenta sparisce dal passo Spedizione, dalle condizioni e
+// da ogni frase che la elenca; i Paesi di una zona senza consegne accese non si scelgono. Senza il ritiro, le frasi
+// che lo offrono diventano frasi della sola spedizione; senza spedizioni, il passo è il solo ritiro. Frasi nostre, da
+// far vedere al proprietario. (Gli ordini già fatti con una consegna spenta restano com'erano: la scheda dell'ordine e le
+// email li leggono con i modi dei file, src/configuratore/ordine.mjs, SPEDIZIONI_TUTTE.)
+const NOTA_ZONA = { italia: 'in Italia', ue: "negli altri Paesi dell'Unione Europea" };
+const SENZA_RITIRO = [[/^Ritiro o spedizione$/, 'Spedizione'], [/^Scegli ritiro o spedizione\.$/, 'Scegli la spedizione.'], [/scegli il ritiro o scrivici/, 'scrivici']];
+const SOLO_RITIRO = [[/^Ritiro o spedizione$/, 'Ritiro in laboratorio'], [/^Scegli ritiro o spedizione\.$/, 'Scegli il ritiro in laboratorio.']];
+const cambiaFrasi = (o, regole) => { if (o) ogniFrase(o, (f) => regole.reduce((x, [da, a]) => x.replace(da, a), f)); };
+
+function conConsegne(S, spente) {
+  const sp = S.spedizione;
+  const via = new Set(spente);
+  const tutteLeZone = Object.keys(sp.zone || {});
+  sp.opzioni = sp.opzioni.filter((o) => !via.has(o.id));
+  const zone = new Set(sp.opzioni.filter((o) => o.zona).map((o) => o.zona));
+  sp.paesi = sp.paesi.filter((p) => zone.has(p.zona));
+  // la spedizione gratuita: solo le zone dove si spedisce ancora
+  if (tutteLeZone.some((z) => !zone.has(z))) {
+    const parti = tutteLeZone.filter((z) => zone.has(z)).map((z) => (sp.zone[z].gratis_da === 0 ? `sempre ${NOTA_ZONA[z] || z}` : `da ${sp.zone[z].gratis_da} € ${NOTA_ZONA[z] || z}`));
+    sp.gratis_nota = parti.length ? `Spedizione gratuita ${parti.join(' e ')}.`.replace('gratuita sempre', 'sempre gratuita') : '';
+  }
+  const ritiro = sp.opzioni.some((o) => !o.zona);
+  const quali = [S.passi.find((p) => p.id === 'spedizione'), S.pagamento?.voci, S.errori];
+  if (!ritiro) for (const o of quali) cambiaFrasi(o, SENZA_RITIRO);
+  if (!zone.size) {
+    for (const o of quali) cambiaFrasi(o, SOLO_RITIRO);
+    const passo = S.passi.find((p) => p.id === 'spedizione');
+    if (passo?.nome === 'Spedizione') passo.nome = 'Ritiro';
+    if (S.pagamento?.voci?.spedizione === 'Ritiro in laboratorio') S.pagamento.voci.spedizione = 'Ritiro';
+  }
+}
+
 /**
  * Le impostazioni salvate (`grezze`: { chiave: valore } come nel database, o il blocco della pagina) applicate ai testi
  * del configuratore e alla promo dei file. Restituisce { testi, promo, tessutiSpenti, personalizzazioniSpente,
- * colliSpenti } (tre Set). Senza impostazioni, i file come sono.
+ * colliSpenti, consegneSpente } (quattro Set) e nomiTessuti (Map id → nome sul sito, solo i cambiati; i nomi dei
+ * tessuti non sono nei testi: li cambia chi scrive le pagine, worker/gestione/applica-configuratore.mjs). Senza
+ * impostazioni, i file come sono.
  */
 export function conImpostazioni(testiFile, promoFile, grezze = {}) {
   const g = oggetto(grezze) || {};
@@ -269,11 +370,13 @@ export function conImpostazioni(testiFile, promoFile, grezze = {}) {
   const scelte = scelteLette(g[CHIAVI.scelte], testiFile);
   const tessuti = tessutiLetti(g[CHIAVI.tessuti]);
   const pr = promoLetta(g[CHIAVI.promo], promoFile);
+  const nomiP = Object.entries(scelte.nomi.personalizzazioni), nomiC = Object.entries(scelte.nomi.colli);
   const uscita = {
     testi: testiFile, promo: promoFile,
     tessutiSpenti: new Set(tessuti.spenti), personalizzazioniSpente: new Set(scelte.personalizzazioni_spente), colliSpenti: new Set(scelte.colli_spenti),
+    consegneSpente: new Set(scelte.consegne_spente), nomiTessuti: new Map(Object.entries(tessuti.nomi)),
   };
-  if (!prezzi && !scelte.personalizzazioni_spente.length && !scelte.colli_spenti.length && !pr) return uscita;
+  if (!prezzi && !scelte.personalizzazioni_spente.length && !scelte.colli_spenti.length && !scelte.consegne_spente.length && !nomiP.length && !nomiC.length && !pr) return uscita;
   const testi = copia(testiFile);
   const S = testi.scheda;
   if (prezzi) {
@@ -292,6 +395,12 @@ export function conImpostazioni(testiFile, promoFile, grezze = {}) {
       for (const [o, k] of [[S.errori, 'quantita'], [S.errori, 'pezzi_troppi'], [S.richiesta, 'pezzi']]) if (typeof o?.[k] === 'string') o[k] = o[k].replace(vecchio, String(prezzi.massimo_pezzi));
     }
   }
+  // i nomi sul sito: l'etichetta della personalizzazione, il nome del collo
+  for (const [nome, nuovo] of nomiP) { const c = S.camicia.campi.find((x) => x.nome === nome); if (c) c.etichetta = nuovo; }
+  if (nomiC.length) {
+    const collo = S.camicia.campi.find((c) => c.nome === 'collo');
+    for (const o of collo?.opzioni || []) if (scelte.nomi.colli[o.id]) o.nome = scelte.nomi.colli[o.id];
+  }
   if (scelte.personalizzazioni_spente.length) {
     const via = new Set(scelte.personalizzazioni_spente);
     S.camicia.campi = S.camicia.campi.filter((c) => !(c.personalizzazione && via.has(c.nome)));
@@ -302,6 +411,7 @@ export function conImpostazioni(testiFile, promoFile, grezze = {}) {
     collo.opzioni = collo.opzioni.filter((o) => !via.has(o.id));
     if (via.has(collo.predefinita)) collo.predefinita = collo.opzioni[0].id;
   }
+  if (scelte.consegne_spente.length) conConsegne(S, scelte.consegne_spente);
   let promo = promoFile;
   if (pr) {
     promo = {

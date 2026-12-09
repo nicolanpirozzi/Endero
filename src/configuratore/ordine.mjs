@@ -41,7 +41,7 @@ import { conImpostazioni, FRASI } from './impostazioni.mjs';
 // Prezzi, sconti, spedizioni, scelte accese e promo si cambiano dal backoffice (2026-12-08, src/configuratore/
 // impostazioni.mjs): qui valgono quelli «in vigore», che `usaImpostazioni` mette al posto di quelli dei file. La pagina li
 // legge dal blocco #impostazioni-configuratore (scritto dal Worker con la pagina), il Worker dal database a ogni ordine.
-// Senza impostazioni restano quelli dei file. Ciò che non si cambia dal backoffice (misure, colori, Paesi) resta dei file.
+// Senza impostazioni restano quelli dei file. Ciò che non si cambia dal backoffice (misure, colori) resta dei file.
 let testi = testiFile;
 let promo = promoFile;
 let S = testi.scheda;
@@ -49,6 +49,7 @@ let CAMPI = S.camicia.campi;
 let SPENTE = new Set();          // le personalizzazioni spente dal backoffice
 let TESSUTI_SPENTI = new Set();
 let COLLI_SPENTI = new Set();
+let CONSEGNE_SPENTE = new Set();
 const CAMPI_FILE = testiFile.scheda.camicia.campi;
 const campo = (nome) => CAMPI.find((c) => c.nome === nome);
 const campoFile = (nome) => CAMPI_FILE.find((c) => c.nome === nome);
@@ -61,9 +62,15 @@ export let TESTI = testi;
 export let PERSONALIZZAZIONI = [];
 export const MISURE = testiFile.scheda.misure.campi;
 export const COLORI = testiFile.scheda.colori_filo;
+/** I modi di consegna accesi (quelli spenti dal backoffice non ci sono). */
 export let SPEDIZIONI = S.spedizione.opzioni;
-/** I Paesi dove si spedisce ({ id, nome, zona, cap }) e le zone ({ italia: { gratis_da }, ue: { gratis_da } }). */
-export const PAESI = testiFile.scheda.spedizione.paesi;
+/** Tutti i modi di consegna dei file, anche quelli spenti: per leggere gli ordini già fatti (nome e dettaglio del modo). */
+export const SPEDIZIONI_TUTTE = testiFile.scheda.spedizione.opzioni;
+/** I Paesi dove si spedisce ({ id, nome, zona, cap }: solo quelli delle zone con una consegna accesa) e le zone
+ *  ({ italia: { gratis_da }, ue: { gratis_da } }). */
+export let PAESI = S.spedizione.paesi;
+/** Tutti i Paesi dei file: per gli ordini già fatti (il nome del Paese di un indirizzo, la correzione di un indirizzo). */
+export const PAESI_TUTTI = testiFile.scheda.spedizione.paesi;
 export let ZONE = S.spedizione.zone;
 /** I campi di una camicia (il passo Camicia, con i sotto-campi), nell'ordine della pagina: tutti, anche quelli spenti dal
  *  backoffice (il Worker li legge per accorgersi di una scelta spenta mentre la pagina era aperta). */
@@ -87,11 +94,13 @@ export function usaImpostazioni(grezze = {}) {
   CAMPI = S.camicia.campi;
   PERSONALIZZAZIONI = CAMPI.filter((c) => c.personalizzazione).map((c) => c.nome);
   SPEDIZIONI = S.spedizione.opzioni;
+  PAESI = S.spedizione.paesi;
   ZONE = S.spedizione.zone;
   MASSIMO_PEZZI = S.carrello.massimo_pezzi;
   SPENTE = e.personalizzazioniSpente;
   TESSUTI_SPENTI = e.tessutiSpenti;
   COLLI_SPENTI = e.colliSpenti;
+  CONSEGNE_SPENTE = e.consegneSpente;
 }
 // nella pagina del configuratore le impostazioni arrivano con l'HTML (un blocco di dati, non uno script)
 usaImpostazioni((() => {
@@ -126,10 +135,10 @@ export function provincia(v) {
 }
 
 /** Il Paese di consegna scritto nel modulo; l'Italia se non c'è (una pagina di prima del 2026-12-08 non lo manda).
- *  null se c'è ma non è uno dei Paesi dove si spedisce. */
+ *  null se non è uno dei Paesi dove si spedisce (anche l'Italia, con le spedizioni in Italia spente). */
 export function paeseDi(d) {
   const v = pulito(d?.paese).toUpperCase();
-  if (!v) return PAESI.find((p) => p.id === 'IT');
+  if (!v) return PAESI.find((p) => p.id === 'IT') || null;
   return PAESI.find((p) => p.id === v) || null;
 }
 
@@ -434,22 +443,13 @@ export function controllaOrdine(d, { passo = '', tessuti = null } = {}) {
   if (tutto || passo === 'spedizione') {
     const modo = SPEDIZIONI.find((s) => s.id === d.spedizione);
     const paese = paeseDi(d);
-    if (!modo) e.spedizione = E.spedizione;
+    // (un modo spento dal backoffice mentre la pagina era aperta: lo si dice, invece di «scegli ritiro o spedizione»)
+    if (!modo) e.spedizione = CONSEGNE_SPENTE.has(d.spedizione) ? FRASI.consegna_spenta : E.spedizione;
     else if (modo.prezzo > 0 || modo.giorni) {
       // il Paese, e un modo di spedire che vale per il suo Paese (senza script si vedono tutti i modi)
       if (!paese) e.paese = E.paese;
       else if (modo.zona && modo.zona !== paese.zona) e.spedizione = E.spedizione_paese;
-      const chi = controlla('nome', d.destinatario, { obbligatorio: true });
-      if (chi) e.destinatario = chi;
-      const via = pulito(d.indirizzo);
-      if (via.length < 5 || !/\p{L}/u.test(via) || /https?:|www\./i.test(via)) e.indirizzo = E.indirizzo;
-      const cap = paese ? capGiusto(d.cap, paese) : 'forma';
-      if (cap === 'fuori') e.cap = E.cap_escluso;
-      else if (cap) e.cap = !paese || paese.id === 'IT' ? E.cap : E.cap_estero.replace('{esempio}', paese.cap);
-      const citta = controlla('citta', d.citta, { obbligatorio: true });
-      if (citta) e.citta = citta;
-      if (paese?.id === 'IT' && !provincia(d.provincia)) e.provincia = E.provincia;
-      if (/https?:|www\./i.test(pulito(d.note_consegna))) e.note_consegna = E.note_consegna;
+      Object.assign(e, controllaIndirizzo(d, paese));
     }
   }
   if (tutto || passo === 'pagamento') {
@@ -458,6 +458,28 @@ export function controllaOrdine(d, { passo = '', tessuti = null } = {}) {
     const cod = normaleCodice(d.codice);
     if (cod && !FORMA_CODICE.test(cod)) e.codice = E.codice;
   }
+  return e;
+}
+
+/**
+ * L'indirizzo di consegna: chi riceve, via, CAP (per il Paese `paese`, un elemento di PAESI_TUTTI), città, provincia
+ * (in Italia), note. { campo: frase } per ciò che non va. Lo usano controllaOrdine e la correzione di un ordine già fatto
+ * nel backoffice (worker/gestione/ordini-cambia.mjs), che non guarda se il suo modo di consegna è ancora acceso.
+ */
+export function controllaIndirizzo(d, paese) {
+  const e = {};
+  const E = S.errori;
+  const chi = controlla('nome', d.destinatario, { obbligatorio: true });
+  if (chi) e.destinatario = chi;
+  const via = pulito(d.indirizzo);
+  if (via.length < 5 || !/\p{L}/u.test(via) || /https?:|www\./i.test(via)) e.indirizzo = E.indirizzo;
+  const cap = paese ? capGiusto(d.cap, paese) : 'forma';
+  if (cap === 'fuori') e.cap = E.cap_escluso;
+  else if (cap) e.cap = !paese || paese.id === 'IT' ? E.cap : E.cap_estero.replace('{esempio}', paese.cap);
+  const citta = controlla('citta', d.citta, { obbligatorio: true });
+  if (citta) e.citta = citta;
+  if (paese?.id === 'IT' && !provincia(d.provincia)) e.provincia = E.provincia;
+  if (/https?:|www\./i.test(pulito(d.note_consegna))) e.note_consegna = E.note_consegna;
   return e;
 }
 
@@ -494,7 +516,7 @@ export function ordinePulito(d, { adesso = Date.now(), codice = null } = {}) {
   };
   const modo = SPEDIZIONI.find((s) => s.id === d.spedizione);
   if (modo && (modo.prezzo > 0 || modo.giorni)) {
-    const paese = paeseDi(d) || PAESI[0];
+    const paese = paeseDi(d) || PAESI[0] || PAESI_TUTTI[0];
     o.spedizione.indirizzo = {
       destinatario: pulito(d.destinatario), indirizzo: pulito(d.indirizzo), cap: pulisciCap(d.cap), citta: pulito(d.citta),
       provincia: paese.id === 'IT' ? provincia(d.provincia) : '', paese: paese.id, note: pulito(d.note_consegna),
@@ -505,7 +527,7 @@ export function ordinePulito(d, { adesso = Date.now(), codice = null } = {}) {
 }
 
 /** Il nome del Paese di un indirizzo salvato («FR» → «Francia»); l'Italia per gli ordini di prima del 2026-12-08. */
-export const nomePaese = (id) => (PAESI.find((p) => p.id === (id || 'IT')) || { nome: id }).nome;
+export const nomePaese = (id) => (PAESI_TUTTI.find((p) => p.id === (id || 'IT')) || { nome: id }).nome;
 
 /**
  * Un ordine salvato prima del 2026-11-28 (una camicia sola nei campi in cima, conti in euro) nella forma di oggi

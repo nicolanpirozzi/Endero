@@ -1,19 +1,21 @@
 // Backoffice, «Camicia su misura» e «Promo e barra»: come le impostazioni salvate (worker/gestione/configuratore.mjs)
 // cambiano le pagine del sito (worker/pagine.mjs). `c` è il contesto delle pagine (già copiato: si può cambiare),
 // `dati` ciò che è nel database (worker/gestione/applica.mjs, leggiDati).
-//   - il configuratore: prezzi, spedizioni, scelte e colli accesi, tessuti accesi (src/configuratore/impostazioni.mjs);
+//   - il configuratore: prezzi, spedizioni, scelte, colli e consegne accesi, tessuti accesi, nomi sul sito
+//     (src/configuratore/impostazioni.mjs);
 //     le impostazioni vanno anche nella pagina, in un blocco di dati (#impostazioni-configuratore), così i conti della
 //     pagina sono quelli del Worker (src/configuratore/ordine.mjs);
 //   - la promo e la sua barra in cima a ogni pagina;
 //   - il «A partire da 80 €» della pagina del su misura, se è ancora la cifra dei file, e nelle domande frequenti
 //     cambiate dal backoffice la cifra del prezzo di partenza, che nel database è un segnaposto (PREZZO, sotto);
-//   - la riga sotto il numero dei colli in pagina iniziale, se nomina un collo spento;
+//   - nella scheda del su misura in pagina iniziale: la riga sotto il numero dei colli, se nomina un collo spento o
+//     rinominato; i nomi nuovi delle personalizzazioni e dei campioni dei tessuti;
 //   - le frasi delle condizioni di vendita con prezzi, sconti, promo, massimo e spedizioni (build/pagine.mjs le rifà con
 //     i numeri in vigore, src/pagine/condizioni.mjs: qui si lascia nel contesto da quali numeri sono scritte).
 // I testi della barra della promo li scrive il proprietario, con la promo.
 // Senza impostazioni del configuratore cambia solo il segnaposto delle domande (con il prezzo dei file).
 import contestoBuild from '../generato/contesto.json';
-import { conImpostazioni, prezziDi } from '../../src/configuratore/impostazioni.mjs';
+import { conImpostazioni, prezziDi, scelteLette, CHIAVI } from '../../src/configuratore/impostazioni.mjs';
 import { DOMANDE, PARTI } from './sito-testi.mjs';
 
 // I testi dei file, per riconoscere le cifre che sono ancora quelle di partenza. Il contesto del build non si cambia mai:
@@ -72,17 +74,42 @@ function conLeImpostazioni(c, imp) {
   c.venditaFile = { testi: c.testiConfiguratore || TESTI_FILE, promo: c.promo || contestoBuild.promo };
   c.testiConfiguratore = e.testi;
   c.promo = e.promo;
+  // l'id del tessuto di un campione della scheda del su misura in pagina iniziale (…/mini/t0101.webp)
+  const idCampione = (x) => /\/mini\/([a-z0-9_-]+)\./.exec(String(x?.src || ''))?.[1] || '';
   if (e.tessutiSpenti.size) {
     c.tessuti = { ...c.tessuti, tessuti: c.tessuti.tessuti.filter((t) => !e.tessutiSpenti.has(t.id)) };
     // (e i campioni della scheda del su misura in pagina iniziale: un tessuto spento non si mostra)
     if (Array.isArray(c.camicia?.campioni)) c.camicia.campioni = c.camicia.campioni.filter((x) => ![...e.tessutiSpenti].some((id) => String(x.src).includes(`/mini/${id}.`)));
   }
+  // i nomi sul sito dei tessuti (proprietario, 2026-12-09): nel configuratore e nei campioni della scheda
+  if (e.nomiTessuti.size) {
+    c.tessuti = { ...c.tessuti, tessuti: c.tessuti.tessuti.map((t) => (e.nomiTessuti.has(t.id) ? { ...t, nome: e.nomiTessuti.get(t.id) } : t)) };
+    if (Array.isArray(c.camicia?.campioni)) c.camicia.campioni = c.camicia.campioni.map((x) => (e.nomiTessuti.has(idCampione(x)) ? { ...x, nome: e.nomiTessuti.get(idCampione(x)) } : x));
+  }
+  const s = c.testiHome?.porta_su_misura?.scelte;
+  const scelte = scelteLette(imp[CHIAVI.scelte], TESTI_FILE);
   // la riga sotto il numero dei colli, nella scheda del su misura in pagina iniziale («Dal francese al coreano»): se
-  // nomina un collo spento non si mostra (src/parti/sezioni.mjs, portaSuMisura); il numero lo conta già il build
-  const colli = c.testiHome?.porta_su_misura?.scelte?.colli;
-  if (e.colliSpenti.size && colli?.dettaglio) {
+  // nomina un collo spento, o rinominato, non si mostra (src/parti/sezioni.mjs, portaSuMisura); il numero lo conta già
+  // il build
+  const colli = s?.colli;
+  const colliCambiati = new Set([...e.colliSpenti, ...Object.keys(scelte.nomi.colli)]);
+  if (colliCambiati.size && colli?.dettaglio) {
     const opzioni = (TESTI_FILE.scheda.camicia.campi.find((x) => x.nome === 'collo')?.opzioni || []);
-    if (colliNominati(colli.dettaglio, opzioni).some((id) => e.colliSpenti.has(id))) colli.dettaglio = '';
+    if (colliNominati(colli.dettaglio, opzioni).some((id) => colliCambiati.has(id))) colli.dettaglio = '';
+  }
+  // le personalizzazioni rinominate: nella scheda il loro nome nuovo, al posto di quello scritto per il cliente
+  // (dettagli_nomi). Due voci con un nome solo («Interno di collo e polsi»): se una cambia nome, l'altra torna al suo
+  const nomiP = scelte.nomi.personalizzazioni;
+  if (s && Object.keys(nomiP).length) {
+    const dn = { ...(s.dettagli_nomi || {}) };
+    for (const [nome, nuovo] of Object.entries(nomiP)) {
+      const prima = dn[nome];
+      dn[nome] = nuovo;
+      if (prima) for (const [altro, x] of Object.entries(dn)) if (altro !== nome && x === prima && !nomiP[altro]) delete dn[altro];
+    }
+    s.dettagli_nomi = dn;
+    // il riquadro delle iniziali («EDR iniziali»): il nome nuovo, minuscolo come gli altri riquadri
+    if (nomiP.iniziali && s.iniziali) s.iniziali = { ...s.iniziali, nome: nomiP.iniziali.charAt(0).toLocaleLowerCase('it') + nomiP.iniziali.slice(1) };
   }
   // (src/pagine/configuratore.mjs lo scrive nella pagina come dati, non come script)
   c.impostazioniConfiguratore = imp;

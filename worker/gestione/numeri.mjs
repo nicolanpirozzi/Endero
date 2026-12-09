@@ -10,10 +10,13 @@
 import { json, errore } from './base.mjs';
 import { PROVA_SQL } from './ordini.mjs';
 import { TIPI } from './richieste.mjs';
+import { tessutoSito, nomiDelSito } from '../email.mjs';
 import catalogo from '../../contenuti/it/tessuti.json';
 import configuratore from '../../contenuti/it/configuratore.json';
 
 const NOMI_TESSUTI = new Map(catalogo.tessuti.map((t) => [t.id, t.nome]));
+/** Un nome cambiato dal backoffice, con quello di partenza fra parentesi (come nella scheda dell'ordine). */
+const conNuovo = (partenza, nuovo) => (nuovo && nuovo !== partenza ? `${nuovo} (${partenza})` : partenza);
 const COLLI = new Map((configuratore.scheda.camicia.campi.find((c) => c.nome === 'collo')?.opzioni || []).map((o) => [o.id, o.nome]));
 export const PERIODI = { 7: 'Ultimi 7 giorni', 30: 'Ultimi 30 giorni', mese: 'Questo mese', anno: 'Quest\'anno' };
 const GIORNO = 864e5;
@@ -115,6 +118,8 @@ export async function api(r) {
     if (!/no such column/i.test(String(e?.message || e))) throw e;
   }
   const tutte = ordini.results.map((x) => ({ ...x, ms: Date.parse(x.quando) }));
+  // (i nomi sul sito cambiati dal backoffice, con quello di partenza)
+  const nomi = await nomiDelSito(env);
   const adesso = tutte.filter((x) => x.ms >= p.da);
   const prima = tutte.filter((x) => x.ms >= p.primaDa && x.ms < p.primaA);
   const perTipo = Object.fromEntries(richieste.results.map((x) => [TIPI[x.tipo] ? x.tipo : 'contatto', 0]));
@@ -129,8 +134,8 @@ export async function api(r) {
       const dentro = adesso.filter((x) => x.ms >= s.da && x.ms < s.a);
       return { etichetta: s.etichetta, incassato: dentro.reduce((t, x) => t + (Number(x.incasso) || 0), 0), ordini: dentro.length };
     }),
-    tessuti: tessuti.results.map((x) => ({ id: x.id, nome: NOMI_TESSUTI.get(x.id) || x.id, n: x.n })),
-    colli: colli.results.map((x) => ({ id: x.id, nome: COLLI.get(x.id) || x.id, n: x.n })),
+    tessuti: tessuti.results.map((x) => ({ id: x.id, nome: NOMI_TESSUTI.has(x.id) ? tessutoSito(x.id, { nomi, conPartenza: true }) : x.id, n: x.n })),
+    colli: colli.results.map((x) => ({ id: x.id, nome: conNuovo(COLLI.get(x.id) || x.id, nomi.colli?.[x.id]), n: x.n })),
     codici,
     richieste: Object.entries(TIPI).map(([t, nome]) => ({ tipo: t, nome, n: perTipo[t] || 0 })),
     // gli ordini dell'altro tipo (di prova, o veri) nello stesso periodo: si dice che ci sono, non si sommano

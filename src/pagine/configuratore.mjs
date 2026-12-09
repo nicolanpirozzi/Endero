@@ -259,12 +259,14 @@ function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
     sezione(P.dati, `<div class="configura__campi">
       ${S.dati.campi.map((c) => campoTesto(c)).join('\n      ')}
     </div>`),
-    sezione(P.spedizione, `<div class="voce voce--tendina voce--paese">
+    // (con le consegne spente dal backoffice, src/configuratore/impostazioni.mjs: senza spedizioni niente Paese né
+    // indirizzo; senza niente da dire sulla spedizione gratuita, niente nota)
+    sezione(P.spedizione, `${sp.paesi.length ? `<div class="voce voce--tendina voce--paese">
       <label class="voce__nome" for="${id('paese')}">${esc(sp.paese.etichetta)}</label>
       <span class="tendina"><select id="${id('paese')}" name="paese" data-campo="paese" autocomplete="shipping country"${descritto('paese')}>${sp.paesi.map((x) => `<option value="${esc(x.id)}"${x.id === 'IT' ? ' selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>${ICONA.giu}</span>
       ${riga('paese')}
     </div>
-    <fieldset class="voce voce--modi" id="${id('spedizione')}" data-campo="spedizione"${descritto('spedizione')}>
+    ` : ''}<fieldset class="voce voce--modi" id="${id('spedizione')}" data-campo="spedizione"${descritto('spedizione')}>
       <legend class="voce__nome">${t(sp.domanda)}</legend>
       <div class="modi">
         ${sp.opzioni.map((o) => `<label class="modo"${o.zona ? ` data-zona="${esc(o.zona)}" data-se="paese" data-se-valore="${esc(sp.paesi.filter((x) => x.zona === o.zona).map((x) => x.id).join(' '))}"` : ''}>
@@ -273,16 +275,16 @@ function passi(S, tessuti, turnstile, prova = false, contatti = {}) {
           <span class="modo__prezzo" data-prezzo-modo="${esc(o.id)}">${o.prezzo ? esc(`${o.prezzo} €`) : esc(sp.gratis)}</span>
         </label>`).join('\n        ')}
       </div>
-      <p class="voce__aiuto modi__nota">${t(sp.gratis_nota)}</p>
-      ${riga('spedizione')}
+      ${sp.gratis_nota ? `<p class="voce__aiuto modi__nota">${t(sp.gratis_nota)}</p>
+      ` : ''}${riga('spedizione')}
     </fieldset>
-    <fieldset class="indirizzo" data-se="spedizione" data-se-valore="${sp.opzioni.filter((o) => o.prezzo > 0 || o.giorni).map((o) => esc(o.id)).join(' ')}">
+    ${sp.opzioni.some((o) => o.prezzo > 0 || o.giorni) ? `<fieldset class="indirizzo" data-se="spedizione" data-se-valore="${sp.opzioni.filter((o) => o.prezzo > 0 || o.giorni).map((o) => esc(o.id)).join(' ')}">
       <legend class="indirizzo__titolo">${t(sp.indirizzo.titolo)}</legend>
       ${sp.indirizzo.nota ? `<p class="voce__aiuto">${t(sp.indirizzo.nota)}</p>` : ''}
       <div class="configura__campi">
       ${sp.indirizzo.campi.map((c) => campoTesto(c, { obbligatorio: false, se: c.nome === 'provincia' ? ['paese', 'IT'] : null })).join('\n      ')}
       </div>
-    </fieldset>`),
+    </fieldset>` : ''}`),
     sezione(P.pagamento, `<div class="riepilogo" data-riepilogo></div>
     <div class="conti" data-conti hidden>
       <dl class="conti__righe" data-conti-righe></dl>

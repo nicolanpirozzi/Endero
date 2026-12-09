@@ -6,10 +6,14 @@
 //   GET   /gestione/api/configuratore/prezzi    → { voci, valori, predefiniti } (euro in centesimi, per le caselle)
 //   PUT   /gestione/api/configuratore/prezzi    { caselle piatte: base, scaglione_0, …, sconto_da_0, sconto_0, … }
 //         (con «prova»: true, nei PUT, solo i controlli e i cambi in parole, senza salvare: la conferma prima di Salva)
-//   GET   /gestione/api/configuratore/scelte    → { personalizzazioni: [{ nome, etichetta, accesa }], colli: [{ id, nome, acceso }] }
-//   PATCH /gestione/api/configuratore/scelte    { personalizzazione, accesa } oppure { collo, acceso }
-//   GET   /gestione/api/configuratore/tessuti   → { categorie, colori, disegni, tessuti: [{ id, nome, categoria, colore, disegno, acceso, cartella? }] }
-//   PATCH /gestione/api/configuratore/tessuti   { ids: [id, …], acceso }
+//   GET   /gestione/api/configuratore/scelte    → { personalizzazioni: [{ nome, etichetta, partenza, accesa }],
+//                                                   colli: [{ id, nome, partenza, acceso }], consegne: [{ id, nome, dettaglio, zona, accesa }] }
+//   PATCH /gestione/api/configuratore/scelte    { personalizzazione, accesa } oppure { collo, acceso } oppure { consegna, accesa };
+//                                               { personalizzazione, nome } oppure { collo, nome }: il nome sul sito
+//   GET   /gestione/api/configuratore/tessuti   → { categorie, colori, disegni, tessuti: [{ id, nome, partenza, categoria, colore, disegno, acceso, cartella? }] }
+//   PATCH /gestione/api/configuratore/tessuti   { ids: [id, …], acceso } oppure { id, nome }: il nome sul sito
+// I nomi sul sito (proprietario, 2026-12-09: «Tutto quello che è presente sul sito può essere… modificato»): il nome di
+// partenza (quello dei file) rimette le cose com'erano; le voci non si cancellano, si spengono.
 //   GET   /gestione/api/configuratore/promo     → { promo: { attiva, nome, da, sconto, dal, al, barra, … }, stato }
 //   PUT   /gestione/api/configuratore/promo     { attiva, nome, da, sconto, dal, al, barra, etichetta, testo, breve, scadenza, invito, invito_breve }
 // I nomi veri dei tessuti non stanno qui né nel repository: l'elenco dei tessuti li legge dall'archivio RISERVATO (voce
@@ -22,7 +26,7 @@ import promoFile from '../../contenuti/it/promo.json';
 import catalogo from '../../contenuti/it/tessuti.json';
 import {
   CHIAVI, prezziDi, vociPrezzi, prezziPiatti, prezziDaModulo, prezziLetti, scelteDi, scelteLette, tessutiLetti,
-  promoDi, promoLetta, TESTI_BARRA, mezzanotteRoma, giornoRoma,
+  promoDi, promoLetta, TESTI_BARRA, mezzanotteRoma, giornoRoma, NOME_MASSIMO, nomePulito, erroreNome,
 } from '../../src/configuratore/impostazioni.mjs';
 
 const TESSUTI = new Map(catalogo.tessuti.map((t) => [t.id, t]));
@@ -85,38 +89,69 @@ async function prezzi(r) {
   return json({ ok: true, valori: perCaselle(x.prezzi), cambi });
 }
 
-// ------------------------------------------------------------------ personalizzazioni e colli
+// ------------------------------------------------------------------ personalizzazioni, colli e consegne
+
+/** Il nome di una consegna come lo legge il proprietario: «Spedizione in Italia, 7 giorni lavorativi» (il ritiro senza l'indirizzo). */
+const nomeConsegna = (c) => (c.zona ? `${c.nome}, ${String(c.dettaglio || '').toLowerCase()}` : c.nome);
 
 async function scelte(r) {
   const { env, metodo, request } = r;
   const s = await salvate(env);
   const ora = scelteLette(s[CHIAVI.scelte], testiFile);
-  const { personalizzazioni, colli } = scelteDi(testiFile);
+  const { personalizzazioni, colli, consegne } = scelteDi(testiFile);
+  // (`etichetta` e `nome` sono quelli sul sito, cambiati o no; `partenza` quelli dei file)
   const elenco = (o) => ({
-    personalizzazioni: personalizzazioni.map((p) => ({ ...p, accesa: !o.personalizzazioni_spente.includes(p.nome) })),
-    colli: colli.map((c) => ({ ...c, acceso: !o.colli_spenti.includes(c.id) })),
+    personalizzazioni: personalizzazioni.map((p) => ({ ...p, etichetta: o.nomi.personalizzazioni[p.nome] || p.etichetta, partenza: p.etichetta, accesa: !o.personalizzazioni_spente.includes(p.nome) })),
+    colli: colli.map((c) => ({ ...c, nome: o.nomi.colli[c.id] || c.nome, partenza: c.nome, acceso: !o.colli_spenti.includes(c.id) })),
+    consegne: consegne.map((c) => ({ id: c.id, nome: nomeConsegna(c), dettaglio: c.zona ? '' : c.dettaglio, zona: c.zona, accesa: !o.consegne_spente.includes(c.id) })),
+    massimo: NOME_MASSIMO,
   });
   if (metodo === 'GET') return json({ ok: true, ...elenco(ora) });
   if (metodo !== 'PATCH' && metodo !== 'POST') return errore('Non trovato.', 404);
   const d = await corpoJson(request);
   if (!d) return errore('Richiesta non valida.', 400);
-  const dopo = { personalizzazioni_spente: [...ora.personalizzazioni_spente], colli_spenti: [...ora.colli_spenti] };
+  const dopo = JSON.parse(JSON.stringify(ora));
   let frase;
-  if (typeof d.personalizzazione === 'string') {
+  if (typeof d.personalizzazione === 'string' && 'nome' in d) {
+    // il nome sul sito di una personalizzazione (diverso da quelli delle altre voci della camicia)
+    const p = personalizzazioni.find((x) => x.nome === d.personalizzazione);
+    if (!p) return errore('Richiesta non valida.', 400);
+    const altri = testiFile.scheda.camicia.campi.filter((c) => c.nome !== p.nome).map((c) => ora.nomi.personalizzazioni[c.nome] || c.etichetta);
+    const x = nomeNuovo(d.nome, p.etichetta, altri);
+    if (x.errore) return errore(x.errore, 422, 'nome');
+    if (x.nome) dopo.nomi.personalizzazioni[p.nome] = x.nome; else delete dopo.nomi.personalizzazioni[p.nome];
+    frase = x.nome ? `Nome sul sito della personalizzazione «${p.etichetta}»: «${x.nome}»` : `Torna al nome di partenza la personalizzazione «${p.etichetta}»`;
+  } else if (typeof d.collo === 'string' && 'nome' in d) {
+    const c = colli.find((x) => x.id === d.collo);
+    if (!c) return errore('Richiesta non valida.', 400);
+    const altri = colli.filter((x) => x.id !== c.id).map((x) => ora.nomi.colli[x.id] || x.nome);
+    const x = nomeNuovo(d.nome, c.nome, altri);
+    if (x.errore) return errore(x.errore, 422, 'nome');
+    if (x.nome) dopo.nomi.colli[c.id] = x.nome; else delete dopo.nomi.colli[c.id];
+    frase = x.nome ? `Nome sul sito del collo «${c.nome}»: «${x.nome}»` : `Torna al nome di partenza il collo «${c.nome}»`;
+  } else if (typeof d.personalizzazione === 'string') {
     const p = personalizzazioni.find((x) => x.nome === d.personalizzazione);
     if (!p || typeof d.accesa !== 'boolean') return errore('Richiesta non valida.', 400);
     dopo.personalizzazioni_spente = d.accesa ? dopo.personalizzazioni_spente.filter((n) => n !== p.nome) : [...new Set([...dopo.personalizzazioni_spente, p.nome])];
-    frase = `${d.accesa ? 'Accesa' : 'Spenta'} la personalizzazione «${p.etichetta}»`;
+    frase = `${d.accesa ? 'Accesa' : 'Spenta'} la personalizzazione «${ora.nomi.personalizzazioni[p.nome] || p.etichetta}»`;
   } else if (typeof d.collo === 'string') {
     const c = colli.find((x) => x.id === d.collo);
     if (!c || typeof d.acceso !== 'boolean') return errore('Richiesta non valida.', 400);
     dopo.colli_spenti = d.acceso ? dopo.colli_spenti.filter((n) => n !== c.id) : [...new Set([...dopo.colli_spenti, c.id])];
     if (dopo.colli_spenti.length >= colli.length) return errore('Almeno un collo deve restare acceso.', 422);
-    frase = `${d.acceso ? 'Acceso' : 'Spento'} il collo «${c.nome}»`;
+    frase = `${d.acceso ? 'Acceso' : 'Spento'} il collo «${ora.nomi.colli[c.id] || c.nome}»`;
+  } else if (typeof d.consegna === 'string') {
+    // una consegna spenta sparisce dal passo Spedizione e dalle condizioni; gli ordini già fatti restano com'erano
+    const c = consegne.find((x) => x.id === d.consegna);
+    if (!c || typeof d.accesa !== 'boolean') return errore('Richiesta non valida.', 400);
+    dopo.consegne_spente = d.accesa ? dopo.consegne_spente.filter((n) => n !== c.id) : [...new Set([...dopo.consegne_spente, c.id])];
+    if (dopo.consegne_spente.length >= consegne.length) return errore('Almeno un modo di consegna deve restare acceso.', 422);
+    frase = `${d.accesa ? 'Accesa' : 'Spenta'} la consegna «${nomeConsegna(c)}»`;
   } else return errore('Richiesta non valida.', 400);
   // (in ordine come nella pagina, così il prima e dopo del registro si confrontano a occhio)
   dopo.personalizzazioni_spente = personalizzazioni.map((p) => p.nome).filter((n) => dopo.personalizzazioni_spente.includes(n));
   dopo.colli_spenti = colli.map((c) => c.id).filter((n) => dopo.colli_spenti.includes(n));
+  dopo.consegne_spente = consegne.map((c) => c.id).filter((n) => dopo.consegne_spente.includes(n));
   if (JSON.stringify(dopo) === JSON.stringify(ora)) return json({ ok: true, ...elenco(ora) });
   await scrivi(env, CHIAVI.scelte, dopo, r.gestore.email);
   await r.registra({ cosa: 'configuratore', rif: 'scelte', frase, prima: ora, dopo });
@@ -124,12 +159,28 @@ async function scelte(r) {
   return json({ ok: true, ...elenco(dopo) });
 }
 
+/**
+ * Un nome sul sito scritto nel backoffice: { nome } ('' se è quello di partenza: si torna a quello), o { errore }.
+ * `altri`: i nomi in vigore delle altre voci dello stesso gruppo.
+ */
+function nomeNuovo(v, partenza, altri) {
+  if (typeof v !== 'string') return { errore: 'Richiesta non valida.' };
+  const nome = nomePulito(v);
+  if (nome === partenza) return { nome: '' };
+  const e = erroreNome(nome, altri);
+  return e ? { errore: e } : { nome };
+}
+
 // ------------------------------------------------------------------ tessuti
 
 async function tessuti(r) {
   const { env, metodo, request } = r;
   const s = await salvate(env);
-  const spenti = new Set(tessutiLetti(s[CHIAVI.tessuti]).spenti.filter((id) => TESSUTI.has(id)));
+  const letti = tessutiLetti(s[CHIAVI.tessuti]);
+  const spenti = new Set(letti.spenti.filter((id) => TESSUTI.has(id)));
+  // i nomi sul sito cambiati (solo tessuti del catalogo, diversi da quello di partenza)
+  const nomi = Object.fromEntries(Object.entries(letti.nomi).filter(([id, n]) => TESSUTI.has(id) && n !== TESSUTI.get(id).nome));
+  const nomeDi = (id) => nomi[id] || TESSUTI.get(id).nome;
   if (metodo === 'GET') {
     const veri = (await riservato(env, 'riservato/tessuti')) || {};
     const cartella = (id) => {
@@ -137,15 +188,38 @@ async function tessuti(r) {
       return v && typeof v === 'object' ? [v.articolo, v.codice].map((x) => testo(x, 80)).filter(Boolean).join(' · ') : '';
     };
     return json({
-      ok: true, categorie: catalogo.categorie, colori: catalogo.colori, disegni: catalogo.disegni,
+      ok: true, categorie: catalogo.categorie, colori: catalogo.colori, disegni: catalogo.disegni, massimo: NOME_MASSIMO,
       tessuti: catalogo.tessuti.map((t) => {
         const c = cartella(t.id);
-        return { id: t.id, nome: t.nome, categoria: t.categoria, colore: t.colore, disegno: t.disegno, acceso: !spenti.has(t.id), ...(c ? { cartella: c } : {}) };
+        // (`nome` è quello sul sito, cambiato o no; `partenza` quello del catalogo)
+        return { id: t.id, nome: nomeDi(t.id), partenza: t.nome, categoria: t.categoria, colore: t.colore, disegno: t.disegno, acceso: !spenti.has(t.id), ...(c ? { cartella: c } : {}) };
       }),
     });
   }
   if (metodo !== 'PATCH' && metodo !== 'POST') return errore('Non trovato.', 404);
   const d = await corpoJson(request);
+  // il nome sul sito di un tessuto: { id, nome } (il nome di partenza lo rimette com'era)
+  if (d && typeof d.id === 'string' && 'nome' in d) {
+    const t = TESSUTI.get(d.id);
+    if (!t || typeof d.nome !== 'string') return errore(t ? 'Richiesta non valida.' : 'Questo tessuto non c\'è più. Ricarica la pagina.', t ? 400 : 422);
+    const nome = nomePulito(d.nome);
+    const via = nome === t.nome;
+    if (!via) {
+      const e = erroreNome(nome, catalogo.tessuti.filter((x) => x.id !== t.id).map((x) => nomeDi(x.id)));
+      if (e) return errore(e, 422, 'nome');
+    }
+    const prima = { spenti: [...spenti].sort(), nomi };
+    const dopoNomi = { ...nomi };
+    if (via) delete dopoNomi[t.id]; else dopoNomi[t.id] = nome;
+    if (JSON.stringify(dopoNomi) === JSON.stringify(nomi)) return json({ ok: true, id: t.id, nome: nomeDi(t.id), partenza: t.nome });
+    // (in ordine di catalogo)
+    const ordinati = Object.fromEntries(catalogo.tessuti.filter((x) => dopoNomi[x.id]).map((x) => [x.id, dopoNomi[x.id]]));
+    const dopo = { spenti: catalogo.tessuti.map((x) => x.id).filter((id) => spenti.has(id)), nomi: ordinati };
+    await scrivi(env, CHIAVI.tessuti, dopo, r.gestore.email);
+    await r.registra({ cosa: 'configuratore', rif: 'tessuti', frase: via ? `Torna al nome di partenza il tessuto «${t.nome}»` : `Nome sul sito del tessuto «${t.nome}»: «${nome}»`, prima: { ...prima, spenti: dopo.spenti }, dopo });
+    await r.tocca();
+    return json({ ok: true, id: t.id, nome: via ? t.nome : nome, partenza: t.nome });
+  }
   if (!d || !Array.isArray(d.ids) || !d.ids.length || d.ids.length > catalogo.tessuti.length || typeof d.acceso !== 'boolean') return errore('Richiesta non valida.', 400);
   const ids = [...new Set(d.ids)].filter((id) => TESSUTI.has(id));
   if (ids.length !== new Set(d.ids).size) return errore('Uno dei tessuti non c\'è più. Ricarica la pagina.', 422);
@@ -154,12 +228,12 @@ async function tessuti(r) {
   for (const id of ids) if (d.acceso) spenti.delete(id); else spenti.add(id);
   if (spenti.size >= catalogo.tessuti.length) return errore('Almeno un tessuto deve restare acceso.', 422);
   if (!cambiati.length) return json({ ok: true, cambiati: 0 });
-  // in ordine di catalogo
+  // in ordine di catalogo (i nomi sul sito restano quelli che erano)
   const dopo = catalogo.tessuti.map((t) => t.id).filter((id) => spenti.has(id));
-  await scrivi(env, CHIAVI.tessuti, { spenti: dopo }, r.gestore.email);
-  const nomi = cambiati.map((id) => TESSUTI.get(id).nome);
-  const frase = cambiati.length === 1 ? `${d.acceso ? 'Acceso' : 'Spento'} il tessuto «${nomi[0]}»`
-    : `${d.acceso ? 'Accesi' : 'Spenti'} ${cambiati.length} tessuti: ${nomi.slice(0, 6).join(', ')}${nomi.length > 6 ? '…' : ''}`;
+  await scrivi(env, CHIAVI.tessuti, Object.keys(nomi).length ? { spenti: dopo, nomi } : { spenti: dopo }, r.gestore.email);
+  const nomiCambiati = cambiati.map((id) => nomeDi(id));
+  const frase = cambiati.length === 1 ? `${d.acceso ? 'Acceso' : 'Spento'} il tessuto «${nomiCambiati[0]}»`
+    : `${d.acceso ? 'Accesi' : 'Spenti'} ${cambiati.length} tessuti: ${nomiCambiati.slice(0, 6).join(', ')}${nomiCambiati.length > 6 ? '…' : ''}`;
   await r.registra({ cosa: 'configuratore', rif: 'tessuti', frase, prima: { spenti: prima }, dopo: { spenti: dopo } });
   await r.tocca();
   return json({ ok: true, cambiati: cambiati.length, spenti: dopo.length });

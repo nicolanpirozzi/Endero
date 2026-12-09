@@ -484,6 +484,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     // (i conti rifatti con quel modo: un codice può valere con uno e non con un altro, verifica del 2026-12-08)
     for (const el of form.querySelectorAll('[data-prezzo-modo]')) {
       const modo = SPEDIZIONI.find((s) => s.id === el.dataset.prezzoModo);
+      // (un modo che la pagina ha ma le impostazioni no: spento dal backoffice mentre la pagina era in cache)
+      if (!modo) continue;
       const cm = modo.id === d.spedizione ? c : conti({ ...d, spedizione: modo.id }, { adesso: ora });
       const gratis = !modo.prezzo || (cm.spedizione === null ? !!c.codice?.spedizione || c.capi >= sogliaGratis(modo) : cm.spedizione === 0);
       const scritta = gratis ? S.spedizione.gratis : euro(modo.prezzo * 100);

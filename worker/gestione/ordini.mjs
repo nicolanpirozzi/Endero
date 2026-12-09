@@ -30,15 +30,13 @@ import { json, errore, nonTrovato, corpoJson, testo, csv, scarica } from './base
 import { leggiNote, aggiungiNota, cambiaNota } from './note.mjs';
 import { modifica, correggiOrdine, cancellaOrdine, diProva } from './ordini-cambia.mjs';
 import { riservato } from '../ordine.mjs';
-import { scelteCamicia, consegna, importi, misureOrdine, tessutiOrdine, avvisaAvanzamento, emailDelCliente } from '../email.mjs';
+import { scelteCamicia, consegna, importi, misureOrdine, tessutiOrdine, tessutoSito, nomiDelSito, avvisaAvanzamento, emailDelCliente } from '../email.mjs';
 import { numeroInternazionale } from '../../src/controlli.mjs';
-import { ordineDiOggi, nomePaese, SPEDIZIONI } from '../../src/configuratore/ordine.mjs';
-import catalogo from '../../contenuti/it/tessuti.json';
+import { ordineDiOggi, nomePaese, SPEDIZIONI_TUTTE } from '../../src/configuratore/ordine.mjs';
 import configuratore from '../../contenuti/it/configuratore.json';
 import testiEmail from '../../contenuti/it/email.json';
 
 const PAGINA = 50;
-const NOMI_TESSUTI = new Map(catalogo.tessuti.map((t) => [t.id, t.nome]));
 const COLLI = new Map((configuratore.scheda.camicia.campi.find((c) => c.nome === 'collo')?.opzioni || []).map((o) => [o.id, o.nome]));
 
 // gli stati dell'avanzamento, per chi spedisce e per chi ritira in laboratorio
@@ -90,7 +88,10 @@ function ricerca(cerca) {
 }
 
 const leggi = (x) => { try { return x ? JSON.parse(x) : null; } catch { return null; } };
-const modoDi = (o) => SPEDIZIONI.find((s) => s.id === o?.spedizione?.modo) || null;
+/** Un nome cambiato dal backoffice, con quello di partenza fra parentesi (come nelle email a Endero). */
+const conNuovo = (partenza, nuovo) => (nuovo && nuovo !== partenza ? `${nuovo} (${partenza})` : partenza);
+// (tutti i modi dei file: un ordine fatto con un modo spento poi dal backoffice si legge com'era)
+const modoDi = (o) => SPEDIZIONI_TUTTE.find((s) => s.id === o?.spedizione?.modo) || null;
 const ritiroDi = (o) => (modoDi(o)?.id || o?.spedizione?.modo) === 'ritiro';
 const camicieDi = (o) => (Array.isArray(o?.camicie) && o.camicie.length ? o.camicie : []);
 
@@ -115,10 +116,11 @@ export function contatti(telefono, email, { testoWhatsapp = '', oggetto = '', pa
   };
 }
 
-/** Il tessuto per il reparto: il nome vero della cartella colori se c'è, se no quello del sito (e lo si dice). */
-function tessuto([parte, id, vero]) {
+/** Il tessuto per il reparto: il nome vero della cartella colori se c'è, se no quello del sito (e lo si dice). Il nome
+ *  del sito cambiato dal backoffice ha accanto quello di partenza (`nomi`: worker/email.mjs, nomiDelSito). */
+function tessuto([parte, id, vero], nomi) {
   const buono = !!(vero && typeof vero === 'object' && (vero.articolo || vero.codice));
-  const sito = NOMI_TESSUTI.get(id) || id || '';
+  const sito = tessutoSito(id, { nomi, conPartenza: true });
   const f = testiEmail.ordine.a_endero.campo_tessuto;
   const altre = buono && vero.incerto ? (Array.isArray(vero.alternative) ? vero.alternative : []).map((x) => String(x).slice(0, 80)).filter(Boolean).slice(0, 4) : [];
   return {
@@ -135,6 +137,8 @@ async function scheda(env, r) {
   const grezzo = leggi(r.ordine);
   const o = ordineDiOggi(grezzo || {}) || {};
   const veri = grezzo ? ((await riservato(env, 'riservato/tessuti')) || {}) : {};
+  const nomi = await nomiDelSito(env);
+  const perEndero = { nomi, conPartenza: true };
   const t = leggi(r.taglia);
   const a = testiEmail.ordine.a_endero;
   const cl = o.cliente || {};
@@ -164,8 +168,8 @@ async function scheda(env, r) {
     taglia: t ? { riga: t.riga || '', daVerificare: !!t.daVerificare, motivi: Array.isArray(t.motivi) ? t.motivi : [], superata: !!t.superata } : null,
     camicie: camicie.map((c, i) => ({
       titolo: tot > 1 ? a.camicia_n.replace('{n}', i + 1).replace('{tot}', tot) : a.camicia,
-      scelte: scelteCamicia(c),
-      tessuti: tessutiOrdine(c, veri).map(tessuto),
+      scelte: scelteCamicia(c, perEndero),
+      tessuti: tessutiOrdine(c, veri, perEndero).map((x) => tessuto(x, nomi)),
     })),
     misure: o.misure ? misureOrdine(o) : [],
     consegna: o.spedizione ? consegna(o) : [],
@@ -192,7 +196,7 @@ async function trova(env, chiave) {
 }
 
 /** Il CSV per Excel: una riga per ordine. Euro con la virgola, date all'italiana (ora di Roma). */
-function esporta(righe) {
+function esporta(righe, nomi) {
   const ora = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
   const data = (iso) => (iso ? ora.format(new Date(iso)).replace(',', '') : '');
   const euro = (c) => (c === null || c === undefined || c === '' ? '' : (Number(c) / 100).toFixed(2).replace('.', ','));
@@ -209,8 +213,8 @@ function esporta(righe) {
     return [
       r.numero || r.id, data(r.creato), STATI[r.stato] || r.stato, diProva(r) ? 'sì' : '', r.stato === 'pagato' ? NOME_PASSO[r.avanzamento] || '' : '',
       o.cliente?.nome || '', o.cliente?.telefono || '', o.cliente?.email || r.email || '', r.quantita,
-      camicie.map((x) => `${x.quantita > 1 ? `${x.quantita} × ` : ''}${NOMI_TESSUTI.get(x.tessuto) || x.tessuto || ''}`).join(' + '),
-      camicie.map((x) => COLLI.get(x.collo) || x.collo || '').join(' + '),
+      camicie.map((x) => `${x.quantita > 1 ? `${x.quantita} × ` : ''}${tessutoSito(x.tessuto, { nomi, conPartenza: true })}`).join(' + '),
+      camicie.map((x) => conNuovo(COLLI.get(x.collo) || x.collo || '', nomi.colli?.[x.collo])).join(' + '),
       modo ? [modo.nome, modo.giorni ? modo.dettaglio : ''].filter(Boolean).join(' · ') : '',
       ind ? `${ind.destinatario}, ${ind.indirizzo}, ${ind.cap} ${ind.citta}${ind.provincia ? ` (${ind.provincia})` : ''}` : '',
       ind ? nomePaese(ind.paese) : '',
@@ -353,7 +357,7 @@ export async function api(r) {
     if (parti[0] === 'esporta') {
       const { results } = await env.DB.prepare(`SELECT * FROM ordini WHERE ${filtro[2]} AND ${quali} AND ${cerca.sql} ORDER BY n DESC LIMIT 5000`).bind(...cerca.valori).all();
       const oggi = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
-      return scarica(esporta(results), `ordini-endero-${oggi}.csv`);
+      return scarica(esporta(results, await nomiDelSito(env)), `ordini-endero-${oggi}.csv`);
     }
     const prima = Number(url.searchParams.get('prima')) || 0;
     const valori = [...cerca.valori];
