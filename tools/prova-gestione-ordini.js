@@ -207,7 +207,7 @@ async function numeroCorretto() {
     const esiti = [a.x.email?.esito, b.x.email?.esito].sort();
     controlla(`due tocchi insieme: un'email sola (${esiti.join(', ')})`, esiti.join() === 'gia_partita,partita' && mandate.length === 2 && JSON.stringify(mandate[1]).includes('NUM-GIUSTO-2') && !JSON.stringify(mandate[1]).includes('NUM-SBAGLIATO-1'), JSON.stringify(mandate.map((m) => m.subject)));
     controlla('… all\'indirizzo del cliente, e la scheda non lo dice più', mandate[1].to?.[0] && mandate[1].to[0] === mandate[0].to?.[0] && riga(id).avvisato_numero === 'NUM-GIUSTO-2' && (a.x.ordine.numeroVecchio || b.x.ordine.numeroVecchio) === '', JSON.stringify(riga(id)));
-    controlla('registro: «numero di spedizione corretto (NUM-GIUSTO-2) mandato a …»', voci.some((v) => /numero di spedizione corretto \(NUM-GIUSTO-2\) mandato a .+@esempio\.it/.test(v.frase)), voci.map((v) => v.frase).join(' | '));
+    controlla('registro: «numero di spedizione corretto (NUM-GIUSTO-2) mandato al cliente», senza la sua email', voci.some((v) => /numero di spedizione corretto \(NUM-GIUSTO-2\) mandato al cliente$/.test(v.frase)) && !voci.some((v) => /@esempio\.it/.test(v.frase)), voci.map((v) => v.frase).join(' | '));
     r = await api('POST', `${id}/numero`, {});
     controlla('di nuovo: una volta per numero («già partita», nessuna email)', r.x.email?.esito === 'gia_partita' && mandate.length === 2);
     // se l'email non parte, il numero mandato resta quello di prima: si può riprovare

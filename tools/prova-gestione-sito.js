@@ -638,8 +638,8 @@ async function proveCodici(page, telefono) {
   await casella(f, 'Codice').fill('ab');
   await premi(crea, telefono);
   controlla(`codice di 2 lettere: «${await sbaglio(f, 'Codice')}»`, /Da 3 a 24/.test(await sbaglio(f, 'Codice')));
-  await casella(f, 'Codice').fill('PROVA NUOVA');
-  controlla('il codice si scrive in maiuscolo', (await casella(f, 'Codice').inputValue()) === 'PROVA NUOVA');
+  await casella(f, 'Codice').fill('prova nuova');
+  controlla(`il codice si scrive in maiuscolo e senza spazi: «${await casella(f, 'Codice').inputValue()}»`, (await casella(f, 'Codice').inputValue()) === 'PROVANUOVA');
   await casella(f, 'Codice').fill('esempio10');
   await casella(f, 'Quanto').fill('10');
   await premi(crea, telefono);

@@ -293,7 +293,7 @@ async function avvisa(r, id) {
     await env.DB.prepare(`UPDATE ordini SET avvisato = NULL${conNumero ? ', avvisato_numero = NULL' : ''} WHERE id = ? AND avvisato = ?`).bind(id, preso.avvisato).run().catch(() => {});
     return { esito: esito.motivo || 'errore', a: esito.a || '' };
   }
-  await r.registra({ cosa: 'ordine', rif: preso.numero || id, frase: `Ordine ${preso.numero || ''}: email «${NOME_PASSO[passo]}» mandata a ${esito.a}` });
+  await r.registra({ cosa: 'ordine', rif: preso.numero || id, frase: `Ordine ${preso.numero || ''}: email «${NOME_PASSO[passo]}» mandata al cliente` });
   return { esito: 'partita', a: esito.a };
 }
 
@@ -320,7 +320,7 @@ async function avvisaNumero(r, riga) {
     await env.DB.prepare('UPDATE ordini SET avvisato_numero = ? WHERE id = ? AND avvisato_numero = ?').bind(riga.avvisato_numero, riga.id, preso.tracciamento).run().catch(() => {});
     return { esito: esito.motivo || 'errore', a: esito.a || '' };
   }
-  await r.registra({ cosa: 'ordine', rif: preso.numero || riga.id, frase: `Ordine ${preso.numero || ''}: numero di spedizione corretto (${preso.tracciamento}) mandato a ${esito.a}`,
+  await r.registra({ cosa: 'ordine', rif: preso.numero || riga.id, frase: `Ordine ${preso.numero || ''}: numero di spedizione corretto (${preso.tracciamento}) mandato al cliente`,
     prima: { numero_mandato: riga.avvisato_numero }, dopo: { numero_mandato: preso.tracciamento } });
   return { esito: 'partita', a: esito.a };
 }
