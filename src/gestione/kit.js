@@ -252,24 +252,31 @@ export function errore(e) {
 // Un modulo toccato (scritto, scelto, acceso o spento) resta «toccato» finché non si salva. Cambiando schermata, scheda
 // o filtro, con «Indietro», chiudendo una finestra o la pagina, prima si chiede.
 const toccati = new Set();
+// com'era ogni modulo quando si è cominciato a seguirlo, o all'ultimo Salva: un modulo toccato e rimesso com'era
+// (scritto e cancellato, spento e riacceso, «Annulla» a una conferma) non chiede niente
+const com_era = new WeakMap();
+const fotografia = (form) => JSON.stringify([...form.elements].filter((e) => !/^(button|submit|reset|fieldset|output)$/.test(e.type) && e.tagName !== 'BUTTON')
+  .map((e) => (e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value)));
 /** Segue un modulo fatto a mano (modulo() lo fa da sé): `salvato(form)` dopo che si è salvato. */
 export function seguiModifiche(form) {
   const tocca = () => toccati.add(form);
   form.addEventListener('input', tocca);
   form.addEventListener('change', tocca);
+  com_era.set(form, fotografia(form));
   return form;
 }
 /**
  * Il modulo è salvato (o non c'era niente da salvare): non si chiede più niente. Con un pezzo di pagina vale per tutti
  * i moduli che contiene (un prodotto appena tolto: ciò che c'era scritto non serve più).
  */
-export const salvato = (dove) => { for (const f of [...toccati]) if (dove.contains(f)) toccati.delete(f); };
+export const salvato = (dove) => { for (const f of [...toccati]) if (dove.contains(f)) { toccati.delete(f); com_era.set(f, fotografia(f)); } };
 /** C'è un modulo toccato e non salvato (dentro `dove`, se dato)? */
 export function nonSalvato(dove = null) {
   let si = false;
   for (const f of toccati) {
     // (una finestra appena chiusa resta nella pagina fino all'evento close: il suo modulo non conta più)
     if (!f.isConnected || f.closest('dialog:not([open])')) toccati.delete(f);
+    else if (com_era.get(f) === fotografia(f)) toccati.delete(f);
     else if (!dove || dove.contains(f)) si = true;
   }
   return si;

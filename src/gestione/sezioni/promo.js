@@ -66,7 +66,7 @@ export default {
       { nome: 'etichetta', etichetta: 'Etichetta', tipo: 'testo', max: max.etichetta || 30 },
       { nome: 'testo', etichetta: 'Frase', tipo: 'area', righe: 1, max: max.testo || 90, largo: true },
       { nome: 'scadenza', etichetta: 'Scadenza', tipo: 'testo', max: max.scadenza || 30 },
-      { nome: 'breve', etichetta: 'Frase corta sul telefono', tipo: 'testo', max: max.breve || 30, aiuto: 'Facoltativa.' },
+      { nome: 'breve', etichetta: 'Frase corta sul telefono', tipo: 'testo', max: max.breve || 30, aiuto: 'Vuota: sul telefono si legge la frase intera.' },
       { nome: 'invito', etichetta: 'Invito al configuratore', tipo: 'testo', max: max.invito || 40 },
       { nome: 'invito_breve', etichetta: 'Invito corto sul telefono', tipo: 'testo', max: max.invito_breve || 20 },
     ], r.promo, {
