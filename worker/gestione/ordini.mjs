@@ -177,8 +177,9 @@ async function scheda(env, r) {
     codice: r.codice || (o.conti?.codice && o.conti.codice.applicato !== false ? o.conti.codice.codice : ''),
     // per i moduli «Modifica» (cliente, indirizzo, misure) e per la conferma di «Cancella l'ordine»
     modifica: grezzo ? modifica(o) : null,
-    // si può ancora pagare su Stripe (la conferma dice che non potrà più); il codice sconto conta come usato
-    pagabile: r.stato === 'da_pagare' && /^cs_/.test(String(r.sessione || '')) && !prova,
+    // si può ancora pagare su Stripe (la conferma dice che non potrà più: una pagina di Stripe dura al più 24 ore); il
+    // codice sconto conta come usato
+    pagabile: r.stato === 'da_pagare' && /^cs_/.test(String(r.sessione || '')) && !prova && Date.now() - Date.parse(r.creato) < 24 * 3600e3,
     codiceUsato: r.stato !== 'annullato' && !!r.codice,
   };
 }

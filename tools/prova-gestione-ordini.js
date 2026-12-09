@@ -207,7 +207,9 @@ async function numeroCorretto() {
     const esiti = [a.x.email?.esito, b.x.email?.esito].sort();
     controlla(`due tocchi insieme: un'email sola (${esiti.join(', ')})`, esiti.join() === 'gia_partita,partita' && mandate.length === 2 && JSON.stringify(mandate[1]).includes('NUM-GIUSTO-2') && !JSON.stringify(mandate[1]).includes('NUM-SBAGLIATO-1'), JSON.stringify(mandate.map((m) => m.subject)));
     controlla('… all\'indirizzo del cliente, e la scheda non lo dice più', mandate[1].to?.[0] && mandate[1].to[0] === mandate[0].to?.[0] && riga(id).avvisato_numero === 'NUM-GIUSTO-2' && (a.x.ordine.numeroVecchio || b.x.ordine.numeroVecchio) === '', JSON.stringify(riga(id)));
-    controlla('registro: «numero di spedizione corretto (NUM-GIUSTO-2) mandato al cliente», senza la sua email', voci.some((v) => /numero di spedizione corretto \(NUM-GIUSTO-2\) mandato al cliente$/.test(v.frase)) && !voci.some((v) => /@esempio\.it/.test(v.frase)), voci.map((v) => v.frase).join(' | '));
+    // (dal 2026-12-09 il numero di spedizione non entra nel registro: è un dato della consegna del cliente)
+    controlla('registro: «numero di spedizione corretto mandato al cliente», senza il numero né la sua email', voci.some((v) => /numero di spedizione corretto mandato al cliente$/.test(v.frase))
+      && !JSON.stringify(voci).includes('NUM-') && !voci.some((v) => /@esempio\.it/.test(v.frase)), voci.map((v) => v.frase).join(' | '));
     r = await api('POST', `${id}/numero`, {});
     controlla('di nuovo: una volta per numero («già partita», nessuna email)', r.x.email?.esito === 'gia_partita' && mandate.length === 2);
     // se l'email non parte, il numero mandato resta quello di prima: si può riprovare
@@ -565,7 +567,8 @@ function etichetteUguali() {
     await page.waitForSelector('.go-passi');
     // il registro: chi ha cambiato che cosa
     const reg = (await prendi(page, 'registro?cosa=ordine')).x.voci || [];
-    controlla('registro: «Ordine …: In lavorazione → Spedito, spedizione GLS …»', reg.some((v) => v.frase.includes(caso.spedire) && /→ Spedito/.test(v.frase) && /GLS-PROVA-0001/.test(v.frase) && v.email === EMAIL), reg.slice(0, 3).map((v) => v.frase).join(' | '));
+    controlla('registro: «Ordine …: In lavorazione → Spedito, corriere GLS, numero di spedizione cambiato», senza il numero', reg.some((v) => v.frase.includes(caso.spedire) && /→ Spedito/.test(v.frase)
+      && /numero di spedizione cambiato/.test(v.frase) && v.email === EMAIL) && !JSON.stringify(reg).includes('GLS-PROVA-0001'), reg.slice(0, 3).map((v) => v.frase).join(' | '));
     await page.goto(`${BASE}/gestione/#/registro`);
     await page.waitForSelector('.g-elenco__voce');
     await tocca(page.locator('.g-filtro', { hasText: /^Ordini/ }));
@@ -575,7 +578,7 @@ function etichetteUguali() {
     await page.waitForSelector('dialog.g-finestra .go-cambi');
     const finestraReg = await page.textContent('dialog.g-finestra');
     const cambiReg = await page.$$eval('dialog.g-finestra .go-cambio', (c) => c.map((x) => x.textContent));
-    controlla(`registro, la voce aperta: ${cambiReg.join(' · ')}`, cambiReg.includes('A che punto è: In lavorazione → Spedito') && cambiReg.includes('Corriere: — → GLS') && cambiReg.includes('Numero di spedizione: — → GLS-PROVA-0001'), cambiReg.join(' | '));
+    controlla(`registro, la voce aperta: ${cambiReg.join(' · ')}`, cambiReg.includes('A che punto è: In lavorazione → Spedito') && cambiReg.includes('Corriere: — → GLS') && cambiReg.includes('Numero di spedizione: cambiato') && !finestraReg.includes('GLS-PROVA-0001'), cambiReg.join(' | '));
     controlla('registro: «Che cosa: Ordini», «Riferimento» il numero dell\'ordine, niente JSON', /Che cosaOrdini/.test(finestraReg) && finestraReg.includes(`Riferimento${caso.spedire}`) && !/[{}"]|avanzamento|tracciamento/.test(finestraReg), finestraReg);
     controlla('registro: nessuna striscia di lato', await senzaStriscia(page));
     await tocca(page.locator('dialog.g-finestra .g-x'));
