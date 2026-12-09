@@ -103,6 +103,17 @@ const CONSEGNA_NUOVE = {
 // dall'inizio e dalla fine)
 const RITIRO = /Puoi ritirare la camicia in laboratorio\b[\s\S]*?senza costi\.\s*/;
 
+/**
+ * Vero se il paragrafo `s` ha una frase che il sito riscrive da solo: prezzi, sconti, promo, codice, massimo e
+ * spedizioni (`frasiVendita`, con i numeri `testi` e `promo` dei file), consegna, ritiro e bottone (CONSEGNA, RITIRO).
+ * Nel backoffice questi paragrafi non si cambiano a mano (worker/gestione/sito-testi.mjs): un paragrafo cambiato a mano
+ * non seguirebbe più le consegne spente o i prezzi nuovi (verifica del 2026-12-09).
+ */
+export function riscrittoDalSito(s, testi, promo) {
+  const frasi = [...Object.values(frasiVendita(testi, promo)), ...Object.values(CONSEGNA)].filter(Boolean);
+  return typeof s === 'string' && (frasi.some((f) => s.includes(f)) || RITIRO.test(s));
+}
+
 /** Toglie da un paragrafo una frase intera, con lo spazio che la separa dalla dopo (o dalla prima). */
 const togli = (s, frase) => s.split(`${frase} `).join('').split(` ${frase}`).join('').split(frase).join('');
 

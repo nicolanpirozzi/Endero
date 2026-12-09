@@ -43,15 +43,37 @@ export const conPrezzo = (risposta, prezzo) => (typeof risposta === 'string' ? r
  * lunghi, così «Mezzo francese» non conta anche come «Francese».
  */
 export function colliNominati(frase, opzioni) {
+  return nominati(frase, opzioni).map((o) => o.id);
+}
+
+/** Le voci `voci` ({ nome }) nominate in `frase`, come colliNominati (a parità di lunghezza, vince la prima voce). */
+function nominati(frase, voci) {
   let resto = String(frase || '').toLowerCase();
-  const nominati = [];
-  for (const o of [...opzioni].sort((a, b) => b.nome.length - a.nome.length)) {
+  const out = [];
+  for (const o of [...voci].sort((a, b) => String(b.nome || '').length - String(a.nome || '').length)) {
     const nome = String(o.nome || '').toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (!nome) continue;
     const parola = new RegExp(`(^|[^\\p{L}])${nome}(?![\\p{L}])`, 'gu');
-    if (parola.test(resto)) { nominati.push(o.id); resto = resto.replace(parola, '$1 '); }
+    if (parola.test(resto)) { out.push(o); resto = resto.replace(parola, '$1 '); }
   }
-  return nominati;
+  return out;
+}
+
+/**
+ * Vero se la riga dei colli della scheda del su misura in pagina iniziale (`frase`, «Dal francese al coreano») va
+ * nascosta: nomina un collo spento (`spenti`, Set di id), o uno rinominato (`nomi`: { id: nome sul sito }) con il nome
+ * di prima. Un nome nuovo che contiene quello di prima («Coreano classico») conta come nome nuovo: prima la riga
+ * riscritta con i nomi nuovi spariva lo stesso (verifica del 2026-12-09). `opzioni`: i colli dei file ({ id, nome }).
+ */
+export function rigaColliNascosta(frase, opzioni, spenti, nomi = {}) {
+  if (!frase) return false;
+  const rinominato = (o) => typeof nomi[o.id] === 'string' && nomi[o.id] && nomi[o.id] !== o.nome;
+  // (prima i nomi nuovi: a parità di lunghezza, «coreano» scritto è il nome nuovo, non quello di prima)
+  const voci = [
+    ...opzioni.filter(rinominato).map((o) => ({ id: o.id, nome: nomi[o.id], vecchio: false })),
+    ...opzioni.map((o) => ({ id: o.id, nome: o.nome, vecchio: rinominato(o) })),
+  ];
+  return nominati(frase, voci).some((v) => spenti.has(v.id) || v.vecchio);
 }
 
 export function applica(c, dati) {
@@ -91,12 +113,10 @@ function conLeImpostazioni(c, imp) {
   // la riga sotto il numero dei colli, nella scheda del su misura in pagina iniziale («Dal francese al coreano»): se
   // nomina un collo spento, o rinominato, non si mostra (src/parti/sezioni.mjs, portaSuMisura); il numero lo conta già
   // il build
+  // (la pagina del backoffice lo dice accanto alla riga: worker/gestione/sito.mjs, nonSiVedono)
   const colli = s?.colli;
-  const colliCambiati = new Set([...e.colliSpenti, ...Object.keys(scelte.nomi.colli)]);
-  if (colliCambiati.size && colli?.dettaglio) {
-    const opzioni = (TESTI_FILE.scheda.camicia.campi.find((x) => x.nome === 'collo')?.opzioni || []);
-    if (colliNominati(colli.dettaglio, opzioni).some((id) => colliCambiati.has(id))) colli.dettaglio = '';
-  }
+  const opzioniCollo = TESTI_FILE.scheda.camicia.campi.find((x) => x.nome === 'collo')?.opzioni || [];
+  if (colli?.dettaglio && rigaColliNascosta(colli.dettaglio, opzioniCollo, e.colliSpenti, scelte.nomi.colli)) colli.dettaglio = '';
   // le personalizzazioni rinominate: nella scheda il loro nome nuovo, al posto di quello scritto per il cliente
   // (dettagli_nomi). Due voci con un nome solo («Interno di collo e polsi»): se una cambia nome, l'altra torna al suo
   const nomiP = scelte.nomi.personalizzazioni;

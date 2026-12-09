@@ -174,14 +174,21 @@ async function prepara(file, q, x, ridisegna) {
     avviso(`La foto è troppo piccola: serve almeno ${corto.larghezze[0]} × ${Math.round(corto.larghezze[0] / corto.forma)} punti.`, 'errore');
     return;
   }
-  const passi = q.ritagli.map((t) => ({ forma: t.forma, nome: t.nome, minima: t.larghezze[0], massima: t.larghezze[t.larghezze.length - 1] }));
+  // (con due ritagli ogni passo dice per quale formato è, anche nell'avviso della foto piccola; con uno solo il ritaglio
+  // vale per tutti gli schermi: verifica del 2026-12-09, «Telefono» con l'avviso sugli schermi grandi)
+  const due = q.ritagli.length > 1;
+  const passi = q.ritagli.map((t) => ({
+    forma: t.forma, nome: due ? t.nome : 'Ritaglio', dove: due ? (t.verso === 'v' ? 'sul telefono' : 'sugli schermi larghi') : '',
+    minima: t.larghezze[0], massima: t.larghezze[t.larghezze.length - 1],
+  }));
   ritaglia(img, url, async (tagli, alt) => {
     const modulo = new FormData();
     modulo.append('alt', alt);
     for (const [i, t] of q.ritagli.entries()) await comprimi(img, tagli[i], { forma: t.forma, larghezze: t.larghezze, modulo, prefisso: `${t.verso}-`, peso: PESO_FILE });
     return api(`sezioni/foto/${enc(q.id)}`, { corpo: modulo });
   }, () => { avviso('Foto caricata. La pagina è già aggiornata.'); ridisegna().catch(errore); }, {
-    passi, descrizione: DESCRIZIONE, titolo: q.ritagli.length > 1 ? 'Ritaglia la foto, in due passi' : 'Ritaglia la foto',
+    // (il titolo non dice quanti passi: li conta la riga sotto, «1 di 3 · Schermi larghi», con la descrizione)
+    passi, descrizione: DESCRIZIONE, titolo: 'Ritaglia la foto',
   });
 }
 
