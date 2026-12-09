@@ -74,7 +74,6 @@ const campiProdotto = (nomi) => [
 const campiCategoria = (nomi) => [
   ['nome', 'Nome'], ['titolo', 'Titolo della pagina'], ['descrizione', 'Testo della pagina'], ['meta', 'Descrizione per Google'],
   ['visibile', 'Sul sito', sn], ['prodotti', 'Prodotti', elenco], ['prodottiIn', 'Prodotti spostati in', conCategoria(nomi)],
-  ['prodottiTolti', 'Prodotti tolti con lei', elenco],
 ];
 const CAMPI_CODICE = [
   ['codice', 'Codice'],

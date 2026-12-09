@@ -43,7 +43,7 @@ const PESO_FOTO = 10 * 1024 * 1024;           // byte: tutta la richiesta di una
 const FOTO_PER_PRODOTTO = 12;
 const TIPI = { avif: 'image/avif', webp: 'image/webp', jpg: 'image/jpeg' };
 // nomi che negli indirizzi del backoffice vogliono dire altro
-const RISERVATI = new Set(['ordine', 'categorie', 'nuovo', 'foto', 'vetrina', 'sito']);
+const RISERVATI = new Set(['ordine', 'categorie', 'nuovo', 'foto', 'vetrina']);
 
 const leggi = (x) => { try { return JSON.parse(x); } catch { return null; } };
 const vero = (v) => v === true || v === 1 || v === '1' || v === 'true';
@@ -574,7 +574,7 @@ async function togliCategoria(r, id) {
   if (!riga) return nonTrovato();
   const { results: dentro } = await env.DB.prepare('SELECT id, titolo, foto FROM prodotti WHERE categoria = ? ORDER BY ordine').bind(id).all();
   let frase = `Categoria tolta: ${virgolette(riga.nome)}`;
-  let dopo = null;
+  let dopo = null, tolti = 0;
   if (dentro.length && vero(corpo.conProdotti)) {
     // (la categoria e i suoi prodotti in una scrittura sola; poi le foto caricate che nessuno usa più)
     await env.DB.batch([
@@ -583,8 +583,9 @@ async function togliCategoria(r, id) {
     ]);
     await pulisciFoto(env, dentro.flatMap((p) => leggi(p.foto) || []));
     await togliDallaVetrina(r, dentro.map((p) => p.id));
+    // (nel registro: tolta lei e tolti loro, i loro titoli sono nel «prima»)
     frase += ` con ${dentro.length === 1 ? 'il suo prodotto' : `i suoi ${dentro.length} prodotti`}`;
-    dopo = { prodottiTolti: dentro.map((p) => p.titolo) };
+    tolti = dentro.length;
   } else {
     if (dentro.length) {
       const sposta = testo(corpo.sposta, 60);
@@ -600,7 +601,7 @@ async function togliCategoria(r, id) {
   }
   await r.registra({ cosa: 'categoria', rif: id, frase, prima: { ...normaCategoria(riga), prodotti: dentro.map((p) => p.titolo) }, dopo });
   await r.tocca();
-  return json({ ok: true, tolti: dopo?.prodottiTolti?.length || 0 });
+  return json({ ok: true, tolti });
 }
 
 // ------------------------------------------------------------------ foto di partenza
@@ -700,7 +701,9 @@ async function salvaVetrina(r) {
   const titolo = (x) => per.get(x)?.titolo || x;
   const entrati = ids.filter((x) => !prima.includes(x)), usciti = prima.filter((x) => !ids.includes(x));
   const frasi = [...entrati.map((x) => `aggiunto ${virgolette(titolo(x))}`), ...usciti.map((x) => `tolto ${virgolette(titolo(x))}`)];
-  await r.registra({ cosa: 'prodotto', rif: 'vetrina', frase: `Pagina iniziale: ${frasi.length ? frasi.join('; ') : 'ordine cambiato'}`,
+  // (al più tre cambi nella frase; l'elenco intero è nelle righe della voce)
+  const detto = frasi.length > 3 ? `${frasi.slice(0, 3).join('; ')}; e altri ${frasi.length - 3} cambi` : frasi.join('; ');
+  await r.registra({ cosa: 'prodotto', rif: 'vetrina', frase: `Pagina iniziale: ${detto || 'ordine cambiato'}`,
     prima: { vetrina: prima.map(titolo) }, dopo: { vetrina: ids.map(titolo) } });
   await r.tocca();
   return json({ ok: true, prodotti: ids, cambiato: true });
