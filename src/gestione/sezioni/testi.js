@@ -81,7 +81,8 @@ async function testi(dove, id, segnale) {
       if (frase) casella.setAttribute('aria-invalid', 'true'); else casella.removeAttribute('aria-invalid');
     };
     casella.addEventListener('input', () => { segna(''); misura(); });
-    torna.addEventListener('click', () => { casella.value = t.partenza; segna(''); misura(); adatta(casella); casella.focus(); });
+    // (cambiato da qui conta come scritto a mano: lasciando la schermata senza salvare, si chiede)
+    torna.addEventListener('click', () => { casella.value = t.partenza; casella.dispatchEvent(new Event('input', { bubbles: true })); adatta(casella); casella.focus(); });
     campi.set(t.id, { t, casella, segna, misura, salvato: t.valore });
     misura();
     return h('div', { class: 'g-campo g-campo--largo g-testi-campo' },

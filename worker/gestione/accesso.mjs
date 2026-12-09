@@ -166,7 +166,8 @@ async function chiediCodice(request, env, ora, ctx) {
   // da qui le stesse letture e scritture, e la stessa risposta, per ogni email
   const g = await env.DB.prepare('SELECT email FROM gestori WHERE email = ? AND attivo = 1').bind(email).first();
   const prima = await env.DB.prepare('SELECT creato FROM accessi WHERE email = ?').bind(email).first();
-  if (prima && ora - prima.creato < DI_NUOVO) return errore(ASPETTA, 429);
+  // (`appena`: un codice è appena partito e vale ancora; la pagina ricaricata passa comunque al passo del codice)
+  if (prima && ora - prima.creato < DI_NUOVO) return errore(ASPETTA, 429, 'appena');
   if (await contoDelGiorno(env, await chiaveSbagli(env, email), ora) >= SBAGLI_AL_GIORNO) return errore(OGGI_NO, 429);
   const codice = seiCifre();
   // (a un'email che non può entrare, l'impronta di un codice che nessuno conosce: ogni codice scritto è sbagliato)

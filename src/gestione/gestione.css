@@ -645,7 +645,8 @@ a {
   fill: currentColor;
 }
 
-/* «Altro» sul telefono: un foglio che sale dal basso con tutte le sezioni */
+/* «Altro» sul telefono: un foglio che sale dal basso con le sezioni che non stanno nella barra; «Vedi il sito» ed
+   «Esci» in fondo restano sempre in vista, e se lo schermo è basso scorrono le sezioni sopra di loro */
 .g-altro {
   width: 100%;
   max-width: 100%;
@@ -658,13 +659,30 @@ a {
   color: var(--blu);
 }
 
+.g-altro[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .g-altro::backdrop {
   background: rgba(10, 27, 69, 0.4);
 }
 
 .g-altro__dentro {
   display: grid;
-  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  min-height: 0;
+  padding: 12px 12px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.g-altro__piede {
+  display: grid;
+  flex: none;
+  margin: 0 12px;
+  padding: 4px 0 calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--blu-filo);
 }
 
 .g-altro__voce {
@@ -942,6 +960,18 @@ button.g-elenco__tocca:active {
   gap: 10px;
 }
 
+/* un interruttore con la sua scritta accanto («Può entrare»): toccare la scritta lo cambia */
+.g-scritta-interruttore {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
 @media (max-width: 640px) {
   .g-elenco__tocca {
     flex-wrap: wrap;
@@ -950,6 +980,11 @@ button.g-elenco__tocca:active {
 
   .g-elenco__destra {
     max-width: 100%;
+  }
+
+  /* (un interruttore con la sua scritta e un tasto: vanno sotto il nome, che così si legge intero) */
+  .g-elenco__tocca:has(.g-scritta-interruttore) .g-elenco__testo {
+    flex-basis: 100%;
   }
 }
 

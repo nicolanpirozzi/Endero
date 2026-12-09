@@ -140,10 +140,11 @@ function orari(dove, iniziale) {
         if (!c1.value || c1.value > '13:00') c1.value = '13:00';
         a2.value = '15:00'; c2.value = sera;
       }
-      mostra(); aggiorna(); a2.focus();
+      // (cambiato da qui conta come scritto a mano: lasciando la schermata senza salvare, si chiede)
+      mostra(); a2.dispatchEvent(new Event('input', { bubbles: true })); a2.focus();
     });
     // senza pausa si chiude all'ora della sera
-    pausaNo.addEventListener('click', () => { pausa = false; if (c2.value) c1.value = c2.value; a2.value = c2.value = ''; mostra(); aggiorna(); pausaSi.focus(); });
+    pausaNo.addEventListener('click', () => { pausa = false; if (c2.value) c1.value = c2.value; a2.value = c2.value = ''; mostra(); c1.dispatchEvent(new Event('input', { bubbles: true })); pausaSi.focus(); });
     for (const i of [a1, c1, a2, c2]) i.addEventListener('input', () => { sbaglio(g, ''); aggiorna(); });
     const leggiGiorno = () => (!aperto.checked ? [] : [{ apre: a1.value, chiude: c1.value }, ...(pausa ? [{ apre: a2.value, chiude: c2.value }] : [])]);
     righe.set(g, { el, errore: err, leggi: leggiGiorno, primo: () => (aperto.checked ? a1 : aperto) });

@@ -1,7 +1,7 @@
 // Backoffice, «Codici sconto» (proprietario, 2026-12-08: percentuale, importo fisso, spedizione gratuita; si sommano agli
 // altri sconti; limiti: scadenza, numero di usi, spesa minima, un uso per cliente). API: worker/gestione/codici.mjs,
 // sulla tabella e le regole del sito (db/codici.sql, worker/codici.mjs).
-import { h, api, attesa, testa, tasto, scheda, elenco, filtri, modulo, finestra, conferma, avviso, errore, metti, pillola, dati, euro, data, ErroreApi } from '../kit.js';
+import { h, api, attesa, testa, tasto, scheda, elenco, filtri, modulo, finestra, conferma, avviso, errore, metti, pillola, dati, euro, data, ErroreApi, lasciare } from '../kit.js';
 import { ICONE } from './icone.js';
 
 const FORMA = /^[A-Z0-9][A-Z0-9-]{2,23}$/;      // come FORMA_CODICE in src/configuratore/ordine.mjs
@@ -101,7 +101,7 @@ export default {
           f.chiudi(); carica();
         },
         tastiExtra: nuovo ? [] : [
-          tasto(k.attivo ? 'Spegni' : 'Riaccendi', () => accendi(k, !k.attivo), { tipo: 'chiaro' }),
+          tasto(k.attivo ? 'Spegni' : 'Riaccendi', () => accendi(k, !k.attivo, f.dialogo), { tipo: 'chiaro' }),
           !usato(k) ? tasto('Togli', () => togli(k), { tipo: 'chiaro' }) : null,
         ],
       });
@@ -127,7 +127,8 @@ export default {
           c.value = pulito;
           c.setSelectionRange(prima, prima);
         });
-        c.closest('.g-campo').querySelector('.g-campo__aiuto').before(tasto('Genera un codice', () => { c.value = codiceACaso(); m.segna('codice', ''); c.focus(); }, { tipo: 'chiaro piccolo' }));
+        // (il codice generato conta come scritto a mano: chiudendo la finestra senza crearlo, si chiede)
+        c.closest('.g-campo').querySelector('.g-campo__aiuto').before(tasto('Genera un codice', () => { c.value = codiceACaso(); c.dispatchEvent(new Event('input', { bubbles: true })); c.focus(); }, { tipo: 'chiaro piccolo' }));
       }
       const testaScheda = nuovo ? null : h('div', { class: 'g-sconti-testa' },
         dati([
@@ -140,10 +141,13 @@ export default {
       if (nuovo) m.caselle.get('codice').casella.focus();
     }
 
-    async function accendi(k, si) {
+    // Spegni o Riaccendi dalla finestra del codice `dialogo`, che poi si chiude: con qualcosa di scritto e non salvato,
+    // prima la stessa domanda della X («Resta»: non si spegne e la finestra resta com'è)
+    async function accendi(k, si, dialogo) {
+      if (!(await lasciare(dialogo))) return;
       try {
         await api(`codici/${encodeURIComponent(k.codice)}`, { metodo: 'PATCH', corpo: { attivo: si } });
-        document.querySelector('dialog.g-finestra[open]')?.close();
+        if (dialogo?.open) dialogo.close();
         avviso(si ? 'Riacceso' : 'Spento');
         carica();
       } catch (e) { errore(e); }

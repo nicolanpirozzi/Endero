@@ -74,6 +74,12 @@ function accesso() {
         guscio();
       }
     } catch (err) {
+      // un codice è appena partito (la pagina ricaricata dopo «Mandami il codice»): vale ancora, si scrive quello
+      if (fase === 'email' && err instanceof ErroreApi && err.stato === 429 && err.campo === 'appena') {
+        vaiCodice();
+        frase.textContent = `Scrivi il codice che ti abbiamo appena mandato a ${email.value.trim()}.`;
+        return;
+      }
       mostraErrore(err instanceof ErroreApi ? err.frase : 'Qualcosa non ha funzionato. Riprova.');
       if (fase === 'codice') { codice.select(); }
     } finally {
@@ -130,12 +136,15 @@ function guscio() {
 }
 
 // (le voci sono link: vai() chiude il foglio prima di cambiare schermata, e Indietro lo chiude senza cambiarla)
+// Solo le sezioni che non stanno già nella barra in basso (il foglio si apre da lì), e in fondo, sempre in vista anche
+// sui telefoni bassi, «Vedi il sito» ed «Esci»: se le sezioni non ci stanno, scorrono loro.
 function apriAltro() {
-  const d = h('dialog', { class: 'g-altro', 'aria-label': 'Tutte le sezioni' },
+  const d = h('dialog', { class: 'g-altro', 'aria-label': 'Altre sezioni' },
     h('div', { class: 'g-altro__dentro' },
-      SEZIONI.map((s) => h('a', { class: 'g-altro__voce', href: `#/${s.id}` }, icona(s.icona), h('span', {}, s.nome))),
+      SEZIONI.filter((s) => !s.principale).map((s) => h('a', { class: 'g-altro__voce', href: `#/${s.id}` }, icona(s.icona), h('span', {}, s.nome)))),
+    h('div', { class: 'g-altro__piede' },
       h('a', { class: 'g-altro__voce', href: '/', target: '_blank', rel: 'noopener' }, h('span', {}, 'Vedi il sito ↗')),
-      h('button', { type: 'button', class: 'g-altro__voce', onclick: () => esci() }, h('span', {}, `Esci (${io?.nome || io?.email || ''})`))));
+      h('button', { type: 'button', class: 'g-altro__voce g-altro__esci', onclick: () => esci() }, h('span', {}, `Esci (${io?.nome || io?.email || ''})`))));
   apri(d);
 }
 

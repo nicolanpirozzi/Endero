@@ -25,11 +25,13 @@ export default {
         const { utenti } = await attesa(corpo, api('utenti', { segnale }));
         metti(corpo, scheda('', elenco(utenti.map((u) => ({
           titolo: u.nome || u.email,
-          sotto: [u.nome ? u.email : '', u.ultimo_accesso ? `Ultimo accesso: ${data(u.ultimo_accesso)}` : 'Non è ancora entrato'].filter(Boolean).join(' · '),
+          sotto: [u.nome ? u.email : '', !u.attivo ? 'Non può entrare' : u.ultimo_accesso ? `Ultimo accesso: ${data(u.ultimo_accesso)}` : 'Non è ancora entrato'].filter(Boolean).join(' · '),
           spenta: !u.attivo,
           pillola: u.io ? pillola('Tu', 'blu') : null,
           destra: u.io ? null : h('span', { class: 'g-riga-tasti' },
-            interruttore(u.attivo, async (si) => { await api(`utenti/${encodeURIComponent(u.email)}`, { metodo: 'PATCH', corpo: { attivo: si } }); avviso(si ? 'Riacceso' : 'Spento'); carica(); }, `Può entrare: ${u.email}`),
+            // (la scritta accanto dice a cosa serve l'interruttore; toccarla lo cambia)
+            h('label', { class: 'g-scritta-interruttore' }, h('span', { 'aria-hidden': 'true' }, 'Può entrare'),
+              interruttore(u.attivo, async (si) => { await api(`utenti/${encodeURIComponent(u.email)}`, { metodo: 'PATCH', corpo: { attivo: si } }); avviso(si ? 'Può di nuovo entrare' : 'Non può più entrare'); carica(); }, `Può entrare: ${u.email}`)),
             tasto('Togli', async () => {
               if (!(await conferma(`Togliere ${u.email}?`, { si: 'Togli', dettaglio: 'Non potrà più entrare.' }))) return;
               try { await api(`utenti/${encodeURIComponent(u.email)}`, { metodo: 'DELETE' }); avviso('Tolto'); carica(); } catch (e) { errore(e); }

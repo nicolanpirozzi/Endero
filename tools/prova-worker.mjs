@@ -1296,6 +1296,8 @@ console.log('Il backoffice: accesso, indirizzi vecchi, foto, pulizia, CSV');
   const ancoraC = await chiedi('capo@esempio.it', ora + 20000), ancoraE = await chiedi('estraneo@esempio.it', ora + 20000);
   await finite();
   controlla('accesso: un altro codice entro il minuto → «Aspetta un minuto», uguale per tutti', ancoraC === ancoraE && /^429 .*Aspetta un minuto/.test(ancoraC) && mandati.length === 1, `${ancoraC} | ${ancoraE}`);
+  // (con il segno che un codice è appena partito: la pagina ricaricata passa al passo del codice, per ogni email)
+  controlla('accesso: … con `campo: appena`, per tutti', JSON.parse(ancoraC.slice(4)).campo === 'appena' && JSON.parse(ancoraE.slice(4)).campo === 'appena', `${ancoraC} | ${ancoraE}`);
   // codice sbagliato: «riprova», uguale per tutti
   const sbC = await entra('capo@esempio.it', sbagliato(ultimo('capo@esempio.it')), ora + 30000);
   const sbE = await entra('estraneo@esempio.it', '123456', ora + 30000);

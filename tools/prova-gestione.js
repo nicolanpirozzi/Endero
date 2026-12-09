@@ -251,14 +251,42 @@ async function provaKit(browser) {
         await page.waitForTimeout(300);
         await tocca(page.locator('.g-barra__voce[aria-haspopup]'));
         await page.locator('dialog.g-altro[open]').waitFor();
-        await tocca(page.locator('.g-altro__voce[href="#/ordini"]'));
-      } else await page.goto(`${BASE}/gestione/#/ordini`);
+        await tocca(page.locator('.g-altro__voce[href="#/registro"]'));
+      } else await page.goto(`${BASE}/gestione/#/registro`);
       await page.waitForTimeout(500);
-      controlla(`${formato}: cambiando schermata nessuna finestra resta aperta`, !(await page.locator('dialog[open]').count()) && (await hash()) === '#/ordini');
+      controlla(`${formato}: cambiando schermata nessuna finestra resta aperta`, !(await page.locator('dialog[open]').count()) && (await hash()) === '#/registro');
       await indietro();
       await page.waitForTimeout(500);
       controlla(`${formato}: … e Indietro torna alla sezione di prima`, (await hash()) === '#/codici' && !(await page.locator('dialog[open]').count()), await hash());
 
+    });
+    if (telefono) await parte('foglio «Altro»', async () => {
+      // «Esci» si vede appena si apre il foglio (qui le finestre sono quelle di Safari con le barre, 390×664, e di un
+      // Android, 360×740; e anche su uno schermo basso, 375×548: lì scorrono le sezioni sopra «Esci»)
+      const esciInVista = () => page.evaluate(() => {
+        const d = document.querySelector('dialog.g-altro[open]'), e = d?.querySelector('.g-altro__esci');
+        if (!e) return { ok: false };
+        const b = e.getBoundingClientRect(), f = d.getBoundingClientRect();
+        const sopra = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return { ok: b.top >= f.top && b.bottom <= Math.min(f.bottom, innerHeight) + 0.5 && !!sopra && e.contains(sopra), esci: [Math.round(b.top), Math.round(b.bottom)], foglio: [Math.round(f.top), Math.round(f.bottom)], alto: innerHeight };
+      });
+      const apriAltro = async () => { await tocca(page.locator('.g-barra__voce[aria-haspopup]')); await page.locator('dialog.g-altro[open]').waitFor(); await page.waitForTimeout(400); };
+      await page.goto(`${BASE}/gestione/#/numeri`);
+      await page.locator('.g-barra').waitFor();
+      await apriAltro();
+      let v = await esciInVista();
+      controlla(`${formato}: «Altro»: «Esci» si vede appena si apre il foglio (${opzioni.viewport.width}×${opzioni.viewport.height})`, v.ok, JSON.stringify(v));
+      const doppie = await page.$$eval('dialog.g-altro .g-altro__voce[href^="#/"]', (v2) => v2.map((a) => a.getAttribute('href')).filter((x) => document.querySelector(`.g-barra a[href="${x}"]`)));
+      controlla(`${formato}: … e non ripete le sezioni della barra`, !doppie.length, doppie.join(' '));
+      await page.keyboard.press('Escape');
+      await page.locator('dialog.g-altro[open]').waitFor({ state: 'detached' }).catch(() => {});
+      await page.setViewportSize({ width: 375, height: 548 });
+      await apriAltro();
+      v = await esciInVista();
+      controlla(`${formato}: … anche su uno schermo basso (375×548)`, v.ok, JSON.stringify(v));
+      await page.keyboard.press('Escape');
+      await page.locator('dialog.g-altro[open]').waitFor({ state: 'detached' }).catch(() => {});
+      await page.setViewportSize(opzioni.viewport);
     });
     if (telefono) await parte('doppio tocco', async () => {
       // 11 · un doppio tocco su «Salva»: il primo salva e chiude la finestra, il secondo cade nello stesso punto, dove
@@ -420,6 +448,9 @@ async function provaKit(browser) {
   const browser = await chromium.launch();
   for (const [formato, opzioni] of [['computer', { viewport: { width: 1366, height: 800 } }], ['telefono', { ...devices['iPhone 14'] }]]) {
     console.log(`\n${formato}`);
+    // (le prove dell'accesso di un formato chiedono una dozzina di codici: due formati di fila passerebbero il conto
+    // della stessa rete, 20 in dieci minuti)
+    azzeraContoRete();
     const contesto = await browser.newContext(opzioni);
     contesto.setDefaultTimeout(6000);
     const page = await contesto.newPage();
@@ -442,7 +473,9 @@ async function provaKit(browser) {
     await attendi(300);
     controlla('un\'email sconosciuta: stessa risposta, nessun codice', r.status() === 200 && leggiCodice() === prima, `${r.status()} ${leggiCodice()}`);
     const subito = await chiedi(estraneo);
-    controlla('un\'email sconosciuta, di nuovo subito: «Aspetta un minuto»', subito.status() === 429 && /Aspetta un minuto/.test((await subito.json()).errore || ''), String(subito.status()));
+    const subitoJ = await subito.json();
+    // (con `campo: appena` la pagina passa al passo del codice: anche questo uguale per ogni email)
+    controlla('un\'email sconosciuta, di nuovo subito: «Aspetta un minuto», con il codice appena partito', subito.status() === 429 && /Aspetta un minuto/.test(subitoJ.errore || '') && subitoJ.campo === 'appena', `${subito.status()} ${JSON.stringify(subitoJ)}`);
 
     // codice sbagliato
     await page.goto(`${BASE}/gestione/`, { waitUntil: 'networkidle' });
@@ -466,6 +499,21 @@ async function provaKit(browser) {
     await page.waitForTimeout(600);
     sbaglio = await errore();
     controlla(`un altro codice subito: «${sbaglio}»`, /^Aspetta un minuto/.test(sbaglio) && leggiCodice() === giusto && await page.isVisible('#accesso-codice'));
+    // la pagina ricaricata (Safari che torna dall'app Mail): si riscrive l'email e, entro il minuto, si passa comunque
+    // al passo del codice, per scrivere quello appena arrivato (nessun codice nuovo)
+    const premi = (sel) => (formato === 'telefono' ? page.locator(sel).first().tap() : page.locator(sel).first().click());
+    await page.reload({ waitUntil: 'networkidle' });
+    await premi('#accesso-email');
+    await page.keyboard.type(EMAIL);
+    await premi('button[type=submit]');
+    await page.waitForSelector('#accesso-codice', { state: 'visible', timeout: 3000 }).catch(() => {});
+    const fraseAppena = await page.textContent('.g-accesso__frase');
+    controlla(`ricaricata la pagina, di nuovo «Mandami il codice» entro il minuto: il passo del codice («${fraseAppena}»)`,
+      await page.isVisible('#accesso-codice') && fraseAppena === `Scrivi il codice che ti abbiamo appena mandato a ${EMAIL}.` && !(await errore()) && leggiCodice() === giusto && (await page.textContent('button[type=submit]')) === 'Entra');
+    await premi('button:has-text("Mandami un altro codice")');
+    await page.waitForTimeout(600);
+    sbaglio = await errore();
+    controlla(`… e «Mandami un altro codice» subito: «${sbaglio}», sul passo del codice`, /^Aspetta un minuto/.test(sbaglio) && leggiCodice() === giusto && await page.isVisible('#accesso-codice'));
     if (formato === 'computer') {
       // cinque sbagli: il codice non vale più, e lo dice
       for (let i = 0; i < 3; i++) await scrivi(sbagliato(giusto));
@@ -502,6 +550,29 @@ async function provaKit(browser) {
     await page.waitForSelector('.g-elenco__voce');
     const utenti = await page.$$eval('.g-elenco__voce', (v) => v.map((x) => x.textContent));
     controlla('utenti: le due persone, io con «Tu»', utenti.length >= 2 && utenti.some((x) => /Tu/.test(x)), JSON.stringify(utenti));
+    // l'interruttore di chi può entrare ha la sua scritta; spento, lo dicono la riga e l'avviso (con il dito sul telefono)
+    {
+      const tocca = (l) => (formato === 'telefono' ? l.tap() : l.click());
+      const seconda = page.locator('.g-elenco__voce', { hasText: 'secondo@esempio.it' });
+      const scritta = seconda.locator('.g-scritta-interruttore');
+      const attiva = async () => (await page.evaluate(async () => (await (await fetch('/gestione/api/utenti', { headers: { 'X-Gestione': '1' } })).json()).utenti.find((u) => u.email === 'secondo@esempio.it').attivo));
+      controlla('utenti: accanto all\'interruttore la scritta «Può entrare»', await scritta.isVisible() && (await scritta.innerText()).trim() === 'Può entrare' && await scritta.getByRole('switch').isChecked());
+      if (formato === 'telefono') {
+        const [t, r] = await Promise.all([seconda.locator('.g-elenco__testo').boundingBox(), seconda.locator('.g-elenco__tocca').boundingBox()]);
+        controlla('telefono: il nome e l\'email hanno tutta la riga, interruttore e «Togli» sotto', t && r && t.width >= r.width - 40, JSON.stringify({ t, r }));
+      }
+      await tocca(scritta.getByRole('switch'));
+      await page.locator('.g-avviso', { hasText: 'Non può più entrare' }).waitFor({ timeout: 4000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      controlla(`spenta: avviso «Non può più entrare», nella riga «Non può entrare» («${(await seconda.locator('.g-elenco__sotto').innerText()).trim()}»)`,
+        (await page.locator('.g-avviso', { hasText: 'Non può più entrare' }).count()) > 0 && /Non può entrare/.test(await seconda.innerText()) && !(await attiva()));
+      // toccando la scritta si riaccende
+      await tocca(seconda.locator('.g-scritta-interruttore > span'));
+      await page.locator('.g-avviso', { hasText: 'Può di nuovo entrare' }).waitFor({ timeout: 4000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      controlla('riaccesa toccando la scritta: «Può di nuovo entrare», la riga non dice più «Non può entrare»',
+        (await page.locator('.g-avviso', { hasText: 'Può di nuovo entrare' }).count()) > 0 && !/Non può entrare/.test(await seconda.innerText()) && await attiva());
+    }
     if (formato === 'computer') {
       // cambiare il proprio nome: si salva, e il registro dice che cosa è cambiato; spegnersi da soli no, con nessun valore
       const chiama = (metodo, percorso, data) => page.evaluate(async ([metodo, percorso, data]) => {
@@ -532,16 +603,19 @@ async function provaKit(browser) {
     controlla('ricaricando si resta dentro', await page.isVisible('.g-guscio'));
     if (formato === 'telefono') {
       controlla('telefono: la barra in basso è in vista, il menu di lato no', await page.isVisible('.g-barra') && !(await page.isVisible('.g-menu')));
-      await page.click('.g-barra__voce[aria-haspopup]');
+      await page.locator('.g-barra__voce[aria-haspopup]').tap();
       await page.waitForTimeout(300);
-      controlla('telefono: «Altro» apre tutte le sezioni', (await page.$$('.g-altro__voce')).length >= 11);
+      // (le sezioni della barra non si ripetono; tutte le altre ci sono, e «Esci» si vede subito: vedi anche provaKit)
+      const nelFoglio = await page.$$eval('dialog.g-altro .g-altro__voce[href^="#/"]', (v) => v.map((a) => a.getAttribute('href')));
+      const nellaBarra = await page.$$eval('.g-barra a.g-barra__voce', (v) => v.map((a) => a.getAttribute('href')));
+      controlla(`telefono: «Altro» apre le altre sezioni (${nelFoglio.length}), senza quelle della barra`, nelFoglio.length + nellaBarra.length === 11 && !nelFoglio.some((x) => nellaBarra.includes(x)), `${nelFoglio.join(' ')} | ${nellaBarra.join(' ')}`);
       await page.keyboard.press('Escape');
     } else {
       controlla('computer: il menu di lato è in vista', await page.isVisible('.g-menu'));
     }
     // uscire
     if (formato === 'computer') await page.click('.g-menu__piede .g-link');
-    else { await page.click('.g-barra__voce[aria-haspopup]'); await page.click('.g-altro__voce:last-child'); }
+    else { await page.locator('.g-barra__voce[aria-haspopup]').tap(); await page.locator('.g-altro__esci').tap(); }
     await page.waitForTimeout(500);
     controlla('«Esci»: di nuovo l\'accesso', await page.isVisible('#accesso-email'));
     r = await page.request.get(`${BASE}/gestione/api/accesso/io`, { headers: { 'X-Gestione': '1' } });

@@ -93,6 +93,23 @@ async function registro(page, cosa) {
 }
 /** Tocca (telefono) o clicca (computer). */
 const premi = (loc, telefono) => (telefono ? loc.tap() : loc.click());
+/** La voce di una sezione: nel menu di lato sul computer, nella barra in basso sul telefono. */
+const voceSezione = (page, id, telefono) => page.locator(telefono ? `.g-barra a[href="#/${id}"]` : `.g-menu a[href="#/${id}"]`).first();
+const hash = (page) => page.evaluate(() => location.hash);
+/** C'è la domanda «Hai modifiche non salvate. Uscire senza salvare?» (aspetta un attimo che compaia). */
+async function chiede(page) {
+  const d = page.locator('dialog.g-dialogo[open]');
+  await d.waitFor({ timeout: 2500 }).catch(() => {});
+  return (await d.count()) > 0 && (await d.textContent()).includes('Hai modifiche non salvate. Uscire senza salvare?');
+}
+/** Risponde alla domanda («Esci» o «Resta»), se c'è. */
+async function rispondi(page, scritta, telefono) {
+  const d = page.locator('dialog.g-dialogo[open]');
+  if (!(await d.count())) return;
+  await premi(d.getByRole('button', { name: scritta, exact: true }), telefono);
+  await d.waitFor({ state: 'detached' }).catch(() => {});
+  await page.waitForTimeout(250);
+}
 
 // ------------------------------------------------------------------ prove delle funzioni pure (orari e chiusure)
 
@@ -283,10 +300,27 @@ async function proveOrari(page, telefono) {
   await premi(riga('lun').getByRole('button', { name: 'Togli la pausa' }), telefono);
   controlla('Togli la pausa: lunedì 9:00–19:00', (await ore('lun').nth(1).inputValue()) === '19:00');
   if (!telefono) await page.screenshot({ path: join(CARTELLA, 'sito-orari.png'), fullPage: true });
+  // «Togli la pausa» cambia le ore da sé, ma conta come scritto a mano: uscendo senza salvare si chiede
+  await premi(voceSezione(page, 'ordini', telefono), telefono);
+  controlla('«Togli la pausa» e poi un\'altra sezione: chiede prima di uscire', await chiede(page));
+  await rispondi(page, 'Esci', telefono);
+  controlla('… «Esci»: si cambia sezione', (await hash(page)) === '#/ordini', await hash(page));
 
   // com'era
   r = await api(page, 'PUT', 'sito/orari', { settimana: prima });
   controlla('rimessi gli orari di partenza', r.ok());
+  // «+ Pausa» lo stesso; e tolta di nuovo, le ore tornano com'erano: niente da chiedere
+  await page.goto(`${BASE}/gestione/#/sito`);
+  await riga('lun').waitFor();
+  await premi(riga('lun').getByRole('button', { name: '+ Pausa' }), telefono);
+  await premi(voceSezione(page, 'ordini', telefono), telefono);
+  controlla('«+ Pausa» e poi un\'altra sezione: chiede prima di uscire', await chiede(page));
+  await rispondi(page, 'Resta', telefono);
+  controlla('… «Resta»: la pausa resta', (await hash(page)) === '#/sito' && (await ore('lun').nth(2).inputValue()) === '15:00', await hash(page));
+  await premi(riga('lun').getByRole('button', { name: 'Togli la pausa' }), telefono);
+  await premi(voceSezione(page, 'ordini', telefono), telefono);
+  controlla('pausa messa e tolta (le ore com\'erano): un\'altra sezione si apre senza chiedere', !(await chiede(page)) && (await hash(page)) === '#/ordini', await hash(page));
+  await rispondi(page, 'Esci', telefono);
 }
 
 // ------------------------------------------------------------------ chiusure
@@ -458,11 +492,20 @@ async function proveTesti(page, telefono) {
   let reg = await registro(page, 'sito');
   controlla(`registro: «${reg[0]}»`, /^Testi cambiati \(2\): Pagina iniziale · Titolo su Google, Pagina iniziale · Riga sotto il titolo$/.test(reg[0]) && !/^Testi cambiati/.test(reg[1] || ''), reg.slice(0, 2).join(' | '));
   if (!telefono) await page.screenshot({ path: join(CARTELLA, 'sito-testi.png'), fullPage: true });
-  // indietro alla partenza
-  await premi(campo(page, 'Titolo su Google').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
+  // indietro alla partenza: «Torna al testo di partenza» conta come scritto a mano (uscendo senza salvare si chiede)
+  const riga = casella(page.locator('.g-modulo'), 'Riga sotto il titolo');
   await premi(campo(page, 'Riga sotto il titolo').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
+  const rigaPartenza = home.testi.find((t) => t.etichetta === 'Riga sotto il titolo').partenza;
+  await premi(voceSezione(page, 'ordini', telefono), telefono);
+  controlla('«Torna al testo di partenza» e poi un\'altra sezione: chiede prima di uscire', await chiede(page));
+  await rispondi(page, 'Resta', telefono);
+  controlla('… «Resta»: la schermata resta, con il testo di partenza nella casella', (await hash(page)) === '#/testi/home' && (await riga.inputValue()) === rigaPartenza, await hash(page));
+  await premi(campo(page, 'Titolo su Google').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
   await premi(salva, telefono);
-  controlla('di nuovo il testo di partenza sulla pagina', await aspettaPagina(page, '/', (h) => titoloDi(h) === partenza));
+  controlla('di nuovo il testo di partenza sulla pagina', await aspettaPagina(page, '/', (h) => titoloDi(h) === partenza && testoDi(h).includes(rigaPartenza.replace(/\s+/g, ' '))));
+  await premi(voceSezione(page, 'ordini', telefono), telefono);
+  controlla('salvato: un\'altra sezione si apre senza chiedere', !(await chiede(page)) && (await hash(page)) === '#/ordini', await hash(page));
+  await rispondi(page, 'Esci', telefono);
 
   if (telefono) return;
   // virgolette e & in una descrizione: la pagina resta giusta
@@ -631,7 +674,15 @@ async function proveCodici(page, telefono) {
 
   // Nuovo codice: casi sbagliati
   const nuovo = async () => { await premi(page.getByRole('button', { name: 'Nuovo codice' }), telefono); await finestra(page).waitFor(); return finestra(page); };
+  // «Genera un codice» scrive il codice da sé, ma conta come scritto a mano: la X chiede prima di chiudere
   let f = await nuovo();
+  await premi(f.getByRole('button', { name: 'Genera un codice' }), telefono);
+  await premi(f.getByRole('button', { name: 'Chiudi' }), telefono);
+  controlla('«Genera un codice» e poi la X: chiede prima di chiudere', await chiede(page));
+  await rispondi(page, 'Esci', telefono);
+  await finestra(page).waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
+  controlla('… «Esci»: la finestra si chiude', !(await page.locator('dialog.g-finestra[open]').count()));
+  f = await nuovo();
   const crea = f.locator('button[type=submit]');
   await premi(crea, telefono);
   controlla('codice vuoto: «Da riempire.»', (await sbaglio(f, 'Codice')) === 'Da riempire.');
@@ -715,11 +766,24 @@ async function proveCodici(page, telefono) {
   await premi(finestra(page).locator('button[type=submit]'), telefono);
   await page.waitForTimeout(600);
   controlla('Salva senza cambiare: «Niente da salvare»', /Niente da salvare/.test(await ultimoAvviso(page)));
-  // Spegni: il sito non lo accetta più; Riaccendi
+  // Spegni con qualcosa di scritto e non salvato: prima la stessa domanda della X; «Resta» non spegne
   await premi(riga(generato).locator('.g-elenco__tocca'), telefono);
-  await finestra(page).waitFor();
-  await premi(finestra(page).getByRole('button', { name: 'Spegni' }), telefono);
+  f = finestra(page);
+  await f.waitFor();
+  await premi(casella(f, 'Usi in tutto'), telefono);
+  await casella(f, 'Usi in tutto').fill('50');
+  await premi(f.getByRole('button', { name: 'Spegni' }), telefono);
+  controlla('Spegni con «Usi in tutto» cambiato e non salvato: chiede prima', await chiede(page));
+  await rispondi(page, 'Resta', telefono);
+  let k2 = (await apiJson(page, 'GET', 'codici')).codici.find((x) => x.codice === generato);
+  controlla('… «Resta»: la finestra resta con ciò che è scritto, il codice non si spegne', (await f.count()) === 1 && (await casella(f, 'Usi in tutto').inputValue()) === '50' && k2.attivo, JSON.stringify(k2));
+  // Spegni: il sito non lo accetta più; Riaccendi
+  await premi(f.getByRole('button', { name: 'Spegni' }), telefono);
+  controlla('Spegni di nuovo: chiede ancora', await chiede(page));
+  await rispondi(page, 'Esci', telefono);
   await page.waitForTimeout(900);
+  k2 = (await apiJson(page, 'GET', 'codici')).codici.find((x) => x.codice === generato);
+  controlla('… «Esci»: spento, la finestra chiusa, gli usi scritti non salvati', !(await page.locator('dialog[open]').count()) && !k2.attivo && k2.usi_massimi === 3 && /Spento/.test(await ultimoAvviso(page)), JSON.stringify(k2));
   await premi(page.getByRole('tab', { name: /Tutti/ }), telefono);
   controlla('Spegni: «Spento» nell\'elenco', /Spento/.test(await riga(generato).textContent()));
   controlla('Spegni: il configuratore non lo accetta più', !(await valePerIlSito(page, generato)));
