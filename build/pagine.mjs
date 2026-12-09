@@ -84,7 +84,10 @@ export function pagineDelSito(c, adesso) {
   genera('/dove-siamo/', paginaDoveSiamo({ sito, testi: testi.doveSiamo, risorse: base, anteprima }), ['dove-siamo.json', FOTO.sede]);
   genera('/privacy/', paginaLegale({ sito, testi: testi.legale, quale: 'privacy', risorse: base, anteprima }), ['legale.json']);
   genera('/cookie/', paginaLegale({ sito, testi: testi.legale, quale: 'cookie', risorse: base, anteprima }), ['legale.json']);
-  genera('/condizioni-di-vendita/', paginaLegale({ sito, testi: testi.legale, quale: 'condizioni', percorso: '/condizioni-di-vendita/', risorse: base, anteprima }), ['legale.json']);
+  // (con i prezzi, gli sconti, la promo e le spedizioni in vigore: le frasi di legale.json sono scritte con quelli dei
+  // file, `c.venditaFile` quando il Worker li ha cambiati con le impostazioni del backoffice)
+  const vendita = { rif: c.venditaFile || { testi: testiConfiguratore, promo: c.promo }, ora: { testi: testiConfiguratore, promo: c.promo }, adesso };
+  genera('/condizioni-di-vendita/', paginaLegale({ sito, testi: testi.legale, quale: 'condizioni', percorso: '/condizioni-di-vendita/', risorse: base, anteprima, vendita }), ['legale.json']);
   genera('/grazie/', semplice({ sito, testi: servizio.grazie, percorso: '/grazie/', risorse: base }), [], { mappa: false });
   genera('/404', semplice({ sito, testi: servizio.non_trovata, percorso: '/404', risorse: base }), [], { mappa: false, file: '404.html' });
   return uscita;

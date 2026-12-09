@@ -36,6 +36,8 @@ const GIORNO = /^\d{4}-\d{2}-\d{2}$/;
 import rivenditori from '../contenuti/it/diventa-rivenditore.json';
 import { chiaveTelefono, chiaveEmail } from './conservazione.mjs';
 import { avvisa } from './email.mjs';
+import { sitoConAzienda } from './gestione/azienda.mjs';
+import sito from '../contenuti/it/sito.json';
 import { ordine, stripe, pagamentoProva, miniaturaCamicia, giroDelCron } from './ordine.mjs';
 import { provaCodice } from './codici.mjs';
 import { controlla, senzaInvisibili, testi as avvisi } from '../src/controlli.mjs';
@@ -73,12 +75,14 @@ function percorsoInterno(indirizzo, request) {
 export async function contatto(request, env, ctx) {
   const vuoleJson = (request.headers.get('Accept') || '').includes('application/json');
   // campo: il nome del campo sbagliato, perché la pagina metta l'avviso sotto quel campo
-  const rispondi = (ok, stato, errore, campo) => {
+  const rispondi = async (ok, stato, errore, campo) => {
     if (vuoleJson) return Response.json(ok ? { ok: true } : { ok: false, errore, ...(campo ? { campo } : {}) }, { status: stato });
     if (ok) return Response.redirect(new URL('/grazie/', request.url).toString(), 303);
     // senza script la pagina d'errore dice di quale campo si parla («Città: usa solo lettere…»)
     if (campo && ETICHETTE[campo]) errore = `${ETICHETTE[campo]}: ${errore.charAt(0).toLowerCase()}${errore.slice(1)}`;
-    return new Response(paginaErrore(errore, percorsoInterno(request.headers.get('Referer') || '', request)), { status: stato, headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff' } });
+    // (con il WhatsApp dell'azienda cambiato dal backoffice, se c'è: revisione del 2026-12-09)
+    const whatsapp = (await sitoConAzienda(env, sito)).contatti?.whatsapp_link || sito.contatti.whatsapp_link;
+    return new Response(paginaErrore(errore, percorsoInterno(request.headers.get('Referer') || '', request), whatsapp), { status: stato, headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff' } });
   };
 
   // solo moduli del sito stesso e di peso ragionevole
@@ -186,12 +190,12 @@ export async function contatto(request, env, ctx) {
   return rispondi(true, 200);
 }
 
-function paginaErrore(messaggio, percorsoModulo) {
+function paginaErrore(messaggio, percorsoModulo, whatsapp) {
   const pulisci = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const testo = pulisci(messaggio);
   // si torna solo a una pagina di questo sito (percorso già verificato), mai a un indirizzo esterno
   const indietro = percorsoModulo ? pulisci(percorsoModulo) : '/';
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Richiesta non inviata · Endero</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:16px;padding:24px;text-align:center;font:300 15px/1.6 system-ui,sans-serif;color:#0f285e;background:#faf9f7}a{color:inherit}h1{font-size:22px;font-weight:600;text-transform:uppercase}h1,p{margin:0}@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}</style></head>
-<body><h1>Richiesta non inviata</h1><p>${testo}</p><p>Torna indietro con il tasto del browser: quello che hai scritto resta lì.</p><p><a href="${indietro}">Torna al modulo</a> · <a href="https://wa.me/393338548712">Scrivici su WhatsApp</a></p></body></html>`;
+<body><h1>Richiesta non inviata</h1><p>${testo}</p><p>Torna indietro con il tasto del browser: quello che hai scritto resta lì.</p><p><a href="${indietro}">Torna al modulo</a> · <a href="${pulisci(whatsapp)}">Scrivici su WhatsApp</a></p></body></html>`;
 }

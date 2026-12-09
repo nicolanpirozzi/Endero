@@ -8,7 +8,7 @@
 // esportate dal file principale lo bloccavano (Cloudflare prende ogni cosa esportata per un punto d'ingresso, e un
 // numero non lo è): qui si guarda che esporti solo funzioni.
 import { build } from 'esbuild';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -64,6 +64,23 @@ console.log('Il Worker si avvia');
     controlla('posta: l\'email dice «Sito di prova» e contiene il codice, a una persona sola', mandate.every((m) => m.u === 'https://api.resend.com/emails' && m.corpo.to.length === 1 && /^Sito di prova/.test(m.corpo.subject))
       && mandate[0].corpo.to[0] === 'uno@esempio.it' && mandate[0].corpo.text.includes('123456') && mandate[1].corpo.to[0] === 'due@esempio.it', JSON.stringify(mandate.map((m) => [m.corpo.to, m.corpo.subject])));
   } finally { globalThis.fetch = fetchVero; }
+}
+// Il Worker rifà le pagine cambiate dal backoffice con worker/generato/contesto.json: deve venire dallo stesso build di
+// dist/, altrimenti le pagine rifatte escono diverse da quelle caricate (senza antispam, senza la nota del pagamento di
+// prova, aperte o chiuse a Google). Il 2026-12-09 tools/prova-seo.mjs lasciava quello del build pubblico.
+{
+  const DIST = join(RADICE, 'dist'), CONTESTO = join(RADICE, 'worker/generato/contesto.json');
+  const pagina = (p) => (existsSync(join(DIST, p)) ? readFileSync(join(DIST, p), 'utf8') : null);
+  const [sede, conf, home] = ['dove-siamo/index.html', 'camicie-su-misura/configuratore/index.html', 'index.html'].map(pagina);
+  if (existsSync(CONTESTO) && sede && conf && home) {
+    const c = JSON.parse(readFileSync(CONTESTO, 'utf8'));
+    const chiave = /data-sitekey="([^"]*)"/.exec(sede)?.[1] || '';
+    controlla('contesto.json e dist/: stessa chiave dell\'antispam', chiave === (c.base?.turnstile || ''), `dist «${chiave}», contesto «${c.base?.turnstile || ''}»`);
+    const prova = conf.includes('configura__nota-paga--prova');
+    controlla('contesto.json e dist/: stessa nota del pagamento di prova', prova === Boolean(c.base?.pagamentoProva), `dist ${prova}, contesto ${Boolean(c.base?.pagamentoProva)}`);
+    const chiusa = /<meta name="robots" content="noindex/.test(home.slice(0, home.indexOf('</head>')));
+    controlla('contesto.json e dist/: tutte e due chiuse o aperte a Google', chiusa === Boolean(c.anteprima), `dist ${chiusa ? 'chiusa' : 'aperta'}, contesto ${c.anteprima ? 'chiuso' : 'aperto'}`);
+  } else console.log('  (dist/ o worker/generato/contesto.json non ci sono: si controllano dopo un build)');
 }
 for (const [nomeW, W, toml] of [['index.js', worker, 'wrangler.toml'], ['anteprima.js (endero.men)', anteprima, 'wrangler.sito.toml']]) {
   const nomi = Object.keys(W).filter((n) => n !== 'default');
@@ -1207,6 +1224,28 @@ console.log('L\'ordine del configuratore');
     dbI.exec('DROP TABLE impostazioni');
     ji = await (await manda(envI, ORDINE)).json();
     controlla('… un database senza la tabella del backoffice: i prezzi dei file', ji.ok && ji.totale === 8000, JSON.stringify(ji));
+  }
+  // i contatti dell'azienda cambiati dal backoffice anche nelle pagine che il Worker scrive fuori dal sito (senza script,
+  // errori, offerta dedicata, pagamento di prova): prima dicevano il WhatsApp e l'email dei file (revisione del 2026-12-09)
+  {
+    const { db: dbA, d1: d1A } = nuovoDb();
+    dbA.exec(readFileSync(join(RADICE, 'db/gestione.sql'), 'utf8'));
+    dbA.prepare("INSERT INTO impostazioni (chiave, valore) VALUES ('azienda', ?)").run(JSON.stringify({ ragione_sociale: 'Prova S.r.l.', partita_iva: '00000000000',
+      via: 'Via di Prova 9', cap: '80100', citta: 'Napoli', provincia: 'NA', whatsapp: '333 111 2222', email: 'ciao@esempio.it', instagram: '' }));
+    const envA = { DB: d1A, RISERVATO, PAGAMENTO_PROVA: '1', RESEND_API_KEY: 'finta', EMAIL_DESTINATARIO: 'reparto@esempio.it', EMAIL_MITTENTE: 'Endero <noreply@endero.men>' };
+    const nuovi = (h) => /wa\.me\/393331112222/.test(h) && !/393338548712/.test(h) && !/info@endero\.men/.test(h);
+    let h = await (await manda(envA, { ...ORDINE, quantita: '150' }, { json: false })).text();
+    controlla('azienda cambiata: offerta dedicata senza script con il WhatsApp e l\'email nuovi', nuovi(h) && /mailto:ciao@esempio\.it\?subject=/.test(h), (h.match(/<a [^>]*>/g) || []).join(' '));
+    h = await (await manda(envA, { ...ORDINE, cap: '1', spedizione: 'cinque' }, { json: false })).text();
+    controlla('… ordine sbagliato senza script: «Scrivici su WhatsApp» al numero nuovo', nuovi(h), (h.match(/<a [^>]*>/g) || []).join(' '));
+    h = await (await worker.default.fetch(new Request(`${SITO}/api/pagamento-prova?o=${'a'.repeat(32)}&t=${'b'.repeat(32)}`), envA, { waitUntil: () => {} })).text();
+    controlla('… pagamento di prova, ordine che non c\'è: WhatsApp nuovo', nuovi(h), (h.match(/<a [^>]*>/g) || []).join(' '));
+    const modulo = new URLSearchParams({ tipo: 'contatto', nome: '1', telefono: '333 000 0005', messaggio: 'Ciao', privacy: 'si' });
+    h = await (await worker.default.fetch(new Request(`${SITO}/api/contatto`, { method: 'POST', body: modulo, headers: { Origin: SITO, 'Content-Type': 'application/x-www-form-urlencoded' } }), envA, { waitUntil: () => {} })).text();
+    controlla('… modulo senza script con un errore: «Scrivici su WhatsApp» al numero nuovo', /Richiesta non inviata/.test(h) && nuovi(h), (h.match(/<a [^>]*>/g) || []).join(' '));
+    // (senza azienda salvata, quelli dei file: le pagine di sempre)
+    h = await (await manda({ ...envA, DB: nuovoDb().d1 }, { ...ORDINE, quantita: '150' }, { json: false })).text();
+    controlla('… senza azienda salvata: WhatsApp ed email dei file', /wa\.me\/393338548712\?text=/.test(h) && /mailto:info@endero\.men\?subject=/.test(h));
   }
   controlla('la pulizia dei 24 mesi non tocca gli ordini', !/ordini/.test(conservazione.DIMENTICA));
   controlla('la pulizia degli ordini non tocca quelli pagati davvero', /stato <> 'pagato' OR pagamento = 'prova'/.test(conservazione.PULISCI_ORDINI));

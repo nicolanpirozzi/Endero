@@ -13,6 +13,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { pagineDelSito, promoInCima } from './pagine.mjs';
+import { controllaCondizioni } from '../src/pagine/condizioni.mjs';
 import paginaGestione from '../src/pagine/gestione.mjs';
 import { modulo as moduloTracciati } from '../tools/tracciati-logo.mjs';
 import { INTESTAZIONI, IMPRONTA_SCRIPT_IN_LINEA } from '../worker/intestazioni.mjs';
@@ -199,6 +200,9 @@ camicia.trame = conVersione('opzioni/trame.json');
 if (!camicia.ferma.computer || !camicia.ferma.telefono) throw new Error('mancano public/camicia/ferma.webp e ferma-telefono.webp: si rifanno con camicia/film/monta.py');
 if (!camicia.leggera) console.warn('  attenzione: manca public/camicia/leggera/, il configuratore mostra solo la camicia ferma');
 const testiConfiguratore = leggi('configuratore.json');
+// le condizioni di vendita dicono i prezzi, gli sconti, la promo e le spedizioni dei file: se uno di questi cambia e le
+// condizioni no, il build si ferma (src/pagine/condizioni.mjs)
+controllaCondizioni(testi.legale.condizioni, testiConfiguratore, promo);
 // i tessuti tra cui si sceglie (tools/tessuti.py): nomi inventati, i nomi veri delle cartelle colori non stanno qui
 const tessuti = existsSync(join(RADICE, 'contenuti/it/tessuti.json')) ? leggi('tessuti.json') : { tessuti: [] };
 // i campioni piccoli della scheda del su misura in pagina iniziale (tools/campioni-scheda.py)

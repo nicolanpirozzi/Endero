@@ -9,7 +9,7 @@
 // (i testi tra [[ ]], gli orari, i profili social) o un lavoro non ancora fatto (l'ordine del configuratore).
 // Finché ce ne sono il sito resta in anteprima.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, cpSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, cpSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,9 +21,14 @@ if (!cartella) {
   // la versione pubblica si costruisce in dist/ e si copia da parte; poi torna il dist/ di prima, così com'era.
   // Non si ricostruisce: senza le variabili del build di prima (TURNSTILE_SITE_KEY, URL_ANTEPRIMA) i moduli
   // uscivano senza antispam e, pubblicati così, il Worker li rifiutava tutti (2026-11-25).
+  // Lo stesso per worker/generato/contesto.json, con cui il Worker rifà le pagine cambiate dal backoffice: se restava
+  // quello del build pubblico, le pagine rifatte uscivano aperte a Google, senza antispam e senza la nota del
+  // pagamento di prova, mentre dist/ le aveva (revisione del backoffice, 2026-12-09).
   const DIST = join(RADICE, 'dist'), PRIMA = join(RADICE, '.dist-prima-seo');
+  const CONTESTO = join(RADICE, 'worker/generato/contesto.json');
   rmSync(PRIMA, { recursive: true, force: true });
   const cera = existsSync(DIST);
+  const contestoPrima = cera && existsSync(CONTESTO) ? readFileSync(CONTESTO) : null;
   if (cera) renameSync(DIST, PRIMA);
   try {
     execFileSync('node', ['build/costruisci.mjs', '--pubblico'], { cwd: RADICE, stdio: 'ignore' });
@@ -34,6 +39,7 @@ if (!cartella) {
     rmSync(DIST, { recursive: true, force: true });
     if (cera) renameSync(PRIMA, DIST);
     else execFileSync('node', ['build/costruisci.mjs'], { cwd: RADICE, stdio: 'ignore' });
+    if (contestoPrima) writeFileSync(CONTESTO, contestoPrima);
   }
 }
 

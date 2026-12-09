@@ -211,6 +211,26 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     controlla(`il Worker: una camicia costa ${nuovo} €`, o.x.ok && o.x.totale === euroNuovo * 100, JSON.stringify(o.x));
     const cod = await provaCodice(page);
     controlla('/api/codice risponde come prima (codice finto con minimo 90 €)', cod.ok && cod.codice?.minimo === 9000, JSON.stringify(cod));
+    // le condizioni di vendita dicono il prezzo nuovo (prima restavano quelle dei file: revisione del 2026-12-09)
+    controlla(`le condizioni di vendita dicono «${nuovo} € senza personalizzazioni»`, (await paginaCon(page, '/condizioni-di-vendita/', (x) => x.includes(`${nuovo} € senza personalizzazioni`) && !x.includes('80 € senza personalizzazioni'))).ok);
+
+    if (!tel) {
+      // azienda, un testo del configuratore e un prezzo salvati insieme: la pagina del configuratore li ha tutti e tre
+      // (revisione del 2026-12-09: un salvataggio non deve portarsi via quello di un'altra sezione)
+      const azienda = (await apiG(page, 'sito')).azienda;
+      const titolo = (await apiG(page, 'sito/testi')).pagine.find((p) => p.id === 'configuratore').testi.find((t) => t.id === 'configuratore:scheda.titolo');
+      const a = await apiG(page, 'sito/azienda', 'PUT', { ...azienda, via: 'Via delle Prove 1', cap: '80078', citta: 'Pozzuoli' });
+      const t = await apiG(page, 'sito/testi', 'PUT', { valori: { 'configuratore:scheda.titolo': 'Il titolo di prova' } });
+      controlla('azienda e testo salvati', a.ok && t.ok, JSON.stringify({ a, t }));
+      const tre = await paginaCon(page, '/camicie-su-misura/configuratore/', (x) => x.includes('Il titolo di prova') && x.includes('Via delle Prove 1'));
+      const imp = impostazioniDi(tre.html);
+      controlla('azienda, testo e prezzo insieme: la pagina del configuratore ha il titolo, la via (anche nel ritiro) e il prezzo nuovi',
+        tre.ok && !tre.html.includes('Viale del Toro') && /modo__dettaglio">Via delle Prove 1, Pozzuoli</.test(tre.html) && imp?.['configuratore.prezzi']?.base === euroNuovo,
+        `titolo ${tre.html.includes('Il titolo di prova')}, via vecchia ${tre.html.includes('Viale del Toro')}, base ${imp?.['configuratore.prezzi']?.base}`);
+      await apiG(page, 'sito/testi', 'PUT', { valori: { 'configuratore:scheda.titolo': titolo.partenza } });
+      await apiG(page, 'sito/azienda', 'PUT', azienda);
+      controlla('… rimessi com\'erano', (await paginaCon(page, '/camicie-su-misura/configuratore/', (x) => x.includes(titolo.partenza) && x.includes('Viale del Toro') && !x.includes('Via delle Prove'))).ok);
+    }
 
     // ---------------------------------------------------------------- personalizzazioni e colli
     await premi(page.getByRole('tab', { name: 'Personalizzazioni e colli' }), tel);
@@ -332,6 +352,7 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     await premi(finestra(page).getByRole('button', { name: 'Salva' }), tel);
     controlla('«Salvato»', /Salvato/.test(await avviso(page, /Salvato/)));
     controlla('la barra del sito dice −25% e la frase nuova', (await paginaCon(page, '/', (x) => /promo__sconto[^>]*>−25%/.test(x) && /25% di sconto/.test(x))).ok);
+    controlla('le condizioni di vendita dicono la promo con il 25%', (await paginaCon(page, '/condizioni-di-vendita/', (x) => x.includes('Promo Natale: fino al 6 gennaio 2027 compreso, con 5 camicie o più nello stesso ordine lo sconto è del 25%') && x.includes('per esempio 25% e 10% fanno 35%'))).ok);
     o = await ordine(page, { quantita: '5' });
     controlla(`5 camicie da ${nuovo} € con la promo −25%`, o.x.ok && o.x.totale === Math.round(euroNuovo * 5 * 75), JSON.stringify(o.x));
     // barra spenta: la promo vale, la barra no
@@ -357,6 +378,7 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     await avviso(page, /Salvato/);
     await page.waitForTimeout(300);
     controlla('… «Programmata»', /Programmata/.test(await page.textContent('.gc-stato')));
+    controlla('… le condizioni di vendita dicono da quando a quando', (await paginaCon(page, '/condizioni-di-vendita/', (x) => x.includes('Promo Prova: dal 1 marzo 2099 al 10 marzo 2099 compreso') && x.includes('quello per quantità o della Promo Prova') && !x.includes('Promo Natale:'))).ok);
     o = await ordine(page, { quantita: '5' });
     controlla('… prima del suo giorno vale lo sconto per quantità (−15% da 4)', o.x.ok && o.x.totale === Math.round(euroNuovo * 5 * 85), JSON.stringify(o.x));
     // spenta
@@ -367,17 +389,30 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     await avviso(page, /Salvato/);
     await page.waitForTimeout(300);
     controlla('promo spenta: «Spenta»', /Spenta/.test(await page.textContent('.gc-stato')));
+    controlla('… le condizioni di vendita non parlano più di promo', (await paginaCon(page, '/condizioni-di-vendita/', (x) => !/Promo (Prova|Natale):/.test(x) && x.includes('Lo sconto in percentuale di un codice si somma a quello per quantità: per esempio 20% e 10% fanno 30%.'))).ok);
     controlla('nessun errore nella console né file mancanti', !errori.length, errori.join(' | ').slice(0, 400));
 
     // ---------------------------------------------------------------- tutto com'era
     const pr = await apiG(page, 'configuratore/prezzi');
     const euro = new Set(pr.voci.filter((v) => v.tipo === 'euro').map((v) => v.nome));
     await apiG(page, 'configuratore/prezzi', 'PUT', Object.fromEntries(Object.entries(pr.predefiniti).map(([k, v]) => [k, euro.has(k) ? v / 100 : v])));
-    await apiG(page, 'configuratore/promo', 'PUT', { attiva: true, nome: 'Promo Natale', da: 5, sconto: 30, dal: '', al: '2027-01-06', barra: true,
-      etichetta: 'Promo Natale', testo: 'Ordina 5 camicie ed ottieni il 30% di sconto!', breve: 'su 5 camicie', scadenza: 'Fino al 6 gennaio', invito: 'Configura le tue camicie', invito_breve: 'Configura' });
+    const natale = { attiva: true, nome: 'Promo Natale', da: 5, sconto: 30, dal: '', al: '2027-01-06', barra: true,
+      etichetta: 'Promo Natale', testo: 'Ordina 5 camicie ed ottieni il 30% di sconto!', breve: 'su 5 camicie', scadenza: 'Fino al 6 gennaio', invito: 'Configura le tue camicie', invito_breve: 'Configura' };
+    // la frase breve lasciata vuota resta vuota, e il telefono mostra la frase intera (revisione del 2026-12-09)
+    await apiG(page, 'configuratore/promo', 'PUT', { ...natale, breve: '' });
+    controlla('frase breve vuota: resta vuota', (await apiG(page, 'configuratore/promo')).promo?.breve === '');
+    controlla('… e la barra del telefono mostra la frase intera', (await paginaCon(page, '/', (x) => x.includes('promo__frase-breve" aria-hidden="true">Ordina 5 camicie ed ottieni il 30% di sconto!<'))).ok);
+    await apiG(page, 'configuratore/promo', 'PUT', natale);
     o = await ordine(page, { quantita: '5' });
     controlla('rimesso com\'era: 5 camicie da 80 € con la Promo Natale = 280 €', o.x.ok && o.x.totale === 28000, JSON.stringify(o.x));
-    controlla('… e la barra dice di nuovo −30%', (await paginaCon(page, '/', (x) => /promo__sconto[^>]*>−30%/.test(x))).ok);
+    controlla('… e la barra dice di nuovo −30%', (await paginaCon(page, '/', (x) => /promo__sconto[^>]*>−30%/.test(x) && x.includes('promo__frase-breve" aria-hidden="true">su 5 camicie<'))).ok);
+    {
+      // … e le condizioni di vendita dicono di nuovo quelle del build, parola per parola
+      const testo = (x) => (x.match(/<main[\s\S]*<\/main>/) || [''])[0];
+      const build = testo(readFileSync(join(RADICE, 'dist/condizioni-di-vendita/index.html'), 'utf8'));
+      const cond = await paginaCon(page, '/condizioni-di-vendita/', (x) => testo(x) === build);
+      controlla('… e le condizioni di vendita sono di nuovo quelle del build', cond.ok && build.length > 1000);
+    }
     await contesto.close();
   }
   await browser.close();
