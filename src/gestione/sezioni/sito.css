@@ -1,4 +1,4 @@
-/* Backoffice, parte «sito»: gli stili delle sue schermate (src/gestione/sezioni/sito.js, testi.js, codici.js). */
+/* Backoffice, parte «sito»: gli stili delle sue schermate (src/gestione/sezioni/sito.js, testi.js «Pagine del sito», codici.js). */
 
 /* ------------------------------------------------------------------ prima e dopo (azienda) */
 
@@ -206,6 +206,165 @@
   margin: 0 0 10px;
 }
 
+/* ------------------------------------------------------------------ pagine del sito (testi.js) */
+
+/* l'avviso delle pagine legali */
+.g-testi-avviso {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(138, 90, 0, 0.08);
+  color: var(--giallo);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* «Come appare su Google»: un'imitazione del risultato, con i suoi colori */
+.g-google {
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bianco);
+  box-shadow: 0 0 0 1px var(--blu-filo);
+  font-family: Arial, system-ui, sans-serif;
+}
+
+.g-google p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.g-google__indirizzo {
+  color: #4d5156;
+  font-size: 13px;
+}
+
+.g-google__titolo {
+  margin-top: 4px !important;
+  color: #1a0dab;
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.g-google__descrizione {
+  margin-top: 4px !important;
+  color: #4d5156;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.g-sezione__testa {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.g-sezione__nota {
+  margin: -8px 0 12px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.g-sezione__posto[hidden] {
+  display: none;
+}
+
+/* i testi di una sezione: righe che si toccano */
+.g-testi {
+  display: grid;
+  margin: 0 -10px;
+  padding: 0;
+  list-style: none;
+}
+
+.g-testi > li + li {
+  border-top: 1px solid var(--blu-filo);
+}
+
+.g-testo {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 150ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .g-testo:hover {
+    background: var(--blu-velo);
+  }
+}
+
+.g-testo:active {
+  background: var(--blu-velo);
+}
+
+.g-testo:focus-visible {
+  outline: 2px solid var(--blu);
+  outline-offset: -2px;
+}
+
+.g-testo__nome {
+  color: var(--blu-tenue);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.g-testo__valore {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.g-testo__valore--vuoto {
+  color: var(--blu-tenue);
+  font-style: italic;
+}
+
+.g-testo__segni {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 2px;
+}
+
+.g-testo__anche {
+  color: var(--blu-tenue);
+  font-size: 12px;
+}
+
+/* la finestra di un testo */
+.g-testo__nota {
+  margin: 6px 0 0;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.g-testo__nota--giallo {
+  color: var(--giallo);
+}
+
+.g-campo textarea.g-riga-lunga.g-testo__casella--area {
+  min-height: 120px;
+}
+
+.g-testo__prova:not(:empty) {
+  margin-top: 12px;
+}
+
 /* ------------------------------------------------------------------ testi */
 
 .g-testi-riga {
@@ -322,6 +481,32 @@
 .g-domande__partenza {
   margin: 14px 0 0;
   font-size: 14px;
+}
+
+.g-domande__link {
+  margin: 4px 0 0;
+  color: var(--blu-tenue);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.g-domande__segni {
+  margin: 6px 0 0;
+}
+
+.g-domande__nessuna {
+  margin: 0;
+  color: var(--blu-tenue);
+}
+
+.g-domande__piede {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--blu-filo);
 }
 
 @media (max-width: 640px) {

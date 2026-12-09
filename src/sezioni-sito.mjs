@@ -192,7 +192,10 @@ export const PAGINE = [
   },
   {
     id: 'rivenditori', nome: 'Diventa rivenditore', indirizzo: '/diventa-rivenditore/', gruppo: 'pagine',
-    google: { parte: 'rivenditori', radici: ['meta', 'servizi'] },
+    google: {
+      parte: 'rivenditori', radici: ['meta', 'servizi'],
+      etichette: Object.fromEntries([0, 1, 2].flatMap((i) => [[`servizi.${i}.nome`, `Servizio ${i + 1} per Google: nome`], [`servizi.${i}.descrizione`, `Servizio ${i + 1} per Google: descrizione`]])),
+    },
     sezioni: [
       sezione({ id: 'eroe', nome: 'In cima', parte: 'rivenditori', radici: ['eroe'], facoltativi: ['eroe.sottotitolo'] }),
       sezione({

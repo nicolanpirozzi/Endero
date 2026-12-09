@@ -16,7 +16,7 @@
 //                                                    facoltativo, ancheIn, partenza, valore, salvato, cambiato, ricontrolla, daConfermare }
 //   PUT    /gestione/api/sito/testi                { valori: { <id>: 'testo' | null } }   (solo quelli dell'elenco; null o uguale alla
 //                                                  partenza: torna com'era)
-//   GET    /gestione/api/sito/domande              → { prezzo, pagine: [{ id, nome, indirizzo, voci, cambiate }] }
+//   GET    /gestione/api/sito/domande              → { prezzo, link: [{ href, nome }], pagine: [{ id, nome, indirizzo, voci, cambiate }] }
 //   PUT    /gestione/api/sito/domande/<pagina>     { voci: [{ domanda, risposta, link? }], prezzo }  (prezzo: quello letto con il GET;
 //                                                  voci vuote: la pagina non ha più domande frequenti)
 //   DELETE /gestione/api/sito/domande/<pagina>     (tornano quelle di partenza)
@@ -405,7 +405,7 @@ async function domande(r, id) {
   const conParentesi = (v) => /\[\[|\]\]/.test(`${v.domanda} ${v.risposta} ${v.link?.testo || ''}`);
   const daConfermare = (p, voci) => voci.map((v) => ({ ...v, daConfermare: conParentesi(v) }));
   if (metodo === 'GET' && !id) {
-    return json({ ok: true, prezzo, pagine: DOMANDE.map((p) => ({ id: p.id, nome: p.nome, indirizzo: p.indirizzo, voci: daConfermare(p.id, leggibili(attuali(p.id))), cambiate: cambiate(p.id) })) });
+    return json({ ok: true, prezzo, link: LINK_DOMANDE, pagine: DOMANDE.map((p) => ({ id: p.id, nome: p.nome, indirizzo: p.indirizzo, voci: daConfermare(p.id, leggibili(attuali(p.id))), cambiate: cambiate(p.id) })) });
   }
   const pagina = DOMANDE.find((p) => p.id === id);
   if (!pagina) return nonTrovato();
