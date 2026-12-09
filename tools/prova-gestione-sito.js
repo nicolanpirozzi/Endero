@@ -720,6 +720,24 @@ async function proveDomande(page, telefono) {
   controlla(`… e l'elenco del backoffice: «${await risposta()}»`, (await risposta()) === 'A partire da 90 €. IVA inclusa.');
   reg = await registro(page, 'sito');
   controlla('registro: la risposta cambiata, con il prezzo e senza il segnaposto', reg.some((x) => x.startsWith('Domande Su misura: cambiata la risposta')) && !reg.some((x) => x.includes('{prezzo}')), reg.slice(0, 3).join(' | '));
+  // riscritta senza «A partire da 90 €» la cifra non seguirebbe più il prezzo: si chiede prima, e «Torna a scrivere» non salva
+  await page.locator('.g-domande__voce', { hasText: QUANTO }).getByRole('button', { name: 'Cambia' }).click();
+  f = finestra(page);
+  await f.waitFor();
+  await casella(f, 'Risposta').fill('Costa 90 €, IVA inclusa.');
+  await f.locator('button[type=submit]').click();
+  const chiede = page.locator('dialog.g-dialogo[open]', { hasText: 'Il prezzo non seguirà più quello della camicia.' });
+  controlla('risposta riscritta con «Costa 90 €»: «Il prezzo non seguirà più quello della camicia.»', await chiede.waitFor({ timeout: 4000 }).then(() => true, () => false)
+    && (await chiede.textContent()).includes('A partire da 90 €'));
+  await chiede.getByRole('button', { name: 'Torna a scrivere' }).click();
+  await page.waitForTimeout(400);
+  controlla('… «Torna a scrivere»: la finestra resta, la frase sotto la risposta, niente salvato', await f.isVisible()
+    && /A partire da 90 €/.test(await f.locator('.g-campo__errore:not([hidden])').first().textContent().catch(() => ''))
+    && (await apiJson(page, 'GET', 'sito/domande')).pagine.find((p) => p.id === 'su-misura').voci.some((v) => v.risposta === 'A partire da 90 €. IVA inclusa.'));
+  await casella(f, 'Risposta').fill('A partire da 90 €. IVA inclusa.');
+  await f.locator('button[type=submit]').click();
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  controlla('… riscritta con «A partire da 90 €»: si salva senza chiedere', !(await f.isVisible()) && !(await chiede.isVisible()));
   // la pagina delle domande aperta da prima che il prezzo cambi (revisione del codice, 2026-12-09): spostando una domanda
   // torna la cifra vecchia, che deve restare prezzo e non diventare testo fisso
   const prezzoDaApi = async (base) => {

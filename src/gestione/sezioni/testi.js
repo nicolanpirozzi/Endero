@@ -137,6 +137,13 @@ async function domande(dove, id, segnale) {
     prezzo = d.prezzo;
   } catch (e) { errore(e); return; }
   if (!pagina) { metti(corpo, testa('Domande frequenti', { indietro: 'testi' }), vuoto('Questa pagina non ha domande frequenti.')); return; }
+  // vero se la risposta (come la mostra il Worker) ha il prezzo che segue quello della camicia: «A partire da <prezzo> €»,
+  // la stessa regola di conSegnaposto (worker/gestione/applica-configuratore.mjs)
+  const segue = (t) => {
+    if (!Number.isInteger(prezzo) || prezzo <= 0) return false;
+    const cifre = [String(prezzo), prezzo.toLocaleString('it-IT', { useGrouping: 'always' })].map((x) => x.replace('.', '\\.'));
+    return new RegExp(`a partire da\\s+(${cifre.join('|')})(?=\\s*(€|euro\\b))`, 'i').test(String(t || ''));
+  };
   let voci = pagina.voci;
   let cambiate = pagina.cambiate;
   let occupato = false;
@@ -172,13 +179,20 @@ async function domande(dove, id, segnale) {
     const v = i === null ? {} : voci[i];
     const m = modulo([
       { nome: 'domanda', etichetta: 'Domanda', tipo: 'area', righe: 1, obbligatorio: true, max: 200, largo: true },
-      { nome: 'risposta', etichetta: 'Risposta', tipo: 'area', obbligatorio: true, max: 1000, righe: 6 },
+      { nome: 'risposta', etichetta: 'Risposta', tipo: 'area', obbligatorio: true, max: 1000, righe: 6,
+        aiuto: prezzo && id !== 'rivenditori' ? `Scrivi «A partire da ${prezzo} €» e il prezzo seguirà quello della camicia.` : null },
     ], v, {
       scritta: i === null ? 'Aggiungi' : 'Salva', dopo: SALVATO,
       async salva(x) {
         const voce = { domanda: x.domanda, risposta: x.risposta, ...(v.link ? { link: v.link } : {}) };
         const nuove = i === null ? [...voci, voce] : voci.map((w, k) => (k === i ? voce : w));
         const posto = i === null ? nuove.length - 1 : i;
+        // riscritta senza «A partire da <prezzo> €», la cifra non seguirebbe più il prezzo della camicia (revisione del
+        // codice, 2026-12-09): si chiede, senza bloccare (una risposta può nominare altre cifre)
+        if (i !== null && segue(v.risposta) && !segue(x.risposta)
+          && !(await conferma('Il prezzo non seguirà più quello della camicia.', { si: 'Salva lo stesso', no: 'Torna a scrivere', pericolo: false, dettaglio: `Per farlo seguire scrivi «A partire da ${prezzo} €».` }))) {
+          throw new ErroreApi(`Per far seguire il prezzo scrivi «A partire da ${prezzo} €».`, 0, 'risposta');
+        }
         try {
           if (occupato) throw new ErroreApi('Un attimo: sto ancora salvando.', 0);
           occupato = true;
@@ -195,9 +209,7 @@ async function domande(dove, id, segnale) {
     });
     rigaLunga(m.caselle.get('domanda').casella);
     const f = finestra(i === null ? 'Nuova domanda' : 'Cambia la domanda', h('div', {},
-      m.el,
-      prezzo && id !== 'rivenditori' ? h('p', { class: 'g-campo__aiuto' }, `Scrivi «A partire da ${prezzo} €» e il prezzo seguirà quello della camicia.`) : null,
-      v.link ? h('p', { class: 'g-campo__aiuto' }, `Sotto la risposta resta il link «${v.link.testo}».`) : null), { larga: true });
+      m.el, v.link ? h('p', { class: 'g-campo__aiuto' }, `Sotto la risposta resta il link «${v.link.testo}».`) : null), { larga: true });
     m.caselle.get('domanda').casella.focus();
   };
   const partenza = async () => {
