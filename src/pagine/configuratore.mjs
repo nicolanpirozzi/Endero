@@ -454,7 +454,7 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
 ${finestraMisure(S.misure.come_misurare)}
 ${finestraTessuti(S.finestra_tessuti, tessuti)}
 ${finestraColori(S.finestra_colori, S.colori_filo)}
-${c.domande ? `<div class="corpo configura__sotto">
+${c.domande?.voci?.length ? `<div class="corpo configura__sotto">
   ${domande(c.domande, { gruppo: '' })}
 </div>` : ''}
 </main>`;
@@ -469,7 +469,7 @@ ${c.domande ? `<div class="corpo configura__sotto">
         url: `${sito.dominio}/camicie-su-misura/configuratore/`, provider: { '@id': `${sito.dominio}/#sede` },
       },
       // le domande sotto il riquadro, anche per Google
-      ...(c.domande ? [{
+      ...(c.domande?.voci?.length ? [{
         '@context': 'https://schema.org', '@type': 'FAQPage',
         mainEntity: c.domande.voci.map((v) => ({ '@type': 'Question', name: v.domanda, acceptedAnswer: { '@type': 'Answer', text: v.risposta } })),
       }] : []),

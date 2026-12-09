@@ -689,7 +689,7 @@ function etichetteUguali() {
     const testo = await page.textContent('.g-schermata');
     controlla(`richiesta di ${caso.richiesta}: i dati del modulo`, formato === 'computer' ? /Città/.test(testo) && /Salerno/.test(testo) && /Negozio o brand/.test(testo) : /Giorno preferito/.test(testo) && /Pomeriggio/.test(testo), testo.slice(0, 300));
     const contatti = await page.$$eval('.go-contatti a', (a) => a.map((x) => x.textContent));
-    const pagina = formato === 'computer' ? 'Rivenditori' : 'Su misura';
+    const pagina = formato === 'computer' ? 'Diventa rivenditore' : 'Su misura'; // (i nomi di «Pagine del sito»)
     controlla(`richiesta: «Mandata dalla pagina ${pagina}», «Da dove scrive Italia», niente indirizzi né «Collegato da»`, testo.includes(`Mandata dalla pagina${pagina}`) && testo.includes('Da dove scriveItalia') && !/Collegato da|Pagina del sito|\/camicie-su-misura\/|\/diventa-rivenditore\//.test(testo), testo.slice(-200));
     controlla('richiesta: il segnaposto delle note parla della richiesta', /chi segue la richiesta/.test(await page.getAttribute('.go-note__nuova textarea', 'placeholder')));
     controlla(`richiesta: tasti per rispondere (${contatti.join(', ')})`, formato === 'computer' ? contatti.join() === 'WhatsApp,Chiama,Email' : contatti.join() === 'WhatsApp,Chiama');

@@ -1,5 +1,5 @@
 // Il telaio di ogni pagina: intestazione HTML, testata, piè di pagina, pillola fissa.
-import { esc, t, piano, logo, foglioSimboli, icona } from './base.mjs';
+import { esc, t, piano, logo, foglioSimboli, icona, nascosta } from './base.mjs';
 
 /**
  * La testata, uguale in tutte le pagine: scritta a sinistra; a destra Collezione e Rivenditori (solo su computer),
@@ -104,6 +104,8 @@ export function menu(sito, percorso = "") {
 }
 
 export function pillolaFissa(sito) {
+  // (si può nascondere dal backoffice: «Tutte le pagine · Tasto WhatsApp»)
+  if (nascosta(sito, 'tutte:whatsapp')) return '';
   return `<a class="pillola pillola--blu pillola-fissa" data-pillola-fissa href="${esc(sito.contatti.whatsapp_link)}" target="_blank" rel="noopener">${esc(sito.pillola_fissa)}</a>`;
 }
 

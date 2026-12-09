@@ -122,12 +122,23 @@ async function provaKit(browser) {
     const toccaFuori = () => (telefono ? page.touchscreen.tap(opzioni.viewport.width / 2, 12) : fuori());
     if (!sessione) { azzeraContoRete(); await entra(page); sessione = await contesto.storageState(); } else await page.goto(`${BASE}/gestione/`, { waitUntil: 'networkidle' });
     controlla(`${formato}: dentro`, await page.isVisible('.g-guscio'));
-    // un testo della pagina iniziale, da cambiare di una lettera (e poi rimettere com'era)
-    const testo = page.locator('.g-testi-campo textarea, .g-testi-campo input').first();
-    await page.goto(`${BASE}/gestione/#/testi/home`);
-    await testo.waitFor();
+    // un testo della pagina iniziale, da cambiare di una lettera (e poi rimettere com'era): si tocca la sua riga e si
+    // scrive nella finestra che si apre
+    const rigaTesto = page.locator('section.g-sezione:not([data-sezione="google"]) button.g-testo').first();
+    const testo = page.locator('dialog.g-finestra[open] .g-testo__modulo textarea');
+    const salvaTesto = page.locator('dialog.g-finestra[open] .g-testo__modulo button[type=submit]');
+    const xTesto = page.locator('dialog.g-finestra[open]', { has: page.locator('.g-testo__modulo') }).locator('.g-x');
+    const apriTesto = async () => {
+      await page.goto(`${BASE}/gestione/#/testi/home`);
+      await rigaTesto.waitFor();
+      await tocca(rigaTesto);
+      await testo.waitFor();
+    };
+    await apriTesto();
     const primaTesto = await testo.inputValue();
     const nuovoTesto = primaTesto.slice(0, -1) + (primaTesto.endsWith('.') ? '!' : '.');
+    await tocca(xTesto);
+    await testo.waitFor({ state: 'detached' });
     // ogni parte va avanti anche se quella prima si è fermata a metà (finestre e domande rimaste aperte si chiudono)
     const parte = async (nome, prove) => {
       try { await prove(); } catch (e) { controlla(`${formato}: ${nome}: la prova arriva in fondo`, false, String(e?.message || e).split('\n')[0]); }
@@ -177,16 +188,28 @@ async function provaKit(browser) {
       await page.waitForTimeout(500);
       await tocca(page.locator('.g-filtro', { hasText: 'Tessuti' }));
       controlla(`${formato}: dopo «Salva» niente domanda`, !(await chiede()) && (await hash()) === '#/configuratore/tessuti');
-      // «‹ Indietro» di una schermata con un modulo toccato
-      await page.goto(`${BASE}/gestione/#/testi/home`);
-      await testo.waitFor();
-      await tocca(testo);
-      await testo.fill(nuovoTesto);
+      // «‹ Indietro» di una schermata con un modulo toccato (la scheda di un prodotto)
+      await page.goto(`${BASE}/gestione/#/prodotti/dolcevita-trecce-blu-notte`);
+      const titolo = page.locator('.g-modulo textarea').first();
+      await titolo.waitFor();
+      await tocca(titolo);
+      await titolo.fill(`${await titolo.inputValue()} prova`);
       await tocca(page.locator('.g-indietro'));
       controlla(`${formato}: «‹ Indietro» chiede prima`, await chiede());
       await rispondi('Esci');
       await page.waitForTimeout(300);
-      controlla(`${formato}: … «Esci» torna all'elenco dei testi`, (await hash()) === '#/testi');
+      controlla(`${formato}: … «Esci» torna all'elenco dei prodotti`, (await hash()) === '#/prodotti');
+      // la finestra di un testo, con qualcosa di scritto: la X chiede prima, «Esci» la chiude senza salvare
+      await apriTesto();
+      await testo.fill(nuovoTesto);
+      await tocca(xTesto);
+      controlla(`${formato}: la X della finestra di un testo cambiato chiede prima`, await chiede());
+      await rispondi('Esci');
+      await page.waitForTimeout(300);
+      await tocca(rigaTesto);
+      await testo.waitFor();
+      controlla(`${formato}: … «Esci» la chiude e il testo è quello di prima`, (await testo.inputValue()) === primaTesto && (await hash()) === '#/testi/home', await testo.inputValue());
+      await tocca(xTesto);
 
     });
     await parte('finestre', async () => {
@@ -344,7 +367,7 @@ async function provaKit(browser) {
       if (telefono) {
         const strette = [];
         let viste = 0;
-        for (const [schermata, sel] of [['ordini', '.g-filtro, .g-tasto--piccolo, .g-barra__voce'], ['prodotti/categorie', '.c-freccia, .g-interruttore, .g-indietro, .g-tasto--piccolo'], ['configuratore/tessuti', '.g-interruttore, .g-filtro'], ['testi/home', '.g-indietro']]) {
+        for (const [schermata, sel] of [['ordini', '.g-filtro, .g-tasto--piccolo, .g-barra__voce'], ['prodotti/categorie', '.c-freccia, .g-interruttore, .g-indietro, .g-tasto--piccolo'], ['configuratore/tessuti', '.g-interruttore, .g-filtro'], ['testi/home', '.g-indietro, .g-testo']]) {
           await page.goto(`${BASE}/gestione/#/${schermata}`);
           await page.waitForTimeout(700);
           const r = await page.evaluate(areeStrette, sel);
@@ -379,18 +402,19 @@ async function provaKit(browser) {
       await tocca(nonCaricato.getByRole('button', { name: 'Riprova' }));
       await page.locator('.g-elenco__voce').first().waitFor({ timeout: 4000 }).catch(() => {});
       controlla(`${formato}: … «Riprova» la carica`, !(await nonCaricato.count()) && (await page.locator('.g-elenco__voce').count()) > 0);
-      await page.goto(`${BASE}/gestione/#/testi/home`);
-      await testo.waitFor();
+      await apriTesto();
       await testo.fill(nuovoTesto);
       await page.route('**/gestione/api/sito/testi', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
-      await tocca(page.locator('.g-modulo button[type=submit]'));
+      await tocca(salvaTesto);
       await page.locator('.g-avviso--errore').first().waitFor({ timeout: 3000 }).catch(() => {});
       const rosso = await page.locator('.g-avviso--errore').count(), quando = Date.now();
       await page.unroute('**/gestione/api/sito/testi');
       await page.waitForTimeout(600);
-      await tocca(page.locator('.g-indietro'));
+      // (la finestra resta aperta con ciò che è scritto: si chiude con la X, «Esci», e si torna all'elenco)
+      await tocca(xTesto);
       await chiede();
       await rispondi('Esci');
+      await tocca(page.locator('.g-indietro'));
       await page.waitForTimeout(300);
       // (entro i 5 secondi in cui l'avviso resterebbe da solo)
       const dopo = Date.now() - quando;
@@ -399,39 +423,45 @@ async function provaKit(browser) {
     });
     await parte('sessione finita', async () => {
       // 8 · la sessione finisce mentre si salva: ciò che è scritto non si perde
-      await page.goto(`${BASE}/gestione/#/testi/home`);
-      await testo.waitFor();
-      await tocca(testo);
+      await apriTesto();
       await testo.fill(nuovoTesto);
       await aspettaIlMinuto();
       await contesto.clearCookies();
       const prima = leggiCodice();
-      await tocca(page.locator('.g-modulo button[type=submit]'));
+      await tocca(salvaTesto);
       chiestoAlle = Date.now();
       const rientra = page.locator('dialog.g-finestra[open] #rientra-codice');
       await rientra.waitFor({ timeout: 4000 }).catch(() => {});
       controlla(`${formato}: sessione finita mentre si salva: si entra di nuovo in una finestra, sopra la schermata`, (await rientra.count()) === 1 && !(await page.isVisible('#accesso-email')));
       const c = await codice(prima);
-      await tocca(finestra.getByRole('button', { name: 'Chiudi' }));
+      await tocca(page.locator('dialog.g-finestra[open]:has(#rientra-codice) .g-x'));
       await page.locator('.g-avviso--errore', { hasText: 'Non salvato: entra di nuovo e premi Salva.' }).waitFor({ timeout: 3000 }).catch(() => {});
       controlla(`${formato}: chiusa la finestra: «Non salvato: entra di nuovo e premi Salva.», e ciò che è scritto resta`,
         (await page.locator('.g-avviso--errore', { hasText: 'Non salvato: entra di nuovo e premi Salva.' }).count()) > 0 && (await testo.inputValue()) === nuovoTesto && (await hash()) === '#/testi/home');
-      await tocca(page.locator('.g-modulo button[type=submit]'));
+      await tocca(salvaTesto);
       await rientra.waitFor({ timeout: 4000 }).catch(() => {});
       await tocca(rientra);
       await page.keyboard.type(c || '000000');
       await page.locator('.g-avviso--ok', { hasText: 'Salvato' }).waitFor({ timeout: 6000 }).catch(() => {});
       controlla(`${formato}: … con il codice si entra e il salvataggio riparte da solo`, !(await finestra.count()) && (await page.locator('.g-avviso--ok', { hasText: 'Salvato' }).count()) > 0);
       await page.reload({ waitUntil: 'networkidle' });
+      await rigaTesto.waitFor();
+      await tocca(rigaTesto);
       await testo.waitFor();
       controlla(`${formato}: … ricaricando c'è il testo nuovo`, (await testo.inputValue()) === nuovoTesto);
-      await testo.fill(primaTesto);
-      await tocca(page.locator('.g-modulo button[type=submit]'));
+      // (si rimette com'era: «Torna al testo di partenza» e Salva)
+      await tocca(page.locator('dialog.g-finestra[open] .g-testi-torna'));
+      await tocca(salvaTesto);
       await page.locator('.g-avviso--ok', { hasText: 'Salvato' }).waitFor({ timeout: 4000 }).catch(() => {});
+      await testo.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
+      // (la riga si rifà quando la pagina ha riletto i testi, un attimo dopo che la finestra si è chiusa)
+      await page.waitForFunction((v) => document.querySelector('section.g-sezione:not([data-sezione="google"]) button.g-testo .g-testo__valore')?.textContent.trim() === v, primaTesto.trim(), { timeout: 4000 }).catch(() => {});
+      controlla(`${formato}: … e «Torna al testo di partenza» lo rimette com'era`, (await rigaTesto.locator('.g-testo__valore').textContent()).trim() === primaTesto.trim(), await rigaTesto.locator('.g-testo__valore').textContent());
 
     });
     await parte('chiudere la scheda', async () => {
       // 3 · ricaricare o chiudere la scheda con un modulo toccato: la domanda del browser
+      await apriTesto();
       await testo.fill(nuovoTesto);
       let chiesto = '';
       page.once('dialog', (d) => { chiesto = d.type(); d.accept(); });

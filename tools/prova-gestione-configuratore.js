@@ -231,7 +231,7 @@ function riservatoBanco(valore) {
       // azienda, un testo del configuratore e un prezzo salvati insieme: la pagina del configuratore li ha tutti e tre
       // (revisione del 2026-12-09: un salvataggio non deve portarsi via quello di un'altra sezione)
       const azienda = (await apiG(page, 'sito')).azienda;
-      const titolo = (await apiG(page, 'sito/testi')).pagine.find((p) => p.id === 'configuratore').testi.find((t) => t.id === 'configuratore:scheda.titolo');
+      const titolo = (await apiG(page, 'sito/testi/configuratore')).pagina.sezioni.flatMap((s) => s.testi).find((t) => t.id === 'configuratore:scheda.titolo');
       const a = await apiG(page, 'sito/azienda', 'PUT', { ...azienda, via: 'Via delle Prove 1', cap: '80078', citta: 'Pozzuoli' });
       const t = await apiG(page, 'sito/testi', 'PUT', { valori: { 'configuratore:scheda.titolo': 'Il titolo di prova' } });
       controlla('azienda e testo salvati', a.ok && t.ok, JSON.stringify({ a, t }));
@@ -240,7 +240,7 @@ function riservatoBanco(valore) {
       controlla('azienda, testo e prezzo insieme: la pagina del configuratore ha il titolo, la via (anche nel ritiro) e il prezzo nuovi',
         tre.ok && !tre.html.includes('Viale del Toro') && /modo__dettaglio">Via delle Prove 1, Pozzuoli</.test(tre.html) && imp?.['configuratore.prezzi']?.base === euroNuovo,
         `titolo ${tre.html.includes('Il titolo di prova')}, via vecchia ${tre.html.includes('Viale del Toro')}, base ${imp?.['configuratore.prezzi']?.base}`);
-      await apiG(page, 'sito/testi', 'PUT', { valori: { 'configuratore:scheda.titolo': titolo.partenza } });
+      await apiG(page, 'sito/testi', 'PUT', { valori: { 'configuratore:scheda.titolo': null } });
       await apiG(page, 'sito/azienda', 'PUT', azienda);
       controlla('… rimessi com\'erano', (await paginaCon(page, '/camicie-su-misura/configuratore/', (x) => x.includes(titolo.partenza) && x.includes('Viale del Toro') && !x.includes('Via delle Prove'))).ok);
     }

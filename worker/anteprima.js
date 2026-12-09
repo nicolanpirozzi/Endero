@@ -12,6 +12,7 @@ import { apiGestione, intestazioniGestione } from './gestione/index.mjs';
 import { puliziaAccessi } from './gestione/accesso.mjs';
 import { paginaDinamica } from './pagine.mjs';
 import { fotoCaricata, mappaDelSito } from './gestione/catalogo.mjs';
+import { fotoSezione } from './gestione/foto-sezioni.mjs';
 import { destinazione } from './reindirizzamenti.mjs';
 // il servizio di posta per il sito di prova del backoffice (worker/posta.mjs): solo per gli altri Worker, mai da internet
 export { Posta } from './posta.mjs';
@@ -118,7 +119,8 @@ export default {
     if (inGestione && !env.DB) return new Response('Pagina non trovata', { status: 404, headers: { 'X-Robots-Tag': 'noindex, nofollow' } });
     // le foto caricate dal backoffice, dall'archivio FOTO (worker/gestione/catalogo.mjs): non cambiano mai, ma una foto
     // tolta non deve restare nei browser per un anno: al più un giorno (revisione del 2026-12-09)
-    const foto = await fotoCaricata(request, env);
+    // (e quelle dei riquadri delle sezioni, worker/gestione/foto-sezioni.mjs: stesso trattamento)
+    const foto = (await fotoCaricata(request, env)) || (await fotoSezione(request, env));
     if (foto) {
       const r = conIntestazioni(foto, url.pathname);
       r.headers.set('Cache-Control', 'public, max-age=86400');

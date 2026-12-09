@@ -1,6 +1,6 @@
 // Pagina /collezione/: il lookbook, cioè le foto vere dei capi divise per tipo, e sotto (quando arriveranno con
 // nome e prezzo in contenuti/it/prodotti.json) i capi, ognuno con la sua pagina. Niente carrello: si chiede su WhatsApp.
-import { esc, t, piano, attesa, fotoIntera, fotoGrande, icona, euro, indirizzoCapo, indirizzoCategoria } from '../parti/base.mjs';
+import { esc, t, piano, attesa, fotoIntera, fotoGrande, icona, euro, indirizzoCapo, indirizzoCategoria, nascosta } from '../parti/base.mjs';
 import { accorcia } from '../catalogo.mjs';
 import { pagina, briciola } from '../parti/telaio.mjs';
 import { eroePagina, intesta, datiBase, datiLook, datiVisore, visore, larga } from '../parti/sezioni.mjs';
@@ -83,9 +83,9 @@ export default function paginaCollezione({ sito, testi: c, prodotti, risorse, an
       ${prodotti.map((p) => schedaCapo(p, sito)).join('\n      ')}
       </ul>
     </section>` : ''}
-    <section class="sezione">
+    ${nascosta(sito, 'collezione:invito') ? '' : `<section class="sezione">
       ${intesta(c.invito)}
-    </section>
+    </section>`}
   </div>
 </main>`;
   const d = sito.dominio;
@@ -133,9 +133,9 @@ export function paginaCategoria({ sito, testi: c, tipo, risorse, anteprima }) {
       </ul>
     </section>
     ${visore(l.visore, sito, look.length)}
-    <section class="sezione">
+    ${nascosta(sito, 'collezione:invito') ? '' : `<section class="sezione">
       ${intesta(c.invito)}
-    </section>
+    </section>`}
   </div>
 </main>`;
   const d = sito.dominio;

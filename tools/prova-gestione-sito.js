@@ -1,5 +1,5 @@
 // Prova la parte «sito» del backoffice sul banco (tools/gestione-banco.mjs): Azienda e orari (azienda, orari, chiusure),
-// Testi e domande (testi delle pagine, domande frequenti), Codici sconto. Con i gesti veri, su computer (1366×800) e
+// Pagine del sito (testi delle pagine, domande frequenti), Codici sconto. Con i gesti veri, su computer (1366×800) e
 // iPhone 14: ogni schermata, i casi sbagliati (campo vuoto, numero assurdo, doppio clic su Salva) e che il sito
 // pubblico cambia davvero dopo Salva. Alla fine rimette il banco com'era (azienda, orari, testi, domande).
 //
@@ -437,100 +437,111 @@ async function proveChiusure(page, telefono) {
   controlla('registro: aggiunta, cambiata, tolta', reg.some((x) => x.startsWith('Chiusura aggiunta: Chiusi dal')) && reg.some((x) => x.startsWith('Chiusura cambiata:')) && reg.some((x) => x.startsWith('Chiusura tolta:')), reg.slice(0, 4).join(' | '));
 }
 
-// ------------------------------------------------------------------ testi
+// ------------------------------------------------------------------ pagine del sito (testi)
+// (tutti i testi insieme, «Tutte le pagine», le legali, i controlli e il testo da ricontrollare: tools/prova-gestione-testi.js)
 
-const LEGALI = { privacy: '/privacy/', cookie: '/cookie/', condizioni: '/condizioni-di-vendita/' };
-function dovesiVede(pagina, t) {
-  if (pagina.id === 'legali') return LEGALI[t.id.split(':')[1].split('.')[0]];
-  return pagina.indirizzo;
+const riga = (page, id) => page.locator(`.g-testo[data-testo="${id}"]`);
+// (come il Worker accorcia i testi nel registro)
+const breve = (s, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** Tocca la riga di un testo e aspetta la sua finestra. */
+async function apriTesto(page, id, telefono) {
+  // (dopo un salvataggio la pagina rilegge i testi e rifà le righe: una riga presa un attimo prima può sparire)
+  for (let i = 0; ; i++) {
+    try {
+      await riga(page, id).scrollIntoViewIfNeeded();
+      await premi(riga(page, id), telefono);
+      break;
+    } catch (e) { if (i >= 2 || !/not attached|detached/i.test(String(e?.message))) throw e; await page.waitForTimeout(300); }
+  }
+  await finestra(page).waitFor();
+  return finestra(page);
 }
-function finto(t, n) {
-  const segno = `Zeta${n}x`;
-  if (t.tipo === 'google_titolo') return `Prova ${segno} · Endero`;
-  if (t.tipo === 'google_descrizione') return `Descrizione di prova ${segno} per vedere che il testo arriva davvero sulla pagina giusta del sito.`;
-  return `Testo ${segno}`;
-}
+const errDi = async (f) => ((await f.locator('.g-campo__errore:not([hidden])').first().textContent({ timeout: 2000 }).catch(() => '')) || '').trim();
 
 async function proveTesti(page, telefono) {
-  console.log('\ntesti');
+  console.log('\npagine del sito');
   await page.goto(`${BASE}/gestione/#/testi`);
   await page.locator('.g-elenco__voce').first().waitFor();
+  const indice = await apiJson(page, 'GET', 'sito/testi');
   const schede = await page.locator('.g-scheda__titolo').allTextContents();
-  const voci = await page.locator('.g-elenco__titolo').allTextContents();
-  controlla('indice: testi delle pagine e domande frequenti', schede.join('|') === 'Testi delle pagine|Domande frequenti' && voci.length === 11, voci.join('|'));
+  controlla('indice: le pagine per gruppi', schede.join('|') === 'Le pagine|Parti comuni|Pagine di servizio|Pagine legali' && (await page.locator('.g-elenco__voce').count()) === indice.pagine.length, schede.join('|'));
   controlla('nessuna striscia di lato', await senzaStriscia(page));
   await premi(page.locator('.g-elenco__voce', { hasText: 'Pagina iniziale' }).first().locator('a'), telefono);
-  await page.locator('.g-testi-campo').first().waitFor();
-  const { pagine } = await apiJson(page, 'GET', 'sito/testi');
-  const home = pagine.find((p) => p.id === 'home');
-  controlla(`Pagina iniziale: ${home.testi.length} testi, ognuno con il contatore`, (await page.locator('.g-testi-campo').count()) === home.testi.length && (await page.locator('.g-testi-conta').count()) === home.testi.length);
+  await page.locator('.g-testo').first().waitFor();
+  const home = (await apiJson(page, 'GET', 'sito/testi/home')).pagina;
+  const testi = [...home.google, ...home.sezioni.flatMap((s) => s.testi)];
+  controlla(`Pagina iniziale: ${testi.length} testi, una riga ciascuno`, (await page.locator('.g-testo').count()) === testi.length);
   controlla('«Apri la pagina» porta alla pagina', (await page.getByRole('link', { name: /Apri la pagina/ }).getAttribute('href')) === '/');
-  const titolo = casella(page.locator('.g-modulo'), 'Titolo su Google');
-  const descrizione = casella(page.locator('.g-modulo'), 'Descrizione su Google');
-  const salva = page.locator('.g-modulo button[type=submit]');
-  const partenza = home.testi.find((t) => t.id === 'home:meta.titolo').valore;
-  controlla(`il titolo di adesso: «${partenza}», contatore ${await campo(page, 'Titolo su Google').locator('.g-testi-conta').textContent()}`, (await titolo.inputValue()) === partenza);
+  const t = home.google.find((x) => x.id === 'home:meta.titolo');
+  const partenza = t.valore;
+  let f = await apriTesto(page, t.id, telefono);
+  const titolo = f.locator('textarea');
+  const salva = f.locator('button[type=submit]');
+  controlla(`il titolo di adesso: «${partenza}», contatore ${await f.locator('.g-testi-conta').textContent()}`, (await titolo.inputValue()) === partenza);
   // il titolo in una casella che va a capo e cresce: lungo, si rilegge intero; Invio salva e non va a capo
   await titolo.fill('Camicie su misura e abbigliamento uomo, un titolo lungo per rileggerlo tutto · Endero');
-  const misura = await titolo.evaluate((t) => ({ tag: t.tagName, intera: t.scrollHeight <= t.clientHeight + 1, alta: t.clientHeight }));
+  const misura = await titolo.evaluate((x) => ({ tag: x.tagName, intera: x.scrollHeight <= x.clientHeight + 1, alta: x.clientHeight }));
   controlla(`Titolo su Google: una casella che va a capo e si legge intera (${misura.alta} px)`, misura.tag === 'TEXTAREA' && misura.intera && (!telefono || misura.alta > 60));
   await titolo.press('End');
   await titolo.press('Enter');
-  controlla('Invio nel titolo: niente a capo, prova a salvare (troppo lungo: lo dice)', !(await titolo.inputValue()).includes('\n') && /Al più 60/.test(await sbaglio(page, 'Titolo su Google')));
-  await titolo.fill(partenza);
+  controlla('Invio nel titolo: niente a capo, prova a salvare (troppo lungo: lo dice)', !(await titolo.inputValue()).includes('\n') && /Al più 60/.test(await errDi(f)));
 
   // casi sbagliati
   await titolo.fill('x'.repeat(61) + ' Endero');
-  controlla('troppo lungo: il contatore diventa rosso', await campo(page, 'Titolo su Google').locator('.g-testi-conta--fuori').isVisible());
+  controlla('troppo lungo: il contatore diventa rosso', await f.locator('.g-testi-conta--fuori').isVisible());
   await premi(salva, telefono);
-  controlla(`troppo lungo: «${await sbaglio(page, 'Titolo su Google')}»`, /Al più 60/.test(await sbaglio(page, 'Titolo su Google')));
+  controlla(`troppo lungo: «${await errDi(f)}»`, /Al più 60/.test(await errDi(f)));
   await titolo.fill('');
   await premi(salva, telefono);
-  controlla('vuoto: «Da riempire.»', (await sbaglio(page, 'Titolo su Google')) === 'Da riempire.');
+  controlla('vuoto: «Da riempire.»', (await errDi(f)) === 'Da riempire.');
   await titolo.fill('Camicie su misura di prova');
   await premi(salva, telefono);
-  await page.waitForTimeout(500);
-  controlla(`senza «Endero»: «${await sbaglio(page, 'Titolo su Google')}»`, /Endero/.test(await sbaglio(page, 'Titolo su Google')));
+  controlla(`senza «Endero»: «${await errDi(f)}»`, /Endero/.test(await errDi(f)));
   await titolo.fill('<b>Endero</b> prova');
   await premi(salva, telefono);
-  controlla('con < >: rifiutato', /senza < e >/.test(await sbaglio(page, 'Titolo su Google')));
-  await titolo.fill(partenza);
-  await descrizione.fill('Troppo corta');
-  await premi(salva, telefono);
-  controlla(`descrizione troppo corta: «${await sbaglio(page, 'Descrizione su Google')}»`, /Almeno 70/.test(await sbaglio(page, 'Descrizione su Google')));
-  await premi(campo(page, 'Descrizione su Google').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
-  controlla('«Torna al testo di partenza» rimette il testo', (await descrizione.inputValue()) === home.testi.find((t) => t.id === 'home:meta.descrizione').partenza);
-  // un titolo uguale a quello di un'altra pagina
-  const altro = pagine.find((p) => p.id === 'su-misura').testi.find((t) => t.id === 'su-misura:meta.titolo').valore;
+  controlla('con < >: rifiutato', /senza < e >/.test(await errDi(f)));
+  // un titolo uguale a quello di un'altra pagina (lo dice il Worker)
+  const altro = (await apiJson(page, 'GET', 'sito/testi/su-misura')).pagina.google.find((x) => x.id === 'su-misura:meta.titolo').valore;
   await titolo.fill(altro);
   await premi(salva, telefono);
   await page.waitForTimeout(500);
-  controlla(`un titolo che c'è già: «${await sbaglio(page, 'Titolo su Google')}»`, /c'è già/.test(await sbaglio(page, 'Titolo su Google')));
+  controlla(`un titolo che c'è già: «${await errDi(f)}»`, /c'è già/.test(await errDi(f)));
 
   // Salva (doppio clic): il titolo della pagina cambia
   await titolo.fill('Camicie su misura di prova · Endero');
-  await casella(page.locator('.g-modulo'), 'Riga sotto il titolo').fill('Una riga di prova sotto il titolo');
   await salva.dblclick();
-  await page.waitForTimeout(1000);
-  controlla(`Salva: «${await ultimoAvviso(page)}»`, /Salvato/.test(await ultimoAvviso(page)));
-  controlla('compare «Torna al testo di partenza»', await campo(page, 'Titolo su Google').getByRole('button', { name: 'Torna al testo di partenza' }).isVisible());
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  controlla(`Salva: «${await ultimoAvviso(page)}», la finestra si chiude`, /Salvato/.test(await ultimoAvviso(page)) && !(await f.isVisible()));
+  await riga(page, t.id).locator('.g-pillola', { hasText: 'Cambiato' }).waitFor({ timeout: 4000 }).catch(() => {});
+  controlla('la riga dice «Cambiato»', (await riga(page, t.id).locator('.g-pillola', { hasText: 'Cambiato' }).count()) === 1);
   const ok = await aspettaPagina(page, '/', (h) => titoloDi(h) === 'Camicie su misura di prova · Endero');
   controlla('pagina iniziale: il titolo nuovo nella scheda del browser', ok, titoloDi(await html(page, '/')));
-  controlla('pagina iniziale: la riga nuova sotto il titolo', testoDi(await html(page, '/')).includes('Una riga di prova sotto il titolo'));
+  // la riga sotto il titolo, nella sezione in cima
+  const sotto = home.sezioni.find((s) => s.id === 'eroe').testi.find((x) => x.id === 'home:eroe.sottotitolo');
+  f = await apriTesto(page, sotto.id, telefono);
+  await f.locator('textarea').fill('Una riga di prova sotto il titolo');
+  await premi(f.locator('button[type=submit]'), telefono);
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  controlla('pagina iniziale: la riga nuova sotto il titolo', await aspettaPagina(page, '/', (h) => testoDi(h).includes('Una riga di prova sotto il titolo')));
   let reg = await registro(page, 'sito');
-  controlla(`registro: «${reg[0]}»`, /^Testi cambiati \(2\): Pagina iniziale · Titolo su Google, Pagina iniziale · Riga sotto il titolo$/.test(reg[0]) && !/^Testi cambiati/.test(reg[1] || ''), reg.slice(0, 2).join(' | '));
+  controlla(`registro: «${reg[0]}»`, reg[0] === `Testo «Pagina iniziale · In cima, sul video · Riga sotto il titolo»: «${breve(sotto.valore)}» → «Una riga di prova sotto il titolo»`
+    && reg[1] === `Testo «Pagina iniziale · Come appare su Google · Titolo su Google»: «${breve(partenza)}» → «Camicie su misura di prova · Endero»`, reg.slice(0, 2).join(' | '));
   if (!telefono) await page.screenshot({ path: join(CARTELLA, 'sito-testi.png'), fullPage: true });
-  // indietro alla partenza: «Torna al testo di partenza» conta come scritto a mano (uscendo senza salvare si chiede)
-  const riga = casella(page.locator('.g-modulo'), 'Riga sotto il titolo');
-  await premi(campo(page, 'Riga sotto il titolo').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
-  const rigaPartenza = home.testi.find((t) => t.etichetta === 'Riga sotto il titolo').partenza;
-  await premi(voceSezione(page, 'ordini', telefono), telefono);
-  controlla('«Torna al testo di partenza» e poi un\'altra sezione: chiede prima di uscire', await chiede(page));
+  // indietro alla partenza: «Torna al testo di partenza» conta come scritto a mano (chiudendo senza salvare si chiede)
+  f = await apriTesto(page, t.id, telefono);
+  await premi(f.getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
+  await premi(f.getByRole('button', { name: 'Chiudi' }), telefono);
+  controlla('«Torna al testo di partenza» e poi la X: chiede prima di chiudere', await chiede(page));
   await rispondi(page, 'Resta', telefono);
-  controlla('… «Resta»: la schermata resta, con il testo di partenza nella casella', (await hash(page)) === '#/testi/home' && (await riga.inputValue()) === rigaPartenza, await hash(page));
-  await premi(campo(page, 'Titolo su Google').getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
-  await premi(salva, telefono);
-  controlla('di nuovo il testo di partenza sulla pagina', await aspettaPagina(page, '/', (h) => titoloDi(h) === partenza && testoDi(h).includes(rigaPartenza.replace(/\s+/g, ' '))));
+  controlla('… «Resta»: la finestra resta, con il testo di partenza nella casella', await f.isVisible() && (await f.locator('textarea').inputValue()) === partenza);
+  await premi(f.locator('button[type=submit]'), telefono);
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  await riga(page, t.id).locator('.g-pillola', { hasText: 'Cambiato' }).waitFor({ state: 'detached', timeout: 4000 }).catch(() => {});
+  f = await apriTesto(page, sotto.id, telefono);
+  await premi(f.getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
+  await premi(f.locator('button[type=submit]'), telefono);
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  controlla('di nuovo il testo di partenza sulla pagina', await aspettaPagina(page, '/', (h) => titoloDi(h) === partenza && testoDi(h).includes(sotto.valore.replace(/\s+/g, ' '))));
   await premi(voceSezione(page, 'ordini', telefono), telefono);
   controlla('salvato: un\'altra sezione si apre senza chiedere', !(await chiede(page)) && (await hash(page)) === '#/ordini', await hash(page));
   await rispondi(page, 'Esci', telefono);
@@ -541,31 +552,9 @@ async function proveTesti(page, telefono) {
   let r = await api(page, 'PUT', 'sito/testi', { valori: { 'home:meta.descrizione': strana } });
   const conVirgolette = r.ok() && await aspettaPagina(page, '/', (h) => h.includes('name="description" content="Camicie &quot;su misura&quot; &amp; abbigliamento'));
   controlla('virgolette e & nella descrizione: scritte bene nella pagina', conVirgolette);
-  await api(page, 'PUT', 'sito/testi', { valori: { 'home:meta.descrizione': home.testi.find((t) => t.id === 'home:meta.descrizione').partenza } });
-  // ogni testo dell'elenco arriva nella sua pagina (con l'API: uno diverso per testo)
-  const valori = {}, attese = [];
-  let n = 0;
-  for (const p of pagine) for (const t of p.testi) { n++; valori[t.id] = finto(t, n); attese.push([dovesiVede(p, t), t, valori[t.id]]); }
-  r = await api(page, 'PUT', 'sito/testi', { valori });
-  controlla(`tutti i ${n} testi salvati insieme`, r.ok(), await r.text());
-  await aspettaPagina(page, '/', (h) => h.includes('Zeta1x'));
-  const pagineFatte = {};
-  const mancano = [];
-  for (const [indirizzo, t, v] of attese) {
-    pagineFatte[indirizzo] ||= await html(page, indirizzo);
-    const h = pagineFatte[indirizzo];
-    const visto = t.tipo === 'google_titolo' ? titoloDi(h) === v : t.tipo === 'google_descrizione' ? h.includes(`name="description" content="${v}"`) : testoDi(h).includes(v);
-    if (!visto) mancano.push(`${t.id} (${indirizzo})`);
-  }
-  controlla('ogni testo compare nella sua pagina (titoli nella scheda, descrizioni per Google, il resto in pagina)', !mancano.length, mancano.join(', '));
-  // e torna tutto com'era: i testi uguali alla partenza non restano salvati
-  const indietro = Object.fromEntries(pagine.flatMap((p) => p.testi.map((t) => [t.id, t.partenza])));
-  r = await api(page, 'PUT', 'sito/testi', { valori: indietro });
+  r = await api(page, 'PUT', 'sito/testi', { valori: { 'home:meta.descrizione': null } });
   const dopo = await apiJson(page, 'GET', 'sito/testi');
-  controlla('tutto di nuovo come in partenza', r.ok() && dopo.pagine.every((p) => p.testi.every((t) => t.valore === t.partenza)));
-  reg = await registro(page, 'sito');
-  controlla(`registro: «${reg[0].slice(0, 60)}…»`, new RegExp(`^Testi cambiati \\(${n}\\)`).test(reg[0]));
-  await aspettaPagina(page, '/', (h) => !h.includes('Zeta'));
+  controlla('tutto di nuovo come in partenza', r.ok() && dopo.pagine.every((p) => !p.cambiati));
 }
 
 // ------------------------------------------------------------------ domande frequenti
@@ -580,7 +569,7 @@ async function proveDomande(page, telefono) {
   controlla('nessuna striscia di lato', await senzaStriscia(page));
 
   // Aggiungi: casi sbagliati, poi una buona
-  await premi(page.getByRole('button', { name: 'Aggiungi', exact: true }), telefono);
+  await premi(page.getByRole('button', { name: 'Aggiungi una domanda', exact: true }), telefono);
   let f = finestra(page);
   await f.waitFor();
   await premi(f.locator('button[type=submit]'), telefono);
@@ -643,15 +632,16 @@ async function proveDomande(page, telefono) {
   await page.locator('.g-domande__voce').nth(i).getByRole('button', { name: 'Cambia' }).click();
   f = finestra(page);
   await f.waitFor();
-  controlla('la finestra dice che il link resta', (await f.textContent()).includes(`resta il link «${conf[i].link.testo}»`));
+  controlla('la finestra ha il link scelto nella tendina, con la sua scritta', (await f.locator('select').inputValue()) === conf[i].link.href && (await casella(f, 'Scritta del link').inputValue()) === conf[i].link.testo);
   await casella(f, 'Domanda').fill('Domanda col link, di prova?');
   await f.locator('button[type=submit]').click();
   ok = await aspettaPagina(page, '/camicie-su-misura/configuratore/', (x) => x.includes('Domanda col link, di prova?'));
   h = await html(page, '/camicie-su-misura/configuratore/');
   controlla('configuratore: la domanda cambiata, con il suo link', ok && h.includes(`href="${conf[i].link.href}"`));
-  // tutte tolte: non si può (almeno una)
+  // tutte tolte: la pagina resta senza la sezione e senza i dati per Google (FAQPage)
   let r = await api(page, 'PUT', 'sito/domande/configuratore', { voci: [] });
-  controlla('nessuna domanda: rifiutato', r.status() === 422);
+  ok = r.ok() && await aspettaPagina(page, '/camicie-su-misura/configuratore/', (x) => !faq(x) && !x.includes('configura__sotto'));
+  controlla('nessuna domanda: salvato, sul configuratore niente sezione e niente FAQPage', ok);
   r = await api(page, 'PUT', 'sito/domande/configuratore', { voci: [{ domanda: 'Un link fuori dal sito?', risposta: 'Non si può mettere.', link: { testo: 'Altrove', href: 'https://esempio.it/' } }] });
   controlla('un link fuori dal sito: rifiutato', r.status() === 422);
   // «//…» il browser lo legge come un altro sito (//localhost/x è https://localhost/x): rifiutato anche lui
@@ -1007,11 +997,16 @@ async function proveCodici(page, telefono) {
         await page.screenshot({ path: join(CARTELLA, `sito-telefono-${indirizzo.replace(/\//g, '-')}.png`), fullPage: true });
       }
       await page.goto(`${BASE}/gestione/#/testi/home`);
-      await page.locator('.g-testi-campo').first().waitFor();
-      const tasto = page.locator('.g-modulo__tasti button[type=submit]');
-      const box = await tasto.boundingBox();
-      const barra = await page.locator('.g-barra').boundingBox();
-      controlla('telefono: «Salva» in vista sopra la barra in basso', box && barra && box.y + box.height <= barra.y + 1 && box.y > 0, JSON.stringify({ box, barra }));
+      await page.locator('.g-testo').first().waitFor();
+      await page.locator('.g-testo').first().tap();
+      await finestra(page).waitFor();
+      await page.waitForTimeout(400);
+      const box = await finestra(page).locator('button[type=submit]').boundingBox();
+      const vista = page.viewportSize();
+      controlla('telefono: nella finestra di un testo «Salva» è in vista', box && box.y > 0 && box.y + box.height <= vista.height, JSON.stringify({ box, vista }));
+      await page.screenshot({ path: join(CARTELLA, 'sito-telefono-testo.png') });
+      await finestra(page).getByRole('button', { name: 'Chiudi' }).tap();
+      await finestra(page).waitFor({ state: 'detached' }).catch(() => {});
       await page.goto(`${BASE}/gestione/#/codici`);
       await page.locator('.g-elenco__voce').first().waitFor();
       await page.getByRole('button', { name: 'Nuovo codice' }).tap();

@@ -1,5 +1,5 @@
 // Pagina /dove-siamo/: la sede, i contatti e un modulo per scrivere a Endero.
-import { esc, t, icona } from '../parti/base.mjs';
+import { esc, t, icona, nascosta } from '../parti/base.mjs';
 import { pagina, briciola } from '../parti/telaio.mjs';
 import { eroePagina, modulo, datiBase } from '../parti/sezioni.mjs';
 import { sedeConFoto } from '../parti/sede.mjs';
@@ -9,7 +9,7 @@ export default function paginaDoveSiamo({ sito, testi: p, risorse, anteprima }) 
   const corpo = `<main>
   ${eroePagina(p.eroe, sito, { archivio: sito.foto?.sede })}
   <div class="corpo">
-    ${sedeConFoto(p.sede, sito, { id: 'sede' })}
+    ${nascosta(sito, 'dove-siamo:sede') ? '' : sedeConFoto(p.sede, sito, { id: 'sede' })}
     <section class="sezione funziona">
       <div class="funziona__testo">
         <h2 class="titolo">${t(c.titolo)}</h2>

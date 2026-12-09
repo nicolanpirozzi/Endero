@@ -40,11 +40,12 @@ export function nastro(voci) {
 /**
  * Il nastro dei fatti, fermo: stessa fascia e stesse parole, ma i fatti stanno in fila e uno di loro
  * può portare un link sotto (in Cultura e artigianato: "Diventa rivenditore" sotto "2.500 negozi serviti").
+ * Il link va sotto il fatto al posto `richiamo.posto` (da 0): dal backoffice i fatti si cambiano, il posto resta.
  */
 export function nastroFermo(voci, richiamo) {
   return `<section class="nastro nastro--fermo" aria-label="Endero in breve">
     <ul class="nastro__fatti">
-      ${voci.map((v) => `<li><span>${esc(v)}</span>${richiamo && v === richiamo.dopo ? `<a class="collegamento" href="${esc(richiamo.href)}">${esc(richiamo.testo)}${icona.freccia}</a>` : ''}</li>`).join('\n      ')}
+      ${voci.map((v, i) => `<li><span>${esc(v)}</span>${richiamo && i === richiamo.posto ? `<a class="collegamento" href="${esc(richiamo.href)}">${esc(richiamo.testo)}${icona.freccia}</a>` : ''}</li>`).join('\n      ')}
     </ul>
   </section>`;
 }
@@ -304,8 +305,9 @@ export function storia(s, sito, { id = 'storia', gruppo = 'storia' } = {}) {
   </section>`;
 }
 
-// 11 · Domande frequenti: si aprono anche senza JavaScript.
+// 11 · Domande frequenti: si aprono anche senza JavaScript. Senza domande (tolte tutte dal backoffice) la sezione non c'è.
 export function domande(d, { gruppo = 'su-misura' } = {}) {
+  if (!d?.voci?.length) return '';
   return `<section class="sezione domande"${agr(gruppo)}>
     <h2 class="titolo">${t(d.titolo)}</h2>
     <div class="domande__elenco">
@@ -477,8 +479,9 @@ export function fascia(f, { id = '', gruppo = '' } = {}) {
  * @param {object} testa   { occhiello, titolo, testo, link: { testo, href } }
  * @param {object} strade  diventa-rivenditore.json, "strade": { voci: [{ id, nome, riga, immagine }], vai }
  * @param {string} o.pagina  l'indirizzo della pagina dei rivenditori, o '' se ci si è già
+ * @param {string} o.ancora  dove portano tutte e due le schede, se non al loro capitolo (i capitoli nascosti: 'richiesta')
  */
-export function strade(testa, strade, sito, { id = '', gruppo = '', pagina = '' } = {}) {
+export function strade(testa, strade, sito, { id = '', gruppo = '', pagina = '', ancora = '' } = {}) {
   const archivio = sito.foto?.collezione;
   return `<section class="strade"${aid(id)}${agr(gruppo)}>
     <div class="strade__testo">
@@ -488,7 +491,7 @@ export function strade(testa, strade, sito, { id = '', gruppo = '', pagina = '' 
       ${testa.link ? `<a class="pillola pillola--blu pillola--grande" href="${esc(testa.link.href)}">${esc(testa.link.testo)}</a>` : ''}
     </div>
     <ul class="strade__voci">
-      ${strade.voci.map((v, i) => `<li><a class="strada" href="${esc(pagina)}#${esc(v.id)}">
+      ${strade.voci.map((v, i) => `<li><a class="strada" href="${esc(pagina)}#${esc(ancora || v.id)}">
         ${fotoIntera(v.immagine, archivio, { sizes: '(max-width: 809px) 100vw, 30vw' })}
         <span class="strada__vai" aria-hidden="true">${icona.freccia}</span>
         <span class="strada__testo">
