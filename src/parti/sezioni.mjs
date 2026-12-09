@@ -479,8 +479,9 @@ export function fascia(f, { id = '', gruppo = '' } = {}) {
  * @param {object} testa   { occhiello, titolo, testo, link: { testo, href } }
  * @param {object} strade  diventa-rivenditore.json, "strade": { voci: [{ id, nome, riga, immagine }], vai }
  * @param {string} o.pagina  l'indirizzo della pagina dei rivenditori, o '' se ci si è già
+ * @param {string} o.ancora  dove portano tutte e due le schede, se non al loro capitolo (i capitoli nascosti: 'richiesta')
  */
-export function strade(testa, strade, sito, { id = '', gruppo = '', pagina = '' } = {}) {
+export function strade(testa, strade, sito, { id = '', gruppo = '', pagina = '', ancora = '' } = {}) {
   const archivio = sito.foto?.collezione;
   return `<section class="strade"${aid(id)}${agr(gruppo)}>
     <div class="strade__testo">
@@ -490,7 +491,7 @@ export function strade(testa, strade, sito, { id = '', gruppo = '', pagina = '' 
       ${testa.link ? `<a class="pillola pillola--blu pillola--grande" href="${esc(testa.link.href)}">${esc(testa.link.testo)}</a>` : ''}
     </div>
     <ul class="strade__voci">
-      ${strade.voci.map((v, i) => `<li><a class="strada" href="${esc(pagina)}#${esc(v.id)}">
+      ${strade.voci.map((v, i) => `<li><a class="strada" href="${esc(pagina)}#${esc(ancora || v.id)}">
         ${fotoIntera(v.immagine, archivio, { sizes: '(max-width: 809px) 100vw, 30vw' })}
         <span class="strada__vai" aria-hidden="true">${icona.freccia}</span>
         <span class="strada__testo">

@@ -1,6 +1,6 @@
 // Pagina /camicie-su-misura/: tutto il su misura, con i testi suoi (contenuti/it/su-misura.json).
 // In cima l'ingresso al configuratore, spento finché la sua pagina non esiste (configuratore.attivo).
-import { esc, piano } from '../parti/base.mjs';
+import { esc, piano, nascosta } from '../parti/base.mjs';
 import { pagina, briciola } from '../parti/telaio.mjs';
 import { eroePagina, intesta, suMisura, presaMisure, comeFunziona, domande, prezzo, datiBase } from '../parti/sezioni.mjs';
 
@@ -16,21 +16,23 @@ function ingressoConfiguratore(c) {
 }
 
 export default function paginaSuMisura({ sito, testi: p, risorse, anteprima }) {
+  // (le sezioni che il backoffice può nascondere: «Mostra sul sito», src/sezioni-sito.mjs; il modulo per prenotare resta sempre)
+  const vede = (sezione) => !nascosta(sito, `su-misura:${sezione}`);
   const corpo = `<main>
   ${eroePagina(p.eroe, sito, { archivio: sito.foto?.sede })}
   <div class="corpo">
-    ${ingressoConfiguratore(p.configuratore)}
-    ${suMisura(p.dettagli, sito, { id: 'dettagli', gruppo: '' })}
-    ${presaMisure(p.presa_misure, sito, { gruppo: '' })}
+    ${vede('configuratore') ? ingressoConfiguratore(p.configuratore) : ''}
+    ${vede('dettagli') ? suMisura(p.dettagli, sito, { id: 'dettagli', gruppo: '' }) : ''}
+    ${vede('presa-misure') ? presaMisure(p.presa_misure, sito, { gruppo: '' }) : ''}
     ${comeFunziona(p.come_funziona, risorse.turnstile, { gruppo: '' })}
-    ${domande(p.domande, { gruppo: '' })}
-    ${prezzo(p.prezzo, sito, { gruppo: '' })}
+    ${vede('domande') ? domande(p.domande, { gruppo: '' }) : ''}
+    ${vede('prezzo') ? prezzo(p.prezzo, sito, { gruppo: '' }) : ''}
   </div>
 </main>`;
   const d = sito.dominio;
   const url = `${d}/camicie-su-misura/`;
-  // nelle domande per Google entrano solo le risposte già confermate
-  const confermate = p.domande.voci.filter((v) => !daConfermare(v.domanda) && !daConfermare(v.risposta));
+  // nelle domande per Google entrano solo le risposte già confermate (e nessuna, se le domande non si vedono)
+  const confermate = vede('domande') ? p.domande.voci.filter((v) => !daConfermare(v.domanda) && !daConfermare(v.risposta)) : [];
   const dati = [
     ...datiBase(sito, p.meta),
     {

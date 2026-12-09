@@ -1,6 +1,6 @@
 // Pagina iniziale. Struttura del punto 10 della direzione creativa: apertura, eroe, nastro, selettore, vetrina,
 // chi siamo (cultura e artigianato), porta sul su misura, rivenditori. Pezzi e proporzioni restano quelli del riferimento.
-import { esc, attesa, logo, icona } from '../parti/base.mjs';
+import { esc, attesa, logo, icona, foto, nascosta } from '../parti/base.mjs';
 import { pagina } from '../parti/telaio.mjs';
 import { nastro, vetrina, collezione, mestiere, portaSuMisura, strade, datiBase } from '../parti/sezioni.mjs';
 
@@ -37,12 +37,20 @@ function apertura(a) {
 // Nella pagina c'è l'immagine ferma del primo fotogramma, una per i telefoni e una per gli schermi larghi: il video
 // lo aggiunge lo script (src/sito.js, "video"), quello giusto per lo schermo, quando l'apertura sta per finire.
 // Con il movimento ridotto, o senza script, resta l'immagine.
+// Dal backoffice (sito.apertura, worker/gestione/applica-sezioni.mjs) si sceglie anche «Solo immagine ferma» (la stessa
+// immagine, senza video né tasto) o «Una foto al posto del video» (e.fondo, a tutto schermo): il titolo resta sempre.
 function eroe(e, sito) {
   const f = e.filmato, v = sito.video || {};
   const ce = (nome) => f && v.file?.includes(nome + '.mp4');
   const indirizzo = (nome, est) => `${v.cartella}${nome}.${est}?v=${v.versione}`;
-  const fondo = ce(f?.telefono) && ce(f?.computer)
-    ? `<div class="eroe__fondo" data-video-eroe data-telefono="${esc(indirizzo(f.telefono, 'mp4'))}" data-computer="${esc(indirizzo(f.computer, 'mp4'))}"${ce(f.lento) ? ` data-lento="${esc(indirizzo(f.lento, 'mp4'))}"` : ''}>
+  const filmato = ce(f?.telefono) && ce(f?.computer);
+  const archivioFondo = sito.foto?.sezioni;
+  const fotoFondo = sito.apertura === 'foto' && archivioFondo?.indice?.[e.fondo?.file] ? foto(e.fondo, archivioFondo, { pigra: false }) : '';
+  const ferma = !fotoFondo && filmato && sito.apertura === 'ferma';
+  const fondo = fotoFondo
+    ? `<div class="eroe__fondo">${fotoFondo}</div>`
+    : filmato
+    ? `<div class="eroe__fondo"${ferma ? '' : ` data-video-eroe data-telefono="${esc(indirizzo(f.telefono, 'mp4'))}" data-computer="${esc(indirizzo(f.computer, 'mp4'))}"${ce(f.lento) ? ` data-lento="${esc(indirizzo(f.lento, 'mp4'))}"` : ''}`}>
       <picture>
         <source media="(max-width: 699px)" type="image/avif" srcset="${esc(indirizzo(f.telefono, 'avif'))}" width="720" height="1280">
         <source media="(max-width: 699px)" type="image/webp" srcset="${esc(indirizzo(f.telefono, 'webp'))}" width="720" height="1280">
@@ -53,19 +61,30 @@ function eroe(e, sito) {
     : `<div class="eroe__fondo">${attesa({ nota: e.video, tono: 'scuro', etichetta: sito.video_in_arrivo, classe: 'attesa--video' })}</div>`;
   const conVideo = fondo.includes('data-video-eroe');
   // il tasto per fermare il video: nascosto finché il video non parte (senza script, o con il movimento ridotto, non serve)
-  const ferma = conVideo ? `\n    <button type="button" class="eroe__ferma" data-video-ferma data-ferma="${esc(f.ferma)}" data-riparti="${esc(f.riparti)}" aria-label="${esc(f.ferma)}" aria-pressed="false" hidden><span class="eroe__ferma-pausa" aria-hidden="true"></span></button>` : '';
-  return `<section class="eroe${conVideo ? ' eroe--video' : ''}" id="contenuto" tabindex="-1">
-    ${fondo}${ferma}
+  const tasto = conVideo ? `\n    <button type="button" class="eroe__ferma" data-video-ferma data-ferma="${esc(f.ferma)}" data-riparti="${esc(f.riparti)}" aria-label="${esc(f.ferma)}" aria-pressed="false" hidden><span class="eroe__ferma-pausa" aria-hidden="true"></span></button>` : '';
+  // l'immagine ferma e la foto stanno come il video (a tutto schermo, con il velo); la foto con il suo centro
+  const classe = conVideo || ferma ? ' eroe--video' : fotoFondo ? ' eroe--video eroe--fondo-foto' : '';
+  // i tasti che portano a una sezione nascosta della pagina portano alla sua pagina
+  const ancora = (href) => (/^#[a-z-]+$/.test(href) && nascosta(sito, `home:${href.slice(1)}`) ? PAGINA_DI[href.slice(1)] || href : href);
+  return `<section class="eroe${classe}" id="contenuto" tabindex="-1">
+    ${fondo}${tasto}
     <div class="eroe__testo">
       <h1 class="titolo eroe__titolo">${e.titolo.map((r) => `<span>${esc(r)}</span>`).join(' ')}</h1>
       <p class="eroe__sotto">${esc(e.sottotitolo)}</p>
-      ${e.pillole?.length ? `<p class="eroe__azioni">${e.pillole.map((p, i) => `<a class="pillola ${i === 0 ? 'pillola--chiara' : 'pillola--vetro'}" href="${esc(p.href)}">${esc(p.testo)}</a>`).join('')}</p>` : ''}
+      ${e.pillole?.length ? `<p class="eroe__azioni">${e.pillole.map((p, i) => `<a class="pillola ${i === 0 ? 'pillola--chiara' : 'pillola--vetro'}" href="${esc(ancora(p.href))}">${esc(p.testo)}</a>`).join('')}</p>` : ''}
     </div>
   </section>`;
 }
 
-// 3 · Selettore che resta attaccato in alto: porta alle sezioni della pagina.
-function selettore(s) {
+// le pagine delle sezioni della pagina iniziale: dove portano i tasti verso una sezione nascosta
+const PAGINA_DI = { collezione: '/collezione/', 'chi-siamo': '/chi-siamo/', 'su-misura': '/camicie-su-misura/', rivenditori: '/diventa-rivenditore/' };
+
+// 3 · Selettore che resta attaccato in alto: porta alle sezioni della pagina. Con una voce sola (le altre sezioni
+// nascoste dal backoffice) non serve.
+function selettore(s, sito) {
+  const voci = s.voci.filter((v) => !nascosta(sito, `home:${v.id}`));
+  if (voci.length < 2) return '';
+  if (voci.length < s.voci.length) s = { ...s, voci };
   return `<nav class="selettore" aria-label="${esc(s.etichetta)}" data-selettore>
       <button class="selettore__apri" type="button" aria-expanded="false" hidden><span data-selettore-attuale>${esc(s.voci[0].testo)}</span>${icona.giu}</button>
       <ul class="selettore__voci">
@@ -107,17 +126,21 @@ export default function home({ sito, testi: h, cultura, suMisura, configuratore 
     dettagli: [...new Set(campi.filter((c) => c.personalizzazione && c.nome !== 'iniziali').map((c) => nomi[c.nome] || c.etichetta))],
     campioni,
   };
+  // le sezioni che il backoffice ha nascosto non ci sono (src/sezioni-sito.mjs): la riga resta, vuota
+  const vede = (id) => !nascosta(sito, `home:${id}`);
+  // senza i capitoli dei rivenditori le due schede portano al modulo di richiesta
+  const ancoraStrade = nascosta(sito, 'rivenditori:capitoli') ? 'richiesta' : '';
   const corpo = `${apertura(h.apertura)}
 <main>
   ${eroe(h.eroe, sito)}
-  ${nastro(h.nastro)}
+  ${vede('nastro') ? nastro(h.nastro) : ''}
   <div class="corpo corpo--a-filo">
-    ${selettore(h.selettore)}
-    ${vetrina(h.vetrina, prodotti, sito, { look: collezioneTesti.look, tipi: collezioneTesti.lookbook?.tipi, categorie: collezioneTesti.categorie, visore: collezioneTesti.lookbook?.visore })}
-    ${collezione(h.categorie, sito, { id: '', gruppo: 'collezione' })}
-    ${mestiere(h.chi_siamo, cultura.capitoli, sito)}
-    ${portaSuMisura(porta, sito, { camicia, scelte, alt: configuratore.palco?.alt, invito })}
-    ${strade(rivenditori.richiami.home, rivenditori.strade, sito, { id: 'rivenditori', gruppo: 'rivenditori', pagina: rivenditori.richiami.home.link.href })}
+    ${selettore(h.selettore, sito)}
+    ${vede('collezione') ? vetrina(h.vetrina, prodotti, sito, { look: collezioneTesti.look, tipi: collezioneTesti.lookbook?.tipi, categorie: collezioneTesti.categorie, visore: collezioneTesti.lookbook?.visore }) : ''}
+    ${vede('collezione') ? collezione(h.categorie, sito, { id: '', gruppo: 'collezione' }) : ''}
+    ${vede('chi-siamo') ? mestiere(h.chi_siamo, cultura.capitoli, sito) : ''}
+    ${vede('su-misura') ? portaSuMisura(porta, sito, { camicia, scelte, alt: configuratore.palco?.alt, invito }) : ''}
+    ${vede('rivenditori') ? strade(rivenditori.richiami.home, rivenditori.strade, sito, { id: 'rivenditori', gruppo: 'rivenditori', pagina: rivenditori.richiami.home.link.href, ancora: ancoraStrade }) : ''}
   </div>
 </main>`;
   return pagina({ sito, meta: h.meta, percorso: '/', corpo, risorse, anteprima, dati: datiBase(sito, h.meta), classe: 'pagina-home' });

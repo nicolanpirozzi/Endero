@@ -12,7 +12,7 @@
 //   impostazione «domande» = { '<pagina>': [{ domanda, risposta, link? }] } (l'elenco intero di una pagina, quando è
 //                            cambiato; vuoto: la pagina non ha più domande frequenti).
 import contesto from '../generato/contesto.json';
-import { PAGINE as SEZIONI, PARTI, GRUPPI, LINK_DOMANDE } from '../../src/sezioni-sito.mjs';
+import { PAGINE as SEZIONI, PARTI, GRUPPI, LINK_DOMANDE, RIQUADRI } from '../../src/sezioni-sito.mjs';
 import { frasiVendita } from '../../src/pagine/condizioni.mjs';
 import { aziendaDa } from './azienda.mjs';
 
@@ -216,7 +216,9 @@ function costruisci(base) {
     const google = p.google ? testiDi(p, { parte: p.google.parte, radici: p.google.radici, etichette: { ...(p.gruppo === 'servizio' ? ETICHETTE_SCHEDA : ETICHETTE_GOOGLE), ...(p.google.etichette || {}) }, liste: {} }, base) : [];
     const sezioni = sezioniDi(p, base).map((s) => ({
       id: s.id, nome: s.nome, nota: s.nota || '', ancheIn: s.ancheIn || [], domande: s.domande || '', nascondibile: s.nascondibile ?? null, foto: s.foto || [],
-      testi: testiDi(p, s, base),
+      video: Boolean(s.video),
+      // («Cosa si vede nella foto» di un riquadro con la foto che si cambia sta nel riquadro, con la sua foto: worker/gestione/sezioni.mjs)
+      testi: testiDi(p, s, base).filter((t) => !ALT_DEI_RIQUADRI.has(t.id)),
     }));
     return { id: p.id, nome: p.nome, indirizzo: p.indirizzo, apri: p.apri || (p.indirizzo === '/404' ? '/pagina-che-non-c-e/' : p.indirizzo), gruppo: p.gruppo, google, sezioni };
   });
@@ -249,6 +251,8 @@ function costruisci(base) {
   }
   return pagine;
 }
+
+const ALT_DEI_RIQUADRI = new Set([...RIQUADRI.values()].map((r) => `${r.parte}:${r.percorso}.alt`));
 
 const TESTI_DI = (pagine) => pagine.flatMap((p) => [...p.google, ...p.sezioni.flatMap((s) => s.testi)]);
 
