@@ -5,7 +5,7 @@
 // Aprendo una voce si vede solo ciò che è cambiato, in italiano e con le etichette dei moduli (revisione del
 // 2026-12-09: «Prezzo di partenza: 80 € → 85 €», mai il JSON): `righe` = [{ etichetta, prima, dopo }], con `prima`
 // null per ciò che è nuovo e `dopo` null per ciò che è tolto ('' è un campo vuoto). `riferimento` è il nome della cosa (il titolo del
-// prodotto, il numero dell'ordine), o niente. Ciò che non si sa scrivere in parole (identificativi, foto) non si mostra.
+// prodotto, il numero dell'ordine o della richiesta: mai il nome di un cliente), o niente. Ciò che non si sa scrivere in parole (identificativi, foto) non si mostra.
 import { json, errore, nonTrovato } from './base.mjs';
 import { PASSI } from './ordini.mjs';
 import { TIPI as TIPI_RICHIESTA } from './richieste.mjs';
@@ -211,8 +211,10 @@ async function riferimento(env, v) {
   if (!r) return '';
   if (cosa === 'ordine') return /^E-\d{4}-\d+$/.test(r) ? r : (await leggi('SELECT numero FROM ordini WHERE id = ?'))?.numero || '';
   if (cosa === 'richiesta') {
-    const x = await leggi('SELECT nome, tipo FROM richieste WHERE id = ?');
-    return x ? `Richiesta di ${x.nome} (${(TIPI_RICHIESTA[x.tipo] || TIPI_RICHIESTA.contatto).toLowerCase()})` : '';
+    // il numero e il tipo, come le frasi: mai il nome del cliente (revisione del backoffice, 2026-12-09)
+    if (!/^\d+$/.test(r)) return '';
+    const x = await leggi('SELECT tipo FROM richieste WHERE id = ?');
+    return x ? `Richiesta n. ${r} (${(TIPI_RICHIESTA[x.tipo] || TIPI_RICHIESTA.contatto).toLowerCase()})` : `Richiesta n. ${r}`;
   }
   if (cosa === 'prodotto') return (await leggi('SELECT titolo FROM prodotti WHERE id = ?'))?.titolo || daDati('titolo');
   if (cosa === 'categoria') return (await leggi('SELECT nome FROM categorie WHERE id = ?'))?.nome || daDati('nome');

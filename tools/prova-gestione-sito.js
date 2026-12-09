@@ -128,6 +128,34 @@ async function provePure() {
     && /^Chiusi fino all'8 gennaio/.test(o.scriviChiusura({ dal: '2026-12-01', al: '2027-01-08' }, '2026-12-08', frasi)),
   [o.scriviChiusura({ dal: '2026-12-24', al: '2026-12-26' }, '2026-12-08', frasi), o.scriviChiusura({ dal: '2026-12-01', al: '2027-01-08' }, '2026-12-08', frasi)].join(' | '));
   controlla('per Google: un giorno di chiusura è 00:00–00:00', JSON.stringify(o.chiusurePerGoogle([{ dal: '2026-12-24', al: '2026-12-26' }])[0]) === JSON.stringify({ '@type': 'OpeningHoursSpecification', validFrom: '2026-12-24', validThrough: '2026-12-26', opens: '00:00', closes: '00:00' }));
+
+  // il prezzo di partenza nelle risposte salvate (revisione del 2026-12-09): si salva come segnaposto, le pagine ci
+  // mettono il prezzo in vigore. Il modulo legge il contesto del build (JSON): lo impacchetta esbuild.
+  console.log('\nprezzo di partenza nelle risposte');
+  const file = join(tmpdir(), `endero-applica-configuratore-${process.pid}.mjs`);
+  require('esbuild').buildSync({ entryPoints: [join(__dirname, '../worker/gestione/applica-configuratore.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: file, logLevel: 'silent' });
+  const a = await import(pathToFileURL(file).href);
+  const casi = [
+    ['A partire da 85 €.', [85, 80], 'A partire da {prezzo} €.'],
+    ['A partire da 80 €. IVA inclusa.', [85, 80], 'A partire da {prezzo} €. IVA inclusa.'],
+    ['a partire da 85 euro, spedizione a parte', [85, 80], 'a partire da {prezzo} euro, spedizione a parte'],
+    ['A partire da 1.200 €.', [1200, 80], 'A partire da {prezzo} €.'],
+    ['A partire da 70 €.', [85, 80], 'A partire da 70 €.'],
+    ['Spedizione gratis da 200 €.', [85, 80], 'Spedizione gratis da 200 €.'],
+    ['A partire da 850 €.', [85, 80], 'A partire da 850 €.'],
+  ];
+  for (const [prima, prezzi, dopo] of casi) controlla(`«${prima}» → «${a.conSegnaposto(prima, prezzi)}»`, a.conSegnaposto(prima, prezzi) === dopo);
+  controlla('il segnaposto diventa il prezzo', a.conPrezzo('A partire da {prezzo} €. IVA inclusa.', 95) === 'A partire da 95 €. IVA inclusa.');
+  const c = JSON.parse(readFileSync(join(__dirname, '../worker/generato/contesto.json'), 'utf8'));
+  const i = c.testi.suMisura.domande.voci.findIndex((v) => /^A partire da /.test(v.risposta));
+  c.testi.suMisura.domande.voci[i].risposta = 'A partire da {prezzo} €. IVA inclusa.';
+  a.applica(c, { impostazioni: {} });
+  const r = c.testi.suMisura.domande.voci[i].risposta;
+  controlla(`senza prezzi salvati la pagina dice quello dei file: «${r}»`, r === 'A partire da 80 €. IVA inclusa.');
+  require('node:fs').rmSync(file, { force: true });
+  const opzioni = [{ id: 'italiano', nome: 'Italiano' }, { id: 'francese', nome: 'Francese' }, { id: 'mezzo_francese', nome: 'Mezzo francese' }, { id: 'coreano', nome: 'Coreano' }];
+  controlla('i colli nominati in «Dal francese al coreano»', JSON.stringify(a.colliNominati('Dal francese al coreano', opzioni).sort()) === '["coreano","francese"]', JSON.stringify(a.colliNominati('Dal francese al coreano', opzioni)));
+  controlla('«mezzo francese» non conta anche come «francese»', JSON.stringify(a.colliNominati('Anche il mezzo francese', opzioni)) === '["mezzo_francese"]', JSON.stringify(a.colliNominati('Anche il mezzo francese', opzioni)));
 }
 
 // ------------------------------------------------------------------ azienda
@@ -646,6 +674,61 @@ async function proveDomande(page, telefono) {
   controlla('«Torna alle domande di partenza»: la pagina com\'era', ok && !(await page.getByRole('button', { name: 'Torna alle domande di partenza' }).isVisible()));
   reg = await registro(page, 'sito');
   controlla('registro: «Domande Configuratore: tornate quelle di partenza»', reg[0] === 'Domande Configuratore: tornate quelle di partenza', reg[0]);
+
+  // Prezzo di partenza e risposte: una risposta cambiata dopo un prezzo nuovo segue anche i prezzi dopo, sulla
+  // pagina e nei dati per Google (revisione del 2026-12-09: restava per sempre al prezzo di quando era stata salvata)
+  const QUANTO = 'Quanto costa una camicia su misura?';
+  const prezzoDiPartenza = async (euro) => {
+    await page.goto(`${BASE}/gestione/#/configuratore`);
+    await page.locator('.g-schermata .g-modulo').waitFor();
+    const c = casella(page, 'Prezzo di partenza');
+    await c.click();
+    await c.fill('');
+    await c.pressSequentially(String(euro), { delay: 10 });
+    await page.locator('.g-schermata .g-modulo button[type=submit]').click();
+    await finestra(page).waitFor();
+    await finestra(page).getByRole('button', { name: 'Salva' }).click();
+    await finestra(page).waitFor({ state: 'detached' }).catch(() => {});
+    const fine = Date.now() + 5000;
+    while (Date.now() < fine && (await apiJson(page, 'GET', 'configuratore/prezzi')).valori?.base !== euro * 100) await attendi(200);
+  };
+  const risposta = async () => ((await page.locator('.g-domande__voce', { hasText: QUANTO }).locator('.g-domande__risposta').textContent()) || '').trim();
+  const sullaPagina = (x, frase) => testoDi(x).includes(frase) && (faq(x)?.mainEntity || []).some((q) => q.name === QUANTO && q.acceptedAnswer?.text === frase);
+  await prezzoDiPartenza(85);
+  await page.goto(`${BASE}/gestione/#/testi/domande/su-misura`);
+  await page.locator('.g-domande__voce').first().waitFor();
+  controlla(`prezzo di partenza 85 €: l'elenco dice «${await risposta()}»`, (await risposta()) === 'A partire da 85 €.');
+  await page.locator('.g-domande__voce', { hasText: QUANTO }).getByRole('button', { name: 'Cambia' }).click();
+  f = finestra(page);
+  await f.waitFor();
+  controlla('… e anche «Cambia la domanda»', (await casella(f, 'Risposta').inputValue()) === 'A partire da 85 €.', await casella(f, 'Risposta').inputValue());
+  await casella(f, 'Risposta').click();
+  await casella(f, 'Risposta').press('End');
+  await casella(f, 'Risposta').pressSequentially(' IVA inclusa.', { delay: 10 });
+  await f.locator('button[type=submit]').click();
+  ok = await aspettaPagina(page, '/camicie-su-misura/', (x) => sullaPagina(x, 'A partire da 85 €. IVA inclusa.'));
+  controlla('risposta cambiata: «A partire da 85 €. IVA inclusa.» sulla pagina e nei dati per Google', ok);
+  const salvate = (await apiJson(page, 'GET', 'sito/domande')).pagine.find((p) => p.id === 'su-misura');
+  controlla('… salvata come cambiata, e il backoffice la legge con il prezzo', salvate.cambiate && salvate.voci.some((v) => v.risposta === 'A partire da 85 €. IVA inclusa.'));
+  await prezzoDiPartenza(90);
+  ok = await aspettaPagina(page, '/camicie-su-misura/', (x) => sullaPagina(x, 'A partire da 90 €. IVA inclusa.'));
+  h = await html(page, '/camicie-su-misura/');
+  controlla('prezzo di partenza 90 €: la risposta cambiata dice «A partire da 90 €. IVA inclusa.», anche per Google', ok && !testoDi(h).includes('da 85 €') && !h.includes('{prezzo}'));
+  await page.goto(`${BASE}/gestione/#/testi/domande/su-misura`);
+  await page.locator('.g-domande__voce').first().waitFor();
+  controlla(`… e l'elenco del backoffice: «${await risposta()}»`, (await risposta()) === 'A partire da 90 €. IVA inclusa.');
+  reg = await registro(page, 'sito');
+  controlla('registro: la risposta cambiata, con il prezzo e senza il segnaposto', reg.some((x) => x.startsWith('Domande Su misura: cambiata la risposta')) && !reg.some((x) => x.includes('{prezzo}')), reg.slice(0, 3).join(' | '));
+  // tutto com'era: le domande di partenza, poi i prezzi
+  await page.getByRole('button', { name: 'Torna alle domande di partenza' }).click();
+  await page.locator('dialog.g-dialogo[open]').getByRole('button', { name: 'Torna' }).click();
+  await page.waitForTimeout(800);
+  controlla('domande di partenza con il prezzo a 90 €: «A partire da 90 €.»', (await risposta()) === 'A partire da 90 €.' && await aspettaPagina(page, '/camicie-su-misura/', (x) => sullaPagina(x, 'A partire da 90 €.')));
+  const pr = await apiJson(page, 'GET', 'configuratore/prezzi');
+  const euro = new Set(pr.voci.filter((v) => v.tipo === 'euro').map((v) => v.nome));
+  await api(page, 'PUT', 'configuratore/prezzi', Object.fromEntries(Object.entries(pr.predefiniti).map(([k, v]) => [k, euro.has(k) ? v / 100 : v])));
+  ok = await aspettaPagina(page, '/camicie-su-misura/', (x) => sullaPagina(x, 'A partire da 80 €.'));
+  controlla('prezzi di partenza: di nuovo «A partire da 80 €.»', ok);
 }
 
 // ------------------------------------------------------------------ codici sconto

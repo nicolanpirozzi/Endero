@@ -1,6 +1,6 @@
 // Backoffice, «Vendite» (proprietario, 2026-12-08: «numeri delle vendite»). API in worker/gestione/numeri.mjs.
 // Incassato e ordini pagati del periodo, confrontati con il periodo prima; media, camicie, tessuti e colli più scelti,
-// codici sconto, richieste per tipo. Gli ordini di prova stanno a parte, dietro «Mostra le prove»: mai mescolati.
+// codici sconto, richieste per tipo. Gli ordini di prova stanno a parte, dietro «Solo ordini di prova»: mai mescolati.
 // Le barre sono disegnate con il CSS (ordini.css), senza librerie.
 import { h, api, attesa, testa, scheda, vuoto, filtri, errore, euro, numero, metti, interruttore, nonCaricato } from '../kit.js';
 import { ICONE } from './icone.js';
@@ -27,7 +27,7 @@ export default {
       const f = filtri(PERIODI, stato.periodo, (id) => { stato.periodo = id; disegnaFiltri(); ricarica(); });
       f.setAttribute('aria-label', 'Periodo');
       const prove = h('label', { class: 'go-interruttore' },
-        interruttore(stato.prove, async (acceso) => { stato.prove = acceso; await ricarica(); }, 'Mostra le prove'), h('span', {}, 'Mostra le prove'));
+        interruttore(stato.prove, async (acceso) => { stato.prove = acceso; await ricarica(); }, 'Solo ordini di prova'), h('span', {}, 'Solo ordini di prova'));
       metti(zonaFiltri, f, prove);
     };
     async function carica() {
@@ -53,7 +53,7 @@ function disegna(r) {
   const avviso = prove
     ? h('p', { class: 'go-avviso-prova', role: 'note' }, h('span', { class: 'g-pillola go-prova' }, 'PROVA'),
       h('span', {}, 'Solo gli ordini di prova: nessun addebito, non sono vendite.'))
-    : r.altre.ordini ? h('p', { class: 'go-nota-piccola' }, `In più ${r.altre.ordini} ${r.altre.ordini === 1 ? 'ordine' : 'ordini'} di prova (${euro(r.altre.incassato)}), contati a parte: «Mostra le prove».`) : null;
+    : r.altre.ordini ? h('p', { class: 'go-nota-piccola' }, `In più ${r.altre.ordini} ${r.altre.ordini === 1 ? 'ordine' : 'ordini'} di prova (${euro(r.altre.incassato)}), contati a parte: «Solo ordini di prova».`) : null;
   const riquadri = h('div', { class: 'go-cifre' },
     cifra('Incassato', euro(a.incassato), confronto(a.incassato, b.incassato, rispetto, euro)),
     cifra('Ordini pagati', numero(a.ordini), confronto(a.ordini, b.ordini, rispetto, (x) => numero(x))),

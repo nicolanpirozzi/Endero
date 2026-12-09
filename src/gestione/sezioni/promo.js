@@ -2,7 +2,7 @@
 // (da quante camicie, quanto sconto, dal giorno, fino al giorno) e la barra in cima a ogni pagina del sito. Una promo
 // sola alla volta: «Nuova promo» svuota nome e date, e si salva al posto di quella di prima. API in
 // worker/gestione/configuratore.mjs (configuratore/promo).
-import { h, api, attesa, testa, tasto, pillola, scheda, modulo, errore, avviso, metti } from '../kit.js';
+import { h, api, attesa, testa, tasto, pillola, scheda, modulo, errore, avviso, metti, ErroreApi } from '../kit.js';
 import { ICONE } from './icone.js';
 import { confermaCambi } from './configuratore.js';
 import { NIENTE, rigaLunga, adatta } from './comune.js';
@@ -13,6 +13,9 @@ const GIORNO_ANNO = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'l
 /** '2027-01-06' → «6 gennaio» (con l'anno: «6 gennaio 2027»). */
 const giorno = (g, anno = false) => (/^\d{4}-\d{2}-\d{2}$/.test(g || '') ? (anno ? GIORNO_ANNO : GIORNO).format(new Date(`${g}T12:00:00Z`)) : '');
 const annulla = () => Object.assign(new Error('annullato'), { name: 'AbortError' });
+// con la barra accesa la frase corta serve: sul telefono la frase intera non ci sta e si leggerebbe tagliata a metà
+// parola (revisione dal telefono del 2026-12-09; la stessa frase nel Worker, worker/gestione/configuratore.mjs)
+const BREVE_VUOTA = 'Da riempire: sul telefono la frase intera non ci sta.';
 
 /** Una riga sullo stato della promo, in parole. */
 function riassunto(p, stato) {
@@ -53,6 +56,8 @@ export default {
     disegnaStato(r.promo, r.stato);
 
     const barraFinta = h('p', { class: 'gc-barra', 'aria-hidden': 'true' });
+    // e la riga del telefono (larga al più 360 punti): sconto, frase corta e invito corto
+    const barraTelefono = h('p', { class: 'gc-barra gc-barra--telefono', 'aria-hidden': 'true' });
     m = modulo([
       { tipo: 'sezione', etichetta: 'Promo' },
       { nome: 'attiva', etichetta: 'Promo accesa', tipo: 'interruttore', largo: true },
@@ -66,7 +71,7 @@ export default {
       { nome: 'etichetta', etichetta: 'Etichetta', tipo: 'testo', max: max.etichetta || 30 },
       { nome: 'testo', etichetta: 'Frase', tipo: 'area', righe: 1, max: max.testo || 90, largo: true },
       { nome: 'scadenza', etichetta: 'Scadenza', tipo: 'testo', max: max.scadenza || 30 },
-      { nome: 'breve', etichetta: 'Frase corta sul telefono', tipo: 'testo', max: max.breve || 30, aiuto: 'Vuota: sul telefono si legge la frase intera.' },
+      { nome: 'breve', etichetta: 'Frase corta sul telefono', tipo: 'testo', max: max.breve || 30, aiuto: 'Si legge sul telefono, al posto della frase.' },
       { nome: 'invito', etichetta: 'Invito al configuratore', tipo: 'testo', max: max.invito || 40 },
       { nome: 'invito_breve', etichetta: 'Invito corto sul telefono', tipo: 'testo', max: max.invito_breve || 20 },
     ], r.promo, {
@@ -74,6 +79,7 @@ export default {
       salva: async () => {
         const v = m.valori();
         for (const nome of m.caselle.keys()) m.segna(nome, '');
+        if (v.barra && !v.breve) throw new ErroreApi(BREVE_VUOTA, 422, 'breve');
         // i numeri come sono scritti: i controlli li fa il Worker
         const corpoPut = { ...v, da: m.caselle.get('da').casella.value.trim(), sconto: m.caselle.get('sconto').casella.value.trim() };
         const prova = await api('configuratore/promo', { metodo: 'PUT', corpo: { ...corpoPut, prova: true } });
@@ -97,7 +103,12 @@ export default {
         h('span', {}, c('testo').value),
         h('span', { class: 'gc-barra__scadenza' }, c('scadenza').value),
         h('span', { class: 'gc-barra__invito' }, c('invito').value));
-      barraFinta.classList.toggle('gc-barra--spenta', !(c('barra').checked && c('attiva').checked));
+      // (senza la frase corta il sito mostra la frase intera, con i puntini se non ci sta: src/parti/telaio.mjs)
+      metti(barraTelefono,
+        h('span', { class: 'gc-barra__sconto' }, `−${s || '…'}%`),
+        h('span', { class: 'gc-barra__breve' }, c('breve').value.trim() || c('testo').value),
+        h('span', { class: 'gc-barra__invito' }, c('invito_breve').value));
+      for (const b of [barraFinta, barraTelefono]) b.classList.toggle('gc-barra--spenta', !(c('barra').checked && c('attiva').checked));
     }
     let ultimo = {};
     function ricorda() { ultimo = { nome: c('nome').value, da: c('da').value.trim(), sconto: c('sconto').value.trim(), al: c('al').value }; }
@@ -119,7 +130,8 @@ export default {
     ricorda();
     anteprima();
     // l'anteprima sta in fondo ai campi, sopra «Salva»
-    m.el.insertBefore(h('div', { class: 'gc-anteprima' }, h('p', { class: 'gc-frase' }, 'Così la barra:'), barraFinta), m.el.querySelector('.g-modulo__tasti'));
+    m.el.insertBefore(h('div', { class: 'gc-anteprima' }, h('p', { class: 'gc-frase' }, 'Così la barra:'), barraFinta,
+      h('p', { class: 'gc-frase' }, 'Sul telefono:'), barraTelefono), m.el.querySelector('.g-modulo__tasti'));
     metti(corpo, scheda('', stato), scheda('', m.el));
   },
 };

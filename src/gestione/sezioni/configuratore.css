@@ -135,3 +135,59 @@
 .gc-barra span:empty {
   display: none;
 }
+
+.gc-anteprima .gc-barra + .gc-frase {
+  margin-top: 12px;
+}
+
+/* la riga del telefono, come quella del sito sotto i 390 punti (src/stili/sito.css): larga al più 360 punti, una riga
+   sola; sconto e invito interi, la frase con i puntini se non ci sta */
+.gc-barra--telefono {
+  flex-wrap: nowrap;
+  gap: 0 10px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 360px;
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.gc-barra--telefono > * {
+  flex-shrink: 0;
+}
+
+.gc-barra--telefono .gc-barra__sconto {
+  padding: 5px 7px;
+  font-size: 13px;
+  font-stretch: 125%;
+  line-height: 1;
+}
+
+.gc-barra--telefono .gc-barra__breve {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1000000;
+}
+
+.gc-barra--telefono .gc-barra__invito {
+  font-size: 10px;
+  font-weight: 600;
+  font-stretch: 125%;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-underline-offset: 4px;
+}
+
+/* (la freccia dell'invito, che sul sito è un'icona larga 12 punti) */
+.gc-barra--telefono .gc-barra__invito::after {
+  content: "→";
+  display: inline-block;
+  width: 12px;
+  margin-left: 4px;
+  text-decoration: none;
+}
