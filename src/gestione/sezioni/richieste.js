@@ -2,9 +2,44 @@
 // delle misure»): quello che arriva dai moduli del sito. API in worker/gestione/richieste.mjs.
 //   #/richieste        l'elenco: le più nuove in cima, per tipo, «da gestire» per prime
 //   #/richieste/<id>   la scheda: tutti i dati, i tasti per rispondere, «Segna come gestita», le note
-import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, avviso, errore, data, metti, pillola, ErroreApi } from '../kit.js';
+//                      («Modifica» sui dati e «Cancella la richiesta» in fondo: proprietario, 2026-12-09)
+import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, avviso, errore, data, metti, pillola, ErroreApi, conferma, salvato, vai } from '../kit.js';
 import { ICONE } from './icone.js';
-import { tastiContatto, tastoEsporta, noteInterne, ricordo } from './pezzi-ordini.js';
+import { tastiContatto, tastoEsporta, noteInterne, ricordo, titoloConModifica, finestraModifica, tastoCancella } from './pezzi-ordini.js';
+
+/**
+ * Le caselle del Worker (testo, telefono, email, data, area, scelta, scelte) per modulo(): «scelte» (cosa interessa al
+ * rivenditore) diventa un titolo e un interruttore per opzione, `<nome>__<i>`; i valori tornano una lista.
+ */
+function caselleDi(campi, valori) {
+  const caselle = [];
+  for (const c of campi) {
+    const base = { nome: c.nome, etichetta: c.etichetta, max: c.max, obbligatorio: !!c.obbligatorio };
+    if (c.tipo === 'scelte') {
+      caselle.push({ tipo: 'sezione', etichetta: c.etichetta });
+      c.opzioni.forEach((o, i) => caselle.push({ nome: `${c.nome}__${i}`, etichetta: o, tipo: 'interruttore', largo: true }));
+    } else if (c.tipo === 'scelta') {
+      // un valore di prima che non è più fra le scelte resta scelto (salvando non sparisce da sé)
+      const adesso = String(valori[c.nome] ?? '');
+      const opzioni = adesso && !c.opzioni.includes(adesso) ? [...c.opzioni, adesso] : c.opzioni;
+      caselle.push({ ...base, tipo: 'scelta', largo: true, opzioni: opzioni.map((o) => ({ valore: o, nome: o || '—' })) });
+    }
+    else if (c.tipo === 'telefono') caselle.push({ ...base, tipo: 'testo', inputmode: 'tel' });
+    else if (c.tipo === 'area') caselle.push({ ...base, tipo: 'area', largo: true });
+    else caselle.push({ ...base, tipo: c.tipo === 'email' || c.tipo === 'data' ? c.tipo : 'testo' });
+  }
+  return caselle;
+}
+const valoriPerCaselle = (campi, valori) => {
+  const v = { ...valori };
+  for (const c of campi) if (c.tipo === 'scelte') c.opzioni.forEach((o, i) => { v[`${c.nome}__${i}`] = (valori[c.nome] || []).includes(o); });
+  return v;
+};
+const valoriDalModulo = (campi, v) => {
+  const fuori = {};
+  for (const c of campi) fuori[c.nome] = c.tipo === 'scelte' ? c.opzioni.filter((o, i) => v[`${c.nome}__${i}`]) : v[c.nome] ?? '';
+  return fuori;
+};
 
 const COLORE_TIPO = { 'presa-misure': 'blu', rivenditore: 'verde', contatto: 'grigio' };
 
@@ -97,11 +132,46 @@ async function mostraRichiesta(dove, id, { segnale }) {
       x.gestita ? pillola('Gestita', 'grigio') : pillola('Da gestire', 'giallo'),
       x.gestita ? tasto('Rimetti da gestire', cambia, { tipo: 'chiaro piccolo' }) : tasto('Segna come gestita', cambia, { tipo: 'piccolo' }));
   };
+  // i tasti per rispondere e i dati: si ridisegnano dopo «Modifica»
+  const zonaContatti = h('div');
+  const zonaDati = h('section', { class: 'g-scheda' });
+  const disegnaDati = () => {
+    metti(zonaContatti, tastiContatto(x) || h('p', { class: 'go-email' }, 'Nessun contatto da usare.'));
+    metti(zonaDati, titoloConModifica('Dati', x.modifica ? modifica : null), h('div', { class: 'go-a-capo' }, dati(x.righe)));
+  };
+  function modifica() {
+    const { campi, valori } = x.modifica;
+    const scelte = campi.filter((c) => c.tipo === 'scelte').map((c) => c.nome);
+    finestraModifica('Dati della richiesta', caselleDi(campi, valori), valoriPerCaselle(campi, valori), async (v) => {
+      const y = await api(`richieste/${encodeURIComponent(x.id)}/dati`, { metodo: 'PATCH', corpo: valoriDalModulo(campi, v) });
+      if (y.cambiato === false) return '';
+      x = y.richiesta;
+      disegna();
+      disegnaDati();
+      return 'Salvato';
+    }, { nomeDi: (k) => (scelte.includes(k) ? `${k}__0` : k) });
+  }
+  async function cancella() {
+    if (!(await conferma(x.nome ? `Cancellare la richiesta di ${x.nome}?` : 'Cancellare questa richiesta?',
+      { si: 'Cancella', dettaglio: 'Sparisce dalle Richieste, con le sue note. Non si può annullare.' }))) return;
+    try {
+      await api(`richieste/${encodeURIComponent(x.id)}`, { metodo: 'DELETE' });
+      avviso('Richiesta cancellata');
+    } catch (e) {
+      if (!(e instanceof ErroreApi && e.stato === 404)) { errore(e); return; }
+      avviso('La richiesta era già stata cancellata.');
+    }
+    // una nota scritta a metà non serve più: niente «Uscire senza salvare?»
+    salvato(dove);
+    vai('richieste');
+  }
   disegna();
+  disegnaDati();
   dove.append(zonaTesta, h('div', { class: 'go-richiesta' },
     h('div', { class: 'go-ordine__colonna' },
-      scheda('Rispondi', zonaStato, tastiContatto(x) || h('p', { class: 'go-email' }, 'Nessun contatto da usare.')),
-      scheda('Dati', h('div', { class: 'go-a-capo' }, dati(x.righe)))),
+      scheda('Rispondi', zonaStato, zonaContatti),
+      zonaDati),
     h('div', { class: 'go-ordine__colonna' },
-      scheda('Note interne', noteInterne(`richieste/${x.id}/note`, r.note, { segnaposto: 'Scrivi una nota per chi segue la richiesta…' })))));
+      scheda('Note interne', noteInterne(`richieste/${x.id}/note`, r.note, { segnaposto: 'Scrivi una nota per chi segue la richiesta…' })))),
+  tastoCancella('Cancella la richiesta', cancella));
 }

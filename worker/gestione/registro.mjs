@@ -85,11 +85,23 @@ const CAMPI_CODICE = [
   ['uno_per_cliente', 'Uno per cliente', sn],
   ['nota', 'Nota (la vedete solo voi)'],
 ];
+const STATI_ORDINE = { pagato: 'pagato', da_pagare: 'da pagare', annullato: 'annullato' };
+// (dal 2026-12-09 il numero di spedizione non si scrive più: «numero_spedizione» dice solo «cambiato» o «tolto»; le
+// voci di prima con il numero lo perdono quando l'ordine si cancella, worker/gestione/ordini-cambia.mjs. Le correzioni
+// dicono quali campi, mai i valori: cliente, indirizzo e misure sono dati del cliente)
 const CAMPI_ORDINE = [
-  ['avanzamento', 'A che punto è', (v) => NOME_PASSO[v] || ''], ['corriere', 'Corriere'], ['tracciamento', 'Numero di spedizione'],
-  ['numero_mandato', 'Numero mandato al cliente'], ['nota', 'Nota'],
+  ['stato', 'Stato', (v) => STATI_ORDINE[v] || ''], ['avanzamento', 'A che punto è', (v) => NOME_PASSO[v] || ''], ['corriere', 'Corriere'],
+  ['tracciamento', 'Numero di spedizione'], ['numero_spedizione', 'Numero di spedizione'], ['numero_mandato', 'Numero mandato al cliente'],
+  ['prova', 'Ordine di prova', sn], ['codice', 'Codice sconto'],
+  ['cliente', 'Cliente corretto'], ['indirizzo', 'Indirizzo corretto'], ['misure', 'Misure corrette'], ['taglia', 'Taglia'], ['nota', 'Nota'],
 ];
-const CAMPI_RICHIESTA = [['gestita', 'Gestita', sn], ['nota', 'Nota']];
+// i campi che dicono solo che cosa è successo (senza un «prima»)
+const SOLO_DOPO = new Set(['numero_spedizione', 'cliente', 'indirizzo', 'misure', 'taglia', 'dati']);
+const CAMPI_RICHIESTA = [
+  ['tipo', 'Tipo', (v) => (TIPI_RICHIESTA[v] || '').toLowerCase()], ['gestita', 'Gestita', sn], ['dati', 'Dati corretti'], ['nota', 'Nota'],
+];
+/** Come confronta, ma i campi di SOLO_DOPO si leggono senza il «prima» («Numero di spedizione: cambiato»). */
+const conSoloDopo = (prima, dopo, campi) => campi.flatMap((c) => confronta(prima, dopo, [c]).map((x) => (SOLO_DOPO.has(c[0]) ? { ...x, prima: null } : x)));
 const CAMPI_UTENTE = [['email', 'Email'], ['nome', 'Nome'], ['attivo', 'Può entrare', sn]];
 const CAMPI_CHIUSURA = [['dal', 'Primo giorno', giorno], ['al', 'Ultimo giorno', giorno], ['frase', 'Perché']];
 
@@ -183,8 +195,8 @@ async function righe(env, v) {
   if (cosa === 'prodotto') return Array.isArray(prima) || Array.isArray(dopo) ? ordine(prima, dopo) : confronta(prima, dopo, campiProdotto(await nomiCategorie()));
   if (cosa === 'categoria') return Array.isArray(prima) || Array.isArray(dopo) ? ordine(prima, dopo) : confronta(prima, dopo, campiCategoria(await nomiCategorie()));
   if (cosa === 'codice') return confronta(prima, dopo, CAMPI_CODICE);
-  if (cosa === 'ordine') return confronta(prima, dopo, CAMPI_ORDINE);
-  if (cosa === 'richiesta') return confronta(prima, dopo, CAMPI_RICHIESTA);
+  if (cosa === 'ordine') return conSoloDopo(prima, dopo, CAMPI_ORDINE);
+  if (cosa === 'richiesta') return conSoloDopo(prima, dopo, CAMPI_RICHIESTA);
   if (cosa === 'utenti') return confronta(prima, dopo, CAMPI_UTENTE);
   if (cosa === 'configuratore') {
     if (rif === 'prezzi') return righePrezzi(prima, dopo);
@@ -213,8 +225,9 @@ async function riferimento(env, v) {
   if (cosa === 'richiesta') {
     // il numero e il tipo, come le frasi: mai il nome del cliente (revisione del backoffice, 2026-12-09)
     if (!/^\d+$/.test(r)) return '';
-    const x = await leggi('SELECT tipo FROM richieste WHERE id = ?');
-    return x ? `Richiesta n. ${r} (${(TIPI_RICHIESTA[x.tipo] || TIPI_RICHIESTA.contatto).toLowerCase()})` : `Richiesta n. ${r}`;
+    // (una richiesta cancellata: il tipo lo dice la voce della cancellazione)
+    const tipo = (await leggi('SELECT tipo FROM richieste WHERE id = ?'))?.tipo || daDati('tipo');
+    return tipo ? `Richiesta n. ${r} (${(TIPI_RICHIESTA[tipo] || TIPI_RICHIESTA.contatto).toLowerCase()})` : `Richiesta n. ${r}`;
   }
   if (cosa === 'prodotto') return (await leggi('SELECT titolo FROM prodotti WHERE id = ?'))?.titolo || daDati('titolo');
   if (cosa === 'categoria') return (await leggi('SELECT nome FROM categorie WHERE id = ?'))?.nome || daDati('nome');

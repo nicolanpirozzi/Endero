@@ -7,16 +7,29 @@
 //   GET   /gestione/api/richieste/<id>                     → { richiesta, note }
 //   PATCH /gestione/api/richieste/<id>  { gestita }        → { richiesta }
 //   POST  /gestione/api/richieste/<id>/note  { testo }     → { note }
+//   PATCH|DELETE /gestione/api/richieste/<id>/note/<n>      → { note }  (cambia o toglie una nota)
+//   PATCH  /gestione/api/richieste/<id>/dati  { campi del suo tipo } → { richiesta }   (corregge i dati)
+//   DELETE /gestione/api/richieste/<id>                     → cancella la richiesta, con le sue note
+//
+// Correggere e cancellare (proprietario, 2026-12-09: «delle richieste fatte: alcune erano dei test. Non mi dà la
+// possibilità di cancellarli… Tutto quello che è presente sul sito può essere… aggiornato, modificato e cancellato»): si
+// correggono tutti i campi del modulo del suo tipo, con le stesse regole del modulo pubblico (worker/richiesta.mjs). Il
+// tipo, il giorno in cui è arrivata, la pagina e il Paese da cui si è scritto non si correggono. Un giorno preferito già
+// passato resta buono se non si cambia; uno nuovo deve essere da oggi in poi. Nel registro solo che cosa è cambiato.
 //
 // Le righe della scheda sono quelle dell'email che arriva a Endero (worker/email.mjs, righe): anche i dati propri dei
 // rivenditori (città, Paese, interesse…), con le etichette della loro pagina. In fondo, in parole (revisione del
 // 2026-12-09: niente indirizzi né «Collegato da»), da quale pagina è partita e da dove scrive.
 import { json, errore, nonTrovato, corpoJson, csv, scarica } from './base.mjs';
-import { leggiNote, aggiungiNota } from './note.mjs';
+import { leggiNote, aggiungiNota, cambiaNota } from './note.mjs';
 import { contatti, modelloLike } from './ordini.mjs';
 import { righe } from '../email.mjs';
 import { PAGINE } from './sito-testi.mjs';
+import { comuniPuliti, sbagliComuni, dettagliRivenditore, sbagliRivenditore, pulisci, CAMPI_RIVENDITORE, FASCE, MASSIMI } from '../richiesta.mjs';
+import { chiaveTelefono, chiaveEmail } from '../conservazione.mjs';
 import rivenditori from '../../contenuti/it/diventa-rivenditore.json';
+import suMisura from '../../contenuti/it/su-misura.json';
+import doveSiamo from '../../contenuti/it/dove-siamo.json';
 import testiEmail from '../../contenuti/it/email.json';
 
 const PAGINA = 50;
@@ -67,6 +80,43 @@ function paeseDi(codice) {
   try { return new Intl.DisplayNames(['it'], { type: 'region' }).of(c) || ''; } catch { return ''; }
 }
 
+// ------------------------------------------------------------------ il modulo «Modifica»
+
+const senzaFacoltativo = (t) => String(t || '').replace(/\s*\(facoltativ[oa]\)\s*$/i, '');
+/**
+ * Le caselle del modulo «Modifica» di un tipo, con le etichette dei moduli del sito: [{ nome, etichetta, tipo, max,
+ * opzioni?, obbligatorio? }]; tipi: testo, telefono, email, data, area, scelta, scelte (più caselle da spuntare).
+ */
+function campiDi(tipo) {
+  if (tipo === 'rivenditore') {
+    return rivenditori.modulo.campi.map((c) => ({
+      nome: c.nome, etichetta: c.etichetta, max: c.max || (c.nome === 'messaggio' ? MASSIMI.messaggio : 160), obbligatorio: !!c.obbligatorio,
+      tipo: { 'scelta-multipla': 'scelte', 'scelta-singola': 'scelta' }[c.tipo] || c.tipo,
+      ...(c.opzioni ? { opzioni: c.tipo === 'scelta-singola' ? ['', ...c.opzioni] : c.opzioni } : {}),
+    }));
+  }
+  const m = tipo === 'presa-misure' ? suMisura.come_funziona.modulo : doveSiamo.contatti.modulo;
+  return [
+    { nome: 'nome', etichetta: m.nome, tipo: 'testo', max: MASSIMI.nome, obbligatorio: true },
+    { nome: 'telefono', etichetta: m.telefono, tipo: 'telefono', max: MASSIMI.telefono, obbligatorio: true },
+    { nome: 'email', etichetta: m.email, tipo: 'email', max: MASSIMI.email },
+    ...(tipo === 'presa-misure' ? [
+      { nome: 'giorno', etichetta: m.giorno, tipo: 'data' },
+      { nome: 'fascia', etichetta: m.fascia, tipo: 'scelta', opzioni: ['', ...FASCE] },
+    ] : []),
+    { nome: 'messaggio', etichetta: m.note, tipo: 'area', max: MASSIMI.messaggio, obbligatorio: tipo === 'contatto' },
+  ];
+}
+/** I valori di adesso, per il modulo «Modifica». */
+function valoriDi(r) {
+  const tipo = tipoDi(r.tipo);
+  const d = leggi(r.dettagli);
+  const v = { nome: r.nome || '', telefono: r.telefono || '', email: r.email || '', messaggio: r.messaggio || '' };
+  if (tipo === 'presa-misure') Object.assign(v, { giorno: r.giorno || '', fascia: r.fascia || '' });
+  if (tipo === 'rivenditore') for (const c of CAMPI_RIVENDITORE) v[c.nome] = c.tipo === 'scelta-multipla' ? (Array.isArray(d[c.nome]) ? d[c.nome] : []) : String(d[c.nome] ?? '');
+  return v;
+}
+
 /** La scheda: tutte le righe della richiesta, e i tasti per rispondere. */
 function scheda(r) {
   const tipo = tipoDi(r.tipo);
@@ -74,6 +124,8 @@ function scheda(r) {
   const nome = String(r.nome || '').split(' ')[0];
   return {
     id: r.id, creata: r.creata, tipo, tipoNome: TIPI[tipo], nome: r.nome, telefono: r.telefono, email: r.email, gestita: !!r.gestita,
+    // il modulo «Modifica»: le caselle del suo tipo e i valori di adesso
+    modifica: { campi: campiDi(tipo), valori: valoriDi(r) },
     righe: [...righe({ ...r, tipo }, { tecniche: false }), ['Mandata dalla pagina', nomePagina(r.pagina)], ['Da dove scrive', paeseDi(r.paese)]].filter(([, v]) => v),
     ...contatti(r.telefono, r.email, {
       testoWhatsapp: testiEmail.a_endero.whatsapp_testo.replace('{nome}', nome),
@@ -96,6 +148,63 @@ function esporta(elenco) {
     return [ora.format(new Date(r.creata)).replace(',', ''), TIPI[tipoDi(r.tipo)], r.nome, r.telefono, r.email, giorno(r.giorno), r.fascia,
       ...extra.map((c) => (Array.isArray(d[c.nome]) ? d[c.nome].join(', ') : d[c.nome] ?? '')), r.messaggio, r.gestita ? 'sì' : 'no', r.pagina];
   })]);
+}
+
+// le parole del registro: che cosa è cambiato, mai i valori (nomi, telefoni, email sono dati del cliente)
+const CORTI = { nome: 'nome', telefono: 'telefono', email: 'email', giorno: 'giorno preferito', fascia: 'fascia oraria', messaggio: 'messaggio',
+  ...Object.fromEntries(CAMPI_RIVENDITORE.map((c) => { const e = senzaFacoltativo(c.etichetta); return [c.nome, e.charAt(0).toLowerCase() + e.slice(1)]; })) };
+
+/** Corregge i dati di una richiesta (dal corpo: i campi del suo tipo). Gli errori vanno sotto le caselle (`errori`). */
+async function correggi(r, riga) {
+  const d = await corpoJson(r.request);
+  if (!d) return errore('Richiesta non valida.', 400);
+  const tipo = tipoDi(riga.tipo);
+  const nuova = comuniPuliti((k) => (k === 'tipo' ? tipo : d[k]));
+  // (il Paese conta per il telefono solo dei rivenditori, come nel modulo)
+  const errori = sbagliComuni(nuova, { paese: tipo === 'rivenditore' ? pulisci(d.nazione, 60) : '', giornoDiPrima: riga.giorno || '' });
+  let dettagli = null;
+  if (tipo === 'rivenditore') {
+    dettagli = dettagliRivenditore((k) => d[k], (k) => (Array.isArray(d[k]) ? d[k] : []));
+    Object.assign(errori, sbagliRivenditore(dettagli));
+    nuova.giorno = nuova.fascia = '';
+  } else if (tipo !== 'presa-misure') {
+    // (un messaggio non ha giorno né fascia nel modulo: restano come sono)
+    nuova.giorno = riga.giorno || '';
+    nuova.fascia = riga.fascia || '';
+  }
+  const sbagli = Object.entries(errori);
+  if (sbagli.length) return json({ ok: false, errore: sbagli[0][1], campo: sbagli[0][0], errori }, 422);
+  const quali = ['nome', 'telefono', 'email', 'giorno', 'fascia', 'messaggio'].filter((k) => String(riga[k] ?? '') !== nuova[k]);
+  if (dettagli) {
+    const prima = leggi(riga.dettagli);
+    for (const c of CAMPI_RIVENDITORE) {
+      const vuoto = c.tipo === 'scelta-multipla' ? [] : '';
+      if (JSON.stringify(prima[c.nome] ?? vuoto) !== JSON.stringify(dettagli[c.nome])) quali.push(c.nome);
+    }
+  }
+  if (!quali.length) return json({ ok: true, cambiato: false, richiesta: scheda(riga) });
+  // i dettagli del rivenditore si riscrivono solo se uno è cambiato
+  const nuoviDettagli = dettagli && quali.some((k) => k in dettagli) ? JSON.stringify(dettagli) : riga.dettagli;
+  await r.env.DB.prepare(`UPDATE richieste SET nome = ?, telefono = ?, email = ?, giorno = ?, fascia = ?, messaggio = ?, dettagli = ?,
+    chiave_telefono = ?, chiave_email = ? WHERE id = ?`).bind(nuova.nome, nuova.telefono, nuova.email, nuova.giorno, nuova.fascia, nuova.messaggio,
+    nuoviDettagli, chiaveTelefono(nuova.telefono), chiaveEmail(nuova.email), riga.id).run();
+  const cosa = quali.map((k) => CORTI[k] || k).join(', ');
+  await r.registra({ cosa: 'richiesta', rif: String(riga.id), frase: `Richiesta n. ${riga.id} (${TIPI[tipo].toLowerCase()}): dati corretti (${cosa})`, dopo: { dati: cosa } });
+  const nuovaRiga = await r.env.DB.prepare('SELECT * FROM richieste WHERE id = ?').bind(riga.id).first();
+  return nuovaRiga ? json({ ok: true, cambiato: true, richiesta: scheda(nuovaRiga) }) : nonTrovato();
+}
+
+/** Cancella una richiesta, con le sue note. */
+async function cancella(r, riga) {
+  const { env } = r;
+  const esiti = await env.DB.batch([
+    env.DB.prepare('DELETE FROM richieste WHERE id = ? RETURNING id').bind(riga.id),
+    env.DB.prepare("DELETE FROM note WHERE tipo = 'richiesta' AND rif = ?").bind(String(riga.id)),
+  ]);
+  if (!(esiti[0]?.results || []).length) return nonTrovato();
+  const tipo = tipoDi(riga.tipo);
+  await r.registra({ cosa: 'richiesta', rif: String(riga.id), frase: `Richiesta n. ${riga.id} (${TIPI[tipo].toLowerCase()}): cancellata`, prima: { tipo, gestita: !!riga.gestita } });
+  return json({ ok: true });
 }
 
 export async function api(r) {
@@ -138,6 +247,11 @@ export async function api(r) {
     }
     return json({ ok: true, richiesta: scheda({ ...riga, gestita }) });
   }
-  if (metodo === 'POST' && parti[1] === 'note') return aggiungiNota(r, 'richiesta', riga.id, `Nota sulla richiesta n. ${riga.id}`);
+  if (metodo === 'DELETE' && parti.length === 1) return cancella(r, riga);
+  if (metodo === 'PATCH' && parti[1] === 'dati' && parti.length === 2) return correggi(r, riga);
+  if (metodo === 'POST' && parti[1] === 'note' && parti.length === 2) return aggiungiNota(r, 'richiesta', riga.id, `Nota sulla richiesta n. ${riga.id}`);
+  if ((metodo === 'PATCH' || metodo === 'DELETE') && parti[1] === 'note' && parti.length === 3) {
+    return cambiaNota(r, 'richiesta', riga.id, parti[2], `${metodo === 'DELETE' ? 'Nota tolta dalla richiesta' : 'Nota cambiata sulla richiesta'} n. ${riga.id}`);
+  }
   return errore('Non trovato.', 404);
 }

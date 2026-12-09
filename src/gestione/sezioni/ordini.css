@@ -134,6 +134,30 @@
   font-size: 12px;
 }
 
+/* sotto la nota: chi l'ha scritta a sinistra, «Cambia» e «Togli» a destra (o sotto, se non c'è posto) */
+.go-nota__piede {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+  margin-top: 2px;
+}
+
+.go-nota__piede .go-nota__chi {
+  margin: 0;
+}
+
+.go-nota__tasti {
+  display: flex;
+  gap: 18px;
+  margin-left: auto;
+}
+
+.go-nota__tasti .g-link {
+  font-size: 13px;
+}
+
 .go-note__vuoto {
   color: var(--blu-tenue);
   font-size: 14px;
@@ -788,4 +812,46 @@
 .go-cambio--altre {
   background: none;
   color: var(--blu-tenue);
+}
+
+/* ------------------------------------------------------------------ correggere e cancellare (2026-12-09) */
+
+/* la testa di una scheda con «Modifica» a destra, sulla riga del titolo */
+.go-scheda-testa {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -12px 0 4px;
+}
+
+.go-scheda-testa .g-scheda__titolo {
+  margin: 0;
+}
+
+.go-modifica {
+  flex: none;
+  font-size: 14px;
+}
+
+/* la riga in cima alla finestra «Modifica»: le email già partite non cambiano */
+.go-modifica__frase {
+  margin: 0 0 16px;
+}
+
+/* «Cancella l'ordine», «Cancella la richiesta»: in fondo alla scheda, a destra, in rosso */
+.go-fondo {
+  display: flex;
+  justify-content: flex-end;
+  margin: 8px 0 24px;
+}
+
+.go-cancella {
+  color: var(--errore);
+}
+
+@media (max-width: 640px) {
+  .go-fondo .go-cancella {
+    width: 100%;
+  }
 }

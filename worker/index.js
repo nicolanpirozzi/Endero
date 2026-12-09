@@ -31,8 +31,6 @@ export default {
   },
 };
 
-const GIORNO = /^\d{4}-\d{2}-\d{2}$/;
-
 import rivenditori from '../contenuti/it/diventa-rivenditore.json';
 import { chiaveTelefono, chiaveEmail } from './conservazione.mjs';
 import { avvisa } from './email.mjs';
@@ -40,27 +38,16 @@ import { sitoConAzienda } from './gestione/azienda.mjs';
 import sito from '../contenuti/it/sito.json';
 import { ordine, stripe, pagamentoProva, miniaturaCamicia, giroDelCron } from './ordine.mjs';
 import { provaCodice } from './codici.mjs';
-import { controlla, senzaInvisibili, testi as avvisi } from '../src/controlli.mjs';
+import { testi as avvisi } from '../src/controlli.mjs';
+// pulizia e controlli dei campi, gli stessi della correzione dal backoffice (worker/richiesta.mjs)
+import { pulisci, comuniPuliti, sbagliComuni, dettagliRivenditore, sbagliRivenditore } from './richiesta.mjs';
 
-const TIPI = ['presa-misure', 'contatto', 'rivenditore'];
 // il nome dei campi, per la pagina d'errore senza script
 const ETICHETTE = {
   ...Object.fromEntries(rivenditori.modulo.campi.map((c) => [c.nome, c.etichetta.replace(/\s*\(facoltativ[oa]\)\s*$/i, '')])),
   messaggio: 'Messaggio', giorno: 'Giorno', privacy: 'Privacy',
 };
-// i campi propri delle richieste dei rivenditori: nomi, scelte ammesse e lunghezze vengono dai contenuti della pagina,
-// così modulo e Worker non si possono disallineare. Quelli comuni hanno già le loro colonne.
-const COMUNI = ['nome', 'telefono', 'email', 'messaggio'];
-const CAMPI_RIVENDITORE = rivenditori.modulo.campi.filter((c) => !COMUNI.includes(c.nome));
-const FASCE = ['Mattina', 'Pomeriggio', 'Indifferente'];
 const PESO_MASSIMO = 32768;   // byte: un modulo compilato ne pesa pochi, il resto è abuso
-
-/** Vero se la data esiste davvero (non basta la forma AAAA-MM-GG). */
-function dataVera(s) {
-  if (!GIORNO.test(s)) return false;
-  const d = new Date(s + 'T00:00:00Z');
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
-}
 
 /** Stessa origine del sito: restituisce percorso e ricerca, altrimenti '' . */
 function percorsoInterno(indirizzo, request) {
@@ -99,37 +86,17 @@ export async function contatto(request, env, ctx) {
   // esca per i programmi automatici: una persona non vede e non compila questo campo
   if (String(dati.get('sito_web') || '').trim()) return rispondi(true, 200);
 
-  // solo testo (mai file), senza caratteri di controllo né invisibili (arrivano incollando dalla rubrica del
-  // telefono), tagliato alla lunghezza prevista
-  const campo = (nome, max, righe = false) => {
-    const v = senzaInvisibili(dati.get(nome) ?? '');
-    if (typeof dati.get(nome) !== 'string') return '';
-    const pulito = righe ? v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '') : v.replace(/[\u0000-\u001F\u007F]+/g, ' ');
-    return pulito.trim().slice(0, max);
-  };
-  const r = {
-    tipo: campo('tipo', 40),
-    nome: campo('nome', 120),
-    telefono: campo('telefono', 40),
-    email: campo('email', 160),
-    giorno: campo('giorno', 10),
-    fascia: campo('fascia', 40),
-    messaggio: campo('messaggio', 2000, true),
-  };
-  if (!TIPI.includes(r.tipo)) r.tipo = 'contatto';
-  if (!FASCE.includes(r.fascia)) r.fascia = '';
-  if (!dataVera(r.giorno)) r.giorno = '';
-  // gli stessi controlli della pagina (src/controlli.mjs): valgono anche senza script
-  const sbagliato = (campo, valore, contesto) => {
-    const testo = controlla(campo, valore, contesto);
-    return testo ? rispondi(false, 422, testo, campo) : null;
+  // solo testo (mai file), senza caratteri di controllo né invisibili, tagliato alla lunghezza prevista
+  const campo = (nome, max, righe = false) => pulisci(dati.get(nome), max, righe);
+  const r = comuniPuliti((nome) => dati.get(nome));
+  // gli stessi controlli della pagina (src/controlli.mjs): valgono anche senza script. Si risponde con il primo
+  const sbaglio = (sbagli) => {
+    const [primo] = Object.entries(sbagli);
+    return primo ? rispondi(false, 422, primo[1], primo[0]) : null;
   };
   // il Paese conta per il telefono solo nel modulo dei rivenditori (gli altri sono italiani)
   const paese = r.tipo === 'rivenditore' ? campo('nazione', 60) : '';
-  const primo = sbagliato('nome', r.nome) || sbagliato('telefono', r.telefono, { paese })
-    || sbagliato('email', r.email, { obbligatorio: r.tipo === 'rivenditore' })
-    || sbagliato('messaggio', r.messaggio, { obbligatorio: r.tipo === 'contatto' })
-    || (r.tipo === 'presa-misure' ? sbagliato('giorno', r.giorno) : null);
+  const primo = sbaglio(sbagliComuni(r, { paese }));
   if (primo) return primo;
   if (dati.get('privacy') !== 'si') return rispondi(false, 422, avvisi.privacy, 'privacy');
 
@@ -137,17 +104,9 @@ export async function contatto(request, env, ctx) {
   // partono per email, quindi l'email serve; poi città e almeno un interesse
   r.dettagli = '';
   if (r.tipo === 'rivenditore') {
-    const d = {};
-    for (const c of CAMPI_RIVENDITORE) {
-      if (c.tipo === 'scelta-multipla') d[c.nome] = [...new Set(dati.getAll(c.nome).filter((v) => c.opzioni.includes(v)))];
-      else if (c.tipo === 'scelta-singola') d[c.nome] = c.opzioni.includes(dati.get(c.nome)) ? dati.get(c.nome) : '';
-      else d[c.nome] = campo(c.nome, c.max || 160, c.tipo === 'area');
-    }
-    const altro = sbagliato('citta', d.citta) || sbagliato('nazione', d.nazione)
-      || sbagliato('partita_iva', d.partita_iva, { paese: d.nazione }) || sbagliato('profilo', d.profilo);
+    const d = dettagliRivenditore((nome) => dati.get(nome), (nome) => dati.getAll(nome));
+    const altro = sbaglio(sbagliRivenditore(d));
     if (altro) return altro;
-    const interesse = CAMPI_RIVENDITORE.find((c) => c.nome === 'interesse');
-    if (interesse && !d.interesse.length) return rispondi(false, 422, interesse.errore || avvisi.scelta, 'interesse');
     r.giorno = r.fascia = '';
     r.dettagli = JSON.stringify(d);
   }

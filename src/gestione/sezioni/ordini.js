@@ -2,9 +2,10 @@
 // «Spedito», con il numero di spedizione, o a «Pronta da ritirare»). API in worker/gestione/ordini.mjs.
 //   #/ordini            l'elenco: i più nuovi in cima, filtri, ricerca, esporta in Excel, «Anche gli ordini di prova»
 //   #/ordini/<numero>   la scheda: a che punto è, il cliente, la taglia, le camicie, le misure, la consegna, gli importi, le note
-import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, conferma, finestra, avviso, errore, interruttore, data, euro, metti, ErroreApi, seguiModifiche } from '../kit.js';
+//                       («Modifica» su cliente, consegna e misure; «Cancella l'ordine» in fondo: proprietario, 2026-12-09)
+import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, conferma, finestra, avviso, errore, interruttore, data, euro, metti, ErroreApi, seguiModifiche, salvato, vai } from '../kit.js';
 import { ICONE } from './icone.js';
-import { provaPillola, tastiContatto, tastoEsporta, noteInterne, pillolaStato, ricordo, proveOrdini } from './pezzi-ordini.js';
+import { provaPillola, tastiContatto, tastoEsporta, noteInterne, pillolaStato, ricordo, proveOrdini, titoloConModifica, finestraModifica, tastoCancella } from './pezzi-ordini.js';
 
 // i filtri che stanno a parte (non sono ordini da lavorare)
 const A_PARTE = ['da_pagare', 'annullati'];
@@ -13,6 +14,10 @@ const CORRIERI = ['BRT', 'GLS', 'SDA', 'Poste Italiane', 'DHL', 'UPS', 'TNT', 'F
 // cade sul tasto spento, non sul menu in basso che c'è sotto
 const APERTA_ALMENO = 500;
 const SITO_DI_PROVA = 'Sito di prova: l\'email non parte.';
+// la riga in cima alle finestre «Modifica»: correggere non manda email (proprietario, 2026-12-09)
+const EMAIL_PARTITE = 'Le email già partite restano con i dati di prima.';
+/** Una misura scritta all'italiana: 24.5 → «24,5». */
+const cm = (n) => String(n).replace('.', ',');
 
 export default {
   id: 'ordini',
@@ -229,22 +234,34 @@ async function mostraOrdine(dove, chiave, { segnale }) {
   disegnaTesta();
   disegnaStato();
 
+  // le parti che si correggono (cliente, taglia, misure, consegna) si ridisegnano dopo «Modifica»
+  const zonaCliente = h('section', { class: 'g-scheda' });
+  const zonaTaglia = h('section', { class: 'go-taglia', 'aria-label': 'Taglia per il reparto' });
+  const zonaMisure = h('section', { class: 'g-scheda' });
+  const zonaConsegna = h('section', { class: 'g-scheda' });
+  const mod = () => o.modifica;
+
   // il cliente
-  const cl = o.cliente;
-  const cliente = scheda('Cliente',
-    dati([['Nome', cl.nome], ['Telefono', cl.telefono], ['Email', cl.email], ['Email usata per pagare', cl.emailPagamento]]),
-    tastiContatto(cl));
+  const disegnaCliente = () => {
+    const cl = o.cliente;
+    metti(zonaCliente, titoloConModifica('Cliente', mod() ? modificaCliente : null),
+      dati([['Nome', cl.nome], ['Telefono', cl.telefono], ['Email', cl.email], ['Email usata per pagare', cl.emailPagamento]]),
+      tastiContatto(cl));
+  };
 
   // la taglia di partenza: solo per Endero
-  const t = o.taglia;
-  const [prima, ...variazioni] = String(t?.riga || '').split(' · ');
-  const taglia = h('section', { class: 'go-taglia', 'aria-label': 'Taglia per il reparto' },
-    h('p', { class: 'go-taglia__etichetta' }, 'Taglia per il reparto · solo Endero'),
-    t?.riga ? [h('p', { class: 'go-taglia__taglia' }, prima), variazioni.map((x) => h('p', { class: 'go-taglia__variazione' }, x))]
-      : h('p', { class: 'go-taglia__variazione' }, 'Taglia non calcolata: parti dalle misure.'),
-    t?.daVerificare ? h('p', { class: 'go-taglia__verifica' }, `Da verificare con il cliente: ${t.motivi.join('; ')}`) : null);
+  const disegnaTaglia = () => {
+    const t = o.taglia;
+    const [prima, ...variazioni] = String(t?.riga || '').split(' · ');
+    metti(zonaTaglia,
+      h('p', { class: 'go-taglia__etichetta' }, 'Taglia per il reparto · solo Endero'),
+      t?.riga ? [h('p', { class: 'go-taglia__taglia' }, prima), variazioni.map((x) => h('p', { class: 'go-taglia__variazione' }, x))]
+        : h('p', { class: 'go-taglia__variazione' }, 'Taglia non calcolata: parti dalle misure.'),
+      t?.superata ? h('p', { class: 'go-taglia__verifica' }, 'Taglia non ricalcolata: le misure sono state corrette dopo. Controllala sulle misure.') : null,
+      t?.daVerificare ? h('p', { class: 'go-taglia__verifica' }, `Da verificare con il cliente: ${t.motivi.join('; ')}`) : null);
+  };
 
-  // le camicie, con i tessuti per il reparto
+  // le camicie, con i tessuti per il reparto (non si correggono: sono quelle pagate)
   const camicie = o.camicie.map((c) => scheda(c.titolo,
     dati(c.scelte),
     h('h3', { class: 'go-sottotitolo' }, 'Tessuti'),
@@ -258,16 +275,82 @@ async function mostraOrdine(dove, chiave, { segnale }) {
         h('span', { class: 'go-tessuto__sito' }, x.mancante ? `Nome del sito · ${x.id} (manca quello della cartella colori)` : `Sul sito: ${x.sito} · ${x.id}`)))))));
   if (!o.leggibile) camicie.push(vuoto('Il dettaglio di quest\'ordine non si legge.'));
 
-  const misure = o.misure.length ? scheda('Misure della camicia', h('p', { class: 'go-nota-piccola' }, 'La camicia stesa, in centimetri. Tra parentesi il giro.'), h('div', { class: 'go-misure' }, dati(o.misure))) : null;
-  const consegna = scheda(o.ritiro ? 'Ritiro' : 'Spedizione', h('div', { class: 'go-a-capo' }, dati(o.consegna)));
+  const disegnaMisure = () => {
+    zonaMisure.hidden = !o.misure.length;
+    metti(zonaMisure, titoloConModifica('Misure della camicia', mod()?.valori.misure ? modificaMisure : null),
+      h('p', { class: 'go-nota-piccola' }, 'La camicia stesa, in centimetri. Tra parentesi il giro.'), h('div', { class: 'go-misure' }, dati(o.misure)));
+  };
+  const disegnaConsegna = () => metti(zonaConsegna, titoloConModifica(o.ritiro ? 'Ritiro' : 'Spedizione', mod()?.valori.indirizzo ? modificaIndirizzo : null),
+    h('div', { class: 'go-a-capo' }, dati(o.consegna)));
   const importi = scheda('Importi',
     h('div', { class: 'go-importi' }, dati([...o.importi, ['Pagamento', o.pagamento]])),
     o.diverso ? h('p', { class: 'go-avviso-stato' }, `Incassato ${euro(o.pagatoCentesimi)}, totale ${euro(o.totale)}: controlla su Stripe.`) : null);
   const note = scheda('Note interne', noteInterne(`ordini/${o.id}/note`, r.note));
 
+  /** Dopo una correzione: la scheda nuova in tutte le parti che possono essere cambiate. */
+  const ridisegna = () => { disegnaTesta(); disegnaStato(); disegnaCliente(); disegnaTaglia(); disegnaMisure(); disegnaConsegna(); };
+  /** Salva una parte corretta ({ cliente } o { indirizzo } o { misure }) e dice com'è andata ('' se non è cambiato niente). */
+  async function correggi(parte) {
+    const x = await api(`ordini/${encodeURIComponent(o.id)}/dati`, { metodo: 'PATCH', corpo: parte });
+    if (x.cambiato === false) return '';
+    o = x.ordine;
+    ridisegna();
+    return x.taglia === 'ricalcolata' ? 'Salvato. Taglia ricalcolata' : x.taglia === 'non_ricalcolata' ? 'Salvato. Taglia non ricalcolata' : 'Salvato';
+  }
+  function modificaCliente() {
+    const { campi, valori } = mod();
+    finestraModifica('Cliente', campi.cliente.map((c) => ({ nome: c.nome, etichetta: c.etichetta, max: c.max, obbligatorio: true, largo: true,
+      tipo: c.tipo === 'email' ? 'email' : 'testo', inputmode: c.tipo === 'telefono' ? 'tel' : '' })), valori.cliente,
+    (v) => correggi({ cliente: v }), { frase: EMAIL_PARTITE });
+  }
+  function modificaIndirizzo() {
+    const { campi, valori, paesi } = mod();
+    // il Paese si sceglie solo se la spedizione pagata vale per più Paesi (l'Unione Europea); in Italia resta l'Italia
+    const caselle = campi.indirizzo.filter((c) => c.nome !== 'paese' || paesi.length > 1).map((c) => (c.nome === 'paese'
+      ? { nome: 'paese', etichetta: c.etichetta, tipo: 'scelta', opzioni: paesi, largo: true }
+      : { nome: c.nome, etichetta: c.facoltativo ? `${c.etichetta} (facoltativo)` : c.etichetta, max: c.max, aiuto: c.aiuto || '',
+        largo: ['destinatario', 'indirizzo', 'note'].includes(c.nome), obbligatorio: !c.facoltativo && c.nome !== 'provincia', tipo: 'testo',
+        inputmode: c.tastiera === 'numeric' ? 'numeric' : '' }));
+    finestraModifica('Indirizzo di spedizione', caselle, valori.indirizzo, (v) => correggi({ indirizzo: { ...v, paese: v.paese || valori.indirizzo.paese } }),
+      { frase: `${EMAIL_PARTITE} Il modo di spedire resta quello pagato.` });
+  }
+  function modificaMisure() {
+    const { campi, valori } = mod();
+    finestraModifica('Misure della camicia', campi.misure.map((c) => ({ nome: c.nome, etichetta: `${c.etichetta} (cm)`, tipo: 'testo', max: 6, obbligatorio: true,
+      aiuto: `Da ${cm(c.min)} a ${cm(c.max)}`, inputmode: 'decimal' })), valori.misure,
+    (v) => correggi({ misure: v }), { frase: `${EMAIL_PARTITE} La camicia stesa, in centimetri: la taglia per il reparto si ricalcola.` });
+  }
+
+  /** «Cancella l'ordine»: una conferma che dice che cosa succede sul sito, poi l'elenco. */
+  async function cancella() {
+    const frasi = [];
+    if (o.stato === 'pagato' && !o.prova) frasi.push('Gli ordini pagati vanno tenuti 10 anni per legge: cancellalo solo se è un errore o una prova. Non si conterà più nelle Vendite e non viene rimborsato.');
+    else frasi.push(o.prova ? 'È un ordine di prova: sparisce dagli Ordini, con le sue note.' : 'Sparisce dagli Ordini, con le sue note.');
+    if (o.pagabile) frasi.push('Il cliente non potrà più pagarlo.');
+    if (o.codiceUsato && o.codice) frasi.push(`Il codice ${o.codice} torna libero.`);
+    frasi.push('Non si può annullare.');
+    if (!(await conferma(o.numero ? `Cancellare l'ordine ${o.numero}?` : 'Cancellare quest\'ordine?', { si: 'Cancella', dettaglio: frasi.join(' ') }))) return;
+    try {
+      await api(`ordini/${encodeURIComponent(o.id)}`, { metodo: 'DELETE' });
+      avviso('Ordine cancellato');
+    } catch (e) {
+      if (!(e instanceof ErroreApi && e.stato === 404)) { errore(e); return; }
+      avviso('L\'ordine era già stato cancellato.');
+    }
+    // una nota scritta a metà non serve più: niente «Uscire senza salvare?»
+    salvato(dove);
+    vai('ordini');
+  }
+
+  disegnaCliente();
+  disegnaTaglia();
+  disegnaMisure();
+  disegnaConsegna();
+
   // sul computer due colonne (a destra stato, cliente e il resto); sul telefono una, nell'ordine in cui si lavora
   const conOrdine = (el, n) => { el.style.order = String(n); return el; };
   dove.append(zonaTesta, h('div', { class: 'go-ordine' },
-    h('div', { class: 'go-ordine__colonna go-ordine__colonna--lavoro' }, conOrdine(taglia, 3), camicie.map((c) => conOrdine(c, 4)), misure && conOrdine(misure, 5)),
-    h('div', { class: 'go-ordine__colonna go-ordine__colonna--lato' }, conOrdine(zonaStato, 1), conOrdine(cliente, 2), conOrdine(consegna, 6), conOrdine(importi, 7), conOrdine(note, 8))));
+    h('div', { class: 'go-ordine__colonna go-ordine__colonna--lavoro' }, conOrdine(zonaTaglia, 3), camicie.map((c) => conOrdine(c, 4)), conOrdine(zonaMisure, 5)),
+    h('div', { class: 'go-ordine__colonna go-ordine__colonna--lato' }, conOrdine(zonaStato, 1), conOrdine(zonaCliente, 2), conOrdine(zonaConsegna, 6), conOrdine(importi, 7), conOrdine(note, 8))),
+  tastoCancella('Cancella l\'ordine', cancella));
 }

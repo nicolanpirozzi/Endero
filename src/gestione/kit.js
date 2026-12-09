@@ -79,7 +79,8 @@ export function data(iso, { ora = true } = {}) {
 // ------------------------------------------------------------------ API
 
 export class ErroreApi extends Error {
-  constructor(frase, stato, campo) { super(frase); this.frase = frase; this.stato = stato; this.campo = campo || ''; }
+  // (`errori`: { campo: frase } quando il Worker dice tutte le caselle che non vanno, non solo la prima)
+  constructor(frase, stato, campo, errori = null) { super(frase); this.frase = frase; this.stato = stato; this.campo = campo || ''; this.errori = errori && typeof errori === 'object' ? errori : null; }
 }
 let suUscita = () => {};
 let chiSono = () => '';
@@ -124,7 +125,7 @@ export async function api(percorso, { metodo, corpo, segnale } = {}) {
     suUscita();
     throw new ErroreApi(x.errore || 'Entra con la tua email.', 401);
   }
-  if (!r.ok || x.ok === false) throw new ErroreApi(x.errore || 'Qualcosa non ha funzionato. Riprova.', r.status, x.campo);
+  if (!r.ok || x.ok === false) throw new ErroreApi(x.errore || 'Qualcosa non ha funzionato. Riprova.', r.status, x.campo, x.errori);
   return x;
 }
 

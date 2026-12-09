@@ -1,5 +1,6 @@
 // Backoffice, parte «ordini»: i pezzi in comune fra Ordini, Richieste e Vendite (src/gestione/sezioni/).
-import { h, api, avviso, errore, data, scaricaFile, tasto, pillola, metti, seguiModifiche, salvato } from '../kit.js';
+import { h, api, avviso, errore, data, scaricaFile, tasto, pillola, metti, seguiModifiche, salvato, modulo, finestra, conferma, ErroreApi } from '../kit.js';
+import { NIENTE, lascia } from './comune.js';
 
 /** La pillola PROVA, ben visibile: un ordine di prova non va cucito. */
 export const provaPillola = () => h('span', { class: 'g-pillola go-prova', title: 'Ordine di prova: nessun addebito' }, 'PROVA');
@@ -23,15 +24,83 @@ export function tastoEsporta(percorso, nome) {
 }
 
 /**
- * Le note interne di un ordine o di una richiesta: l'elenco (chi e quando) e la casella per aggiungerne una.
- * `percorso`: l'API delle note (ordini/<id>/note). Il cliente non le vede mai. `segnaposto`: la frase nella casella
- * vuota (per una richiesta parla della richiesta, non dell'ordine).
+ * La testa di una scheda con «Modifica» a destra (solo se c'è `azione`): un tasto per correggere ciò che la scheda mostra.
+ */
+export const titoloConModifica = (titolo, azione) => h('div', { class: 'go-scheda-testa' },
+  h('h2', { class: 'g-scheda__titolo' }, titolo),
+  azione ? h('button', { type: 'button', class: 'g-link go-modifica', onclick: azione, 'aria-label': `Modifica: ${titolo}` }, 'Modifica') : null);
+
+/**
+ * Una finestra «Modifica» (proprietario, 2026-12-09: tutto si corregge dal backoffice). `campi`: le caselle di modulo()
+ * (in più: `inputmode`, la tastiera del telefono); `valori`: quelli di adesso; `invia(valori)` salva e risponde con la
+ * frase da dire ('' se non c'era niente da salvare). Il Worker dice tutte le caselle che non vanno (ErroreApi.errori):
+ * ogni frase va sotto la sua; `nomeDi(campo)` porta il nome del Worker a quello della casella. `frase`: una riga in cima.
+ */
+export function finestraModifica(titolo, campi, valori, invia, { frase = '', nomeDi = (k) => k } = {}) {
+  let f = null;
+  const m = modulo(campi, valori, {
+    salva: async (v) => {
+      let detto;
+      try { detto = await invia(v); } catch (e) {
+        if (e instanceof ErroreApi && e.errori) for (const [k, t] of Object.entries(e.errori)) m.segna(nomeDi(k), t);
+        if (e instanceof ErroreApi && e.campo) e.campo = nomeDi(e.campo);
+        throw e;
+      }
+      // salvato (o niente da salvare): la finestra si chiude e si dice com'è andata, una volta sola
+      m.salvato();
+      f.chiudi();
+      avviso(detto || NIENTE);
+      throw lascia();
+    },
+  });
+  for (const c of campi) if (c.inputmode) m.caselle.get(c.nome)?.casella.setAttribute('inputmode', c.inputmode);
+  f = finestra(titolo, h('div', { class: 'go-modifica__corpo' }, frase ? h('p', { class: 'go-email go-modifica__frase' }, frase) : null, m.el));
+  // la prima casella pronta per scrivere (sul telefono la tastiera si apre solo toccandola)
+  if (matchMedia('(hover: hover)').matches) m.el.querySelector('input, textarea, select')?.focus();
+  return { modulo: m, finestra: f };
+}
+
+/** Il tasto per cancellare in fondo a una scheda (ordine, richiesta): `cancella()` chiede e cancella. */
+export function tastoCancella(scritta, cancella) {
+  const t = tasto(scritta, async () => {
+    if (t.disabled) return;
+    t.disabled = true;
+    try { await cancella(); } finally { t.disabled = false; }
+  }, { tipo: 'chiaro' });
+  t.classList.add('go-cancella');
+  return h('div', { class: 'go-fondo' }, t);
+}
+
+/**
+ * Le note interne di un ordine o di una richiesta: l'elenco (chi e quando, «Cambia» e «Togli») e la casella per
+ * aggiungerne una. `percorso`: l'API delle note (ordini/<id>/note). Il cliente non le vede mai. `segnaposto`: la frase
+ * nella casella vuota (per una richiesta parla della richiesta, non dell'ordine). Una nota la cambia o la toglie
+ * chiunque sia entrato (2026-12-09): sotto resta chi l'ha scritta.
  */
 export function noteInterne(percorso, iniziali = [], { segnaposto = 'Scrivi una nota per chi lavora all\'ordine…' } = {}) {
   const elencoNote = h('ul', { class: 'go-note' });
+  const cambia = (n) => finestraModifica('Cambia la nota', [{ nome: 'testo', etichetta: 'Nota', tipo: 'area', max: 2000, obbligatorio: true, righe: 4 }], { testo: n.testo },
+    async (v) => {
+      const r = await api(`${percorso}/${n.id}`, { metodo: 'PATCH', corpo: { testo: v.testo } });
+      disegna(r.note);
+      return r.cambiato === false ? '' : 'Nota cambiata';
+    });
+  const togli = async (n, t) => {
+    if (!(await conferma('Togliere questa nota?', { si: 'Togli', dettaglio: 'Non si può annullare.' }))) return;
+    t.disabled = true;
+    try {
+      const r = await api(`${percorso}/${n.id}`, { metodo: 'DELETE' });
+      disegna(r.note);
+      avviso('Nota tolta');
+    } catch (e) { errore(e); t.disabled = false; }
+  };
   const disegna = (note) => metti(elencoNote, note.length ? note.map((n) => h('li', { class: 'go-nota' },
     h('p', { class: 'go-nota__testo' }, n.testo),
-    h('p', { class: 'go-nota__chi' }, `${n.nome || n.email} · ${data(n.quando)}`))) : h('li', { class: 'go-note__vuoto' }, 'Nessuna nota.'));
+    h('div', { class: 'go-nota__piede' },
+      h('p', { class: 'go-nota__chi' }, `${n.nome || n.email} · ${data(n.quando)}`),
+      h('div', { class: 'go-nota__tasti' },
+        h('button', { type: 'button', class: 'g-link', 'aria-label': `Cambia la nota «${n.testo.slice(0, 40)}»`, onclick: () => cambia(n) }, 'Cambia'),
+        h('button', { type: 'button', class: 'g-link', 'aria-label': `Togli la nota «${n.testo.slice(0, 40)}»`, onclick: (e) => togli(n, e.currentTarget) }, 'Togli'))))) : h('li', { class: 'go-note__vuoto' }, 'Nessuna nota.'));
   disegna(iniziali);
   const casella = h('textarea', { id: `nota-${Math.random().toString(36).slice(2, 7)}`, rows: 2, maxlength: 2000, placeholder: segnaposto, 'aria-label': 'Nuova nota' });
   const sbaglio = h('p', { class: 'g-campo__errore', role: 'alert', hidden: true });

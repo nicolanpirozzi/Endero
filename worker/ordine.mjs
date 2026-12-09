@@ -342,9 +342,11 @@ export function sessioneStripe(ordine, { id, numero, origine, scade = 0 }) {
   return p;
 }
 
-/** Apre la pagina di pagamento. Restituisce { id, url } o lancia un errore. */
-/** Chiude una pagina di pagamento di Stripe ancora aperta: vero se ora non si può più pagare. */
-async function chiudiPagamento(env, sessione) {
+/**
+ * Chiude una pagina di pagamento di Stripe ancora aperta: vero se ora non si può più pagare. La usa anche il backoffice
+ * prima di cancellare un ordine da pagare (worker/gestione/ordini-cambia.mjs).
+ */
+export async function chiudiPagamento(env, sessione) {
   if (!env.STRIPE_SECRET_KEY || !/^cs_[A-Za-z0-9_]+$/.test(String(sessione))) return false;
   try {
     const r = await fetch(`${stripeBase(env)}/v1/checkout/sessions/${sessione}/expire`, { method: 'POST', headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` } });
@@ -360,6 +362,7 @@ async function chiudiPagamento(env, sessione) {
   }
 }
 
+/** Apre la pagina di pagamento. Restituisce { id, url } o lancia un errore. */
 async function apriPagamento(env, corpo, id) {
   const risposta = await fetch(`${stripeBase(env)}/v1/checkout/sessions`, {
     method: 'POST',

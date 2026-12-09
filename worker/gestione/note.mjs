@@ -1,8 +1,12 @@
 // Backoffice: le note interne su ordini e richieste (proprietario, 2026-12-08: «note interne su ordini e richieste»).
 // Le scrive chi gestisce, le legge solo chi gestisce: il cliente non le vede mai (non vanno in nessuna email né pagina
 // del sito). Tabella `note` (db/gestione.sql). Le usano worker/gestione/ordini.mjs e richieste.mjs:
-//   POST /gestione/api/<ordini|richieste>/<id>/note   { testo } → { note }
-import { json, errore, corpoJson, testo } from './base.mjs';
+//   POST   /gestione/api/<ordini|richieste>/<id>/note       { testo } → { note }
+//   PATCH  /gestione/api/<ordini|richieste>/<id>/note/<n>   { testo } → { note }
+//   DELETE /gestione/api/<ordini|richieste>/<id>/note/<n>             → { note }
+// Una nota la cambia o la toglie chiunque sia entrato, anche se l'ha scritta un altro (proprietario, 2026-12-09: «Tutto
+// quello che è presente sul sito può essere… aggiornato, modificato e cancellato»): sotto resta chi l'ha scritta.
+import { json, errore, nonTrovato, corpoJson, testo } from './base.mjs';
 
 export const NOTA_MASSIMA = 2000;   // caratteri
 
@@ -24,11 +28,38 @@ export async function leggiNote(env, tipo, rif) {
  * del cliente. Il testo della nota nel registro non va: può avere telefono o indirizzo del cliente, e la nota si
  * cancella con la sua richiesta o il suo ordine (worker/conservazione.mjs), il registro no.
  */
-export async function aggiungiNota(r, tipo, rif, frase) {
+export async function aggiungiNota(r, tipo, rif, frase, { rifRegistro = rif } = {}) {
   const d = await corpoJson(r.request);
   const t = testo(d?.testo, NOTA_MASSIMA, { righe: true });
   if (!t) return errore('Scrivi la nota.', 422, 'testo');
   await r.env.DB.prepare('INSERT INTO note (tipo, rif, testo, email) VALUES (?, ?, ?, ?)').bind(tipo, String(rif), t, r.gestore.email).run();
-  await r.registra({ cosa: tipo, rif: String(rif), frase });
+  await r.registra({ cosa: tipo, rif: String(rifRegistro), frase });
+  return json({ ok: true, note: await leggiNote(r.env, tipo, rif) });
+}
+
+/**
+ * Cambia il testo di una nota (PATCH, dal corpo { testo }) o la toglie (DELETE), e risponde con tutte le note. `n`: il
+ * numero della nota, dall'indirizzo. Come per le note nuove, nel registro né il testo di prima né quello di dopo.
+ * `rifRegistro`: il riferimento per il registro (per un ordine il suo numero, che resta leggibile anche dopo).
+ */
+export async function cambiaNota(r, tipo, rif, n, frase, { rifRegistro = rif } = {}) {
+  const id = Number(n);
+  if (!Number.isInteger(id) || id <= 0) return nonTrovato();
+  const db = r.env.DB;
+  if (r.metodo === 'DELETE') {
+    const via = await db.prepare('DELETE FROM note WHERE id = ? AND tipo = ? AND rif = ?').bind(id, tipo, String(rif)).run();
+    if (!Number(via?.meta?.changes || 0)) return nonTrovato();
+  } else {
+    const d = await corpoJson(r.request);
+    if (!d) return errore('Richiesta non valida.', 400);
+    const t = testo(d.testo, NOTA_MASSIMA, { righe: true });
+    if (!t) return errore('Scrivi la nota.', 422, 'testo');
+    const prima = await db.prepare('SELECT testo FROM note WHERE id = ? AND tipo = ? AND rif = ?').bind(id, tipo, String(rif)).first();
+    if (!prima) return nonTrovato();
+    // (lo stesso testo: niente da salvare, e niente nel registro)
+    if (prima.testo === t) return json({ ok: true, cambiato: false, note: await leggiNote(r.env, tipo, rif) });
+    await db.prepare('UPDATE note SET testo = ? WHERE id = ? AND tipo = ? AND rif = ?').bind(t, id, tipo, String(rif)).run();
+  }
+  await r.registra({ cosa: tipo, rif: String(rifRegistro), frase });
   return json({ ok: true, note: await leggiNote(r.env, tipo, rif) });
 }

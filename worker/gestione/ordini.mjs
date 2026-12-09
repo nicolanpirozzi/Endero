@@ -9,6 +9,9 @@
 //   POST  /gestione/api/ordini/<id>/email              → rimanda l'email dell'avanzamento, se non è ancora partita
 //   POST  /gestione/api/ordini/<id>/numero             → rimanda l'email «Spedito» con il numero corretto (una volta per numero)
 //   POST  /gestione/api/ordini/<id>/note  { testo }    → { note }
+//   PATCH|DELETE /gestione/api/ordini/<id>/note/<n>    → { note }  (cambia o toglie una nota: worker/gestione/note.mjs)
+//   DELETE /gestione/api/ordini/<numero o id>          → cancella l'ordine                  (worker/gestione/ordini-cambia.mjs)
+//   PATCH  /gestione/api/ordini/<id>/dati              → corregge cliente, indirizzo, misure (worker/gestione/ordini-cambia.mjs)
 //
 // Gli ordini di prova (revisione del 2026-12-09: «non mescolarli» con quelli veri): con prove=0 elenco, numeri dei
 // filtri ed esportazione sono senza; `prove` dice quanti ne restano fuori. Senza `prove`, tutti. Nell'esportazione
@@ -24,7 +27,8 @@
 // Il numero di spedizione dell'email si ricorda (`avvisato_numero`, db/gestione-spedizione.sql): se Endero lo corregge
 // dopo, la scheda dice che il cliente ha quello vecchio e offre di mandargli quello nuovo.
 import { json, errore, nonTrovato, corpoJson, testo, csv, scarica } from './base.mjs';
-import { leggiNote, aggiungiNota } from './note.mjs';
+import { leggiNote, aggiungiNota, cambiaNota } from './note.mjs';
+import { modifica, correggiOrdine, cancellaOrdine, diProva } from './ordini-cambia.mjs';
 import { riservato } from '../ordine.mjs';
 import { scelteCamicia, consegna, importi, misureOrdine, tessutiOrdine, avvisaAvanzamento, emailDelCliente } from '../email.mjs';
 import { numeroInternazionale } from '../../src/controlli.mjs';
@@ -59,7 +63,6 @@ export const FILTRI = [
 ];
 // un ordine di prova: pagato con il pagamento di prova, o con le chiavi di prova di Stripe (cs_test_…)
 export const PROVA_SQL = "(pagamento = 'prova' OR sessione LIKE 'cs\\_test\\_%' ESCAPE '\\')";
-const diProva = (riga) => riga.pagamento === 'prova' || /^cs_test_/.test(String(riga.sessione || ''));
 const sitoDiProva = (env) => String(env.SITO_DI_PROVA || '') === '1';
 /** Il cliente ha ricevuto con l'email «Spedito» un numero di spedizione diverso da quello di adesso. */
 const numeroVecchio = (r) => r.stato === 'pagato' && r.avanzamento === 'spedito' && !!r.avvisato && typeof r.avvisato_numero === 'string'
@@ -157,7 +160,8 @@ async function scheda(env, r) {
     },
     // l'indirizzo a cui partirebbe l'email dell'avanzamento (lo dice la conferma prima di mandarla)
     emailAvviso: emailDelCliente({ emailCliente: r.email_pagamento, ordine: o }),
-    taglia: t ? { riga: t.riga || '', daVerificare: !!t.daVerificare, motivi: Array.isArray(t.motivi) ? t.motivi : [] } : null,
+    // (superata: le misure sono state corrette dopo e la tabella delle taglie non c'era per rifarla)
+    taglia: t ? { riga: t.riga || '', daVerificare: !!t.daVerificare, motivi: Array.isArray(t.motivi) ? t.motivi : [], superata: !!t.superata } : null,
     camicie: camicie.map((c, i) => ({
       titolo: tot > 1 ? a.camicia_n.replace('{n}', i + 1).replace('{tot}', tot) : a.camicia,
       scelte: scelteCamicia(c),
@@ -171,6 +175,11 @@ async function scheda(env, r) {
     pagamento: r.stato !== 'pagato' ? '' : prova ? testiEmail.ordine.prova.pagamento : a.voci.pagato_stripe,
     diverso: r.stato === 'pagato' && pagatoC !== null && pagatoC !== totale,
     codice: r.codice || (o.conti?.codice && o.conti.codice.applicato !== false ? o.conti.codice.codice : ''),
+    // per i moduli «Modifica» (cliente, indirizzo, misure) e per la conferma di «Cancella l'ordine»
+    modifica: grezzo ? modifica(o) : null,
+    // si può ancora pagare su Stripe (la conferma dice che non potrà più); il codice sconto conta come usato
+    pagabile: r.stato === 'da_pagare' && /^cs_/.test(String(r.sessione || '')) && !prova,
+    codiceUsato: r.stato !== 'annullato' && !!r.codice,
   };
 }
 
@@ -240,10 +249,16 @@ async function avanza(r, riga) {
       await r.env.DB.prepare(`UPDATE ordini SET avanzamento = ?, tracciamento = ?, ${avanza ? "avanzato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), " : ''}aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
         .bind(dopo.avanzamento, dopo.tracciamento, riga.id).run();
     }
+    // nel registro il numero di spedizione non si scrive (2026-12-09: è un dato della consegna del cliente, e il registro
+    // resta anche dopo l'ordine): si dice solo che è cambiato
+    const numeroCambiato = dopo.tracciamento !== prima.tracciamento;
     const parti = [];
     if (avanza) parti.push(`${NOME_PASSO[prima.avanzamento] || prima.avanzamento} → ${NOME_PASSO[dopo.avanzamento]}`);
-    if (dopo.tracciamento !== prima.tracciamento || dopo.corriere !== prima.corriere) parti.push(`spedizione ${[dopo.corriere, dopo.tracciamento].filter(Boolean).join(' ') || 'tolta'}`);
-    await r.registra({ cosa: 'ordine', rif: riga.numero || riga.id, frase: `Ordine ${riga.numero || ''}: ${parti.join(', ')}`, prima, dopo });
+    if (dopo.corriere !== prima.corriere) parti.push(dopo.corriere ? `corriere ${dopo.corriere}` : 'corriere tolto');
+    if (numeroCambiato) parti.push(dopo.tracciamento ? 'numero di spedizione cambiato' : 'numero di spedizione tolto');
+    const senzaNumero = (x) => ({ avanzamento: x.avanzamento, corriere: x.corriere });
+    await r.registra({ cosa: 'ordine', rif: riga.numero || riga.id, frase: `Ordine ${riga.numero || ''}: ${parti.join(', ')}`, prima: senzaNumero(prima),
+      dopo: { ...senzaNumero(dopo), ...(numeroCambiato ? { numero_spedizione: dopo.tracciamento ? 'cambiato' : 'tolto' } : {}) } });
   }
   // l'email al cliente: entrando in «Spedito» o «Pronta da ritirare», una volta sola per ordine
   const email = CON_EMAIL.includes(dopo.avanzamento) && dopo.avanzamento !== prima.avanzamento ? await avvisa(r, riga.id) : null;
@@ -320,8 +335,8 @@ async function avvisaNumero(r, riga) {
     await env.DB.prepare('UPDATE ordini SET avvisato_numero = ? WHERE id = ? AND avvisato_numero = ?').bind(riga.avvisato_numero, riga.id, preso.tracciamento).run().catch(() => {});
     return { esito: esito.motivo || 'errore', a: esito.a || '' };
   }
-  await r.registra({ cosa: 'ordine', rif: preso.numero || riga.id, frase: `Ordine ${preso.numero || ''}: numero di spedizione corretto (${preso.tracciamento}) mandato al cliente`,
-    prima: { numero_mandato: riga.avvisato_numero }, dopo: { numero_mandato: preso.tracciamento } });
+  // (senza il numero: nel registro non si scrive)
+  await r.registra({ cosa: 'ordine', rif: preso.numero || riga.id, frase: `Ordine ${preso.numero || ''}: numero di spedizione corretto mandato al cliente` });
   return { esito: 'partita', a: esito.a };
 }
 
@@ -364,6 +379,8 @@ export async function api(r) {
   if (!riga) return nonTrovato();
   if (metodo === 'GET' && parti.length === 1) return json({ ok: true, ordine: await scheda(env, riga), note: await leggiNote(env, 'ordine', riga.id) });
   if (metodo === 'PATCH' && parti.length === 1) return avanza(r, riga);
+  if (metodo === 'DELETE' && parti.length === 1) return cancellaOrdine(r, riga);
+  if (metodo === 'PATCH' && parti[1] === 'dati' && parti.length === 2) return correggiOrdine(r, riga, { scheda });
   if (metodo === 'POST' && parti[1] === 'email') {
     if (riga.stato !== 'pagato' || !CON_EMAIL.includes(riga.avanzamento)) return errore('L\'email parte quando l\'ordine è spedito o pronto da ritirare.', 422);
     const email = await avvisa(r, riga.id);
@@ -376,6 +393,11 @@ export async function api(r) {
     const nuova = await env.DB.prepare('SELECT * FROM ordini WHERE id = ?').bind(riga.id).first();
     return json({ ok: true, ordine: await scheda(env, nuova), email });
   }
-  if (metodo === 'POST' && parti[1] === 'note') return aggiungiNota(r, 'ordine', riga.id, `Nota sull'ordine ${riga.numero || ''}`);
+  // (nel registro le note di un ordine hanno il suo numero, che si legge anche dopo: 2026-12-09)
+  const numero = riga.numero || riga.id;
+  if (metodo === 'POST' && parti[1] === 'note' && parti.length === 2) return aggiungiNota(r, 'ordine', riga.id, `Nota sull'ordine ${riga.numero || ''}`, { rifRegistro: numero });
+  if ((metodo === 'PATCH' || metodo === 'DELETE') && parti[1] === 'note' && parti.length === 3) {
+    return cambiaNota(r, 'ordine', riga.id, parti[2], `${metodo === 'DELETE' ? 'Nota tolta dall\'ordine' : 'Nota cambiata sull\'ordine'} ${riga.numero || ''}`, { rifRegistro: numero });
+  }
   return errore('Non trovato.', 404);
 }
