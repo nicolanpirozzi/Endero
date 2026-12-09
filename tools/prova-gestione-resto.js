@@ -753,7 +753,7 @@ const titoli = (page) => page.$$eval('.c-riga .g-elenco__titolo', (x) => x.map((
     await page.locator('.g-riga-utente button.g-elenco__tocca:has(.g-pillola)').tap();
     await page.waitForSelector('dialog.g-finestra[open] .g-modulo');
     await page.route('**/gestione/api/utenti/**', (rt) => (rt.request().method() === 'PATCH'
-      ? rt.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, errore: 'Avviso di prova sopra la finestra.' }) })
+      ? rt.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ ok: false, errore: 'Avviso di prova sopra la finestra.' }) })
       : rt.continue()));
     await page.locator('dialog.g-finestra[open] .g-campo', { hasText: 'Nome' }).locator('input').fill('Prova avviso');
     await page.locator('dialog.g-finestra[open] button[type=submit]').tap();
