@@ -103,8 +103,9 @@ function riga({ titolo, sotto, spenta, immagine, apri, destra }) {
     h('div', { class: 'gc-riga' },
       h('button', { type: 'button', class: 'g-elenco__tocca', onclick: apri },
         immagine ? h('img', { class: 'g-elenco__foto', src: immagine, alt: '', loading: 'lazy' }) : null,
-        h('span', { class: 'g-elenco__testo' }, h('span', { class: 'g-elenco__titolo' }, titolo), sotto && h('span', { class: 'g-elenco__sotto' }, sotto)),
-        h('span', { class: 'gc-riga__cambia' }, 'Cambia nome')),
+        // («Cambia nome» sotto il nome, non accanto: sul telefono, accanto, il nome andava a capo)
+        h('span', { class: 'g-elenco__testo' }, h('span', { class: 'g-elenco__titolo' }, titolo), sotto && h('span', { class: 'g-elenco__sotto' }, sotto),
+          h('span', { class: 'gc-riga__cambia' }, 'Cambia nome'))),
       destra));
 }
 const righe = (voci, vuotoFrase) => (voci.length ? h('ul', { class: 'g-elenco' }, voci.map(riga)) : elenco([], { vuotoFrase }));

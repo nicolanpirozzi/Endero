@@ -241,7 +241,7 @@
 }
 
 .gc-riga__cambia {
-  flex: none;
+  justify-self: start;
   color: var(--blu);
   font-size: 13px;
   text-decoration: underline;
