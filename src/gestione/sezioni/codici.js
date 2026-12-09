@@ -118,7 +118,15 @@ export default {
       if (nuovo) {
         const c = m.caselle.get('codice').casella;
         c.setAttribute('autocapitalize', 'characters');
-        c.addEventListener('input', () => { const p = c.selectionStart; c.value = c.value.toUpperCase(); c.setSelectionRange(p, p); });
+        // maiuscole e niente spazi mentre si scrive: si vede subito il codice che si salva (il cursore resta al suo posto)
+        c.addEventListener('input', () => {
+          const p = c.selectionStart ?? c.value.length;
+          const prima = c.value.slice(0, p).replace(/\s+/g, '').length;
+          const pulito = c.value.toUpperCase().replace(/\s+/g, '');
+          if (pulito === c.value) return;
+          c.value = pulito;
+          c.setSelectionRange(prima, prima);
+        });
         c.closest('.g-campo').querySelector('.g-campo__aiuto').before(tasto('Genera un codice', () => { c.value = codiceACaso(); m.segna('codice', ''); c.focus(); }, { tipo: 'chiaro piccolo' }));
       }
       const testaScheda = nuovo ? null : h('div', { class: 'g-sconti-testa' },

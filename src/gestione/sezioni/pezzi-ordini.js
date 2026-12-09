@@ -24,15 +24,16 @@ export function tastoEsporta(percorso, nome) {
 
 /**
  * Le note interne di un ordine o di una richiesta: l'elenco (chi e quando) e la casella per aggiungerne una.
- * `percorso`: l'API delle note (ordini/<id>/note). Il cliente non le vede mai.
+ * `percorso`: l'API delle note (ordini/<id>/note). Il cliente non le vede mai. `segnaposto`: la frase nella casella
+ * vuota (per una richiesta parla della richiesta, non dell'ordine).
  */
-export function noteInterne(percorso, iniziali = []) {
+export function noteInterne(percorso, iniziali = [], { segnaposto = 'Scrivi una nota per chi lavora all\'ordine…' } = {}) {
   const elencoNote = h('ul', { class: 'go-note' });
   const disegna = (note) => metti(elencoNote, note.length ? note.map((n) => h('li', { class: 'go-nota' },
     h('p', { class: 'go-nota__testo' }, n.testo),
     h('p', { class: 'go-nota__chi' }, `${n.nome || n.email} · ${data(n.quando)}`))) : h('li', { class: 'go-note__vuoto' }, 'Nessuna nota.'));
   disegna(iniziali);
-  const casella = h('textarea', { id: `nota-${Math.random().toString(36).slice(2, 7)}`, rows: 2, maxlength: 2000, placeholder: 'Scrivi una nota per chi lavora all\'ordine…', 'aria-label': 'Nuova nota' });
+  const casella = h('textarea', { id: `nota-${Math.random().toString(36).slice(2, 7)}`, rows: 2, maxlength: 2000, placeholder: segnaposto, 'aria-label': 'Nuova nota' });
   const sbaglio = h('p', { class: 'g-campo__errore', role: 'alert', hidden: true });
   const salva = h('button', { type: 'submit', class: 'g-tasto g-tasto--piccolo' }, 'Aggiungi nota');
   casella.addEventListener('input', () => { sbaglio.hidden = true; casella.removeAttribute('aria-invalid'); });
@@ -67,5 +68,18 @@ export function pillolaStato(o) {
   return pillola(...x);
 }
 
+/**
+ * «Mostra le prove» negli Ordini, ricordato dal browser (revisione del 2026-12-09: ordini di prova e veri «non
+ * mescolati»). Acceso finché non lo si spegne: oggi su endero.men gli ordini sono tutti di prova.
+ */
+const PROVE = 'endero-gestione-ordini-prove';
+export function proveOrdini(acceso) {
+  try {
+    if (acceso === undefined) return localStorage.getItem(PROVE) !== '0';
+    localStorage.setItem(PROVE, acceso ? '1' : '0');
+  } catch { /* (navigazione privata: vale fino alla chiusura della pagina) */ }
+  return acceso ?? true;
+}
+
 /** Lo stato dell'elenco (filtro, ricerca), che resta tornando dalla scheda. */
-export const ricordo = { ordini: { filtro: 'tutti', cerca: '' }, richieste: { filtro: 'da_gestire', cerca: '' }, numeri: { periodo: '30', prove: false } };
+export const ricordo = { ordini: { filtro: 'tutti', cerca: '', prove: proveOrdini() }, richieste: { filtro: 'da_gestire', cerca: '' }, numeri: { periodo: '30', prove: false } };

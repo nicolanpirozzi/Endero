@@ -9,11 +9,13 @@
 //   POST  /gestione/api/richieste/<id>/note  { testo }     → { note }
 //
 // Le righe della scheda sono quelle dell'email che arriva a Endero (worker/email.mjs, righe): anche i dati propri dei
-// rivenditori (città, Paese, interesse…), con le etichette della loro pagina.
+// rivenditori (città, Paese, interesse…), con le etichette della loro pagina. In fondo, in parole (revisione del
+// 2026-12-09: niente indirizzi né «Collegato da»), da quale pagina è partita e da dove scrive.
 import { json, errore, nonTrovato, corpoJson, csv, scarica } from './base.mjs';
 import { leggiNote, aggiungiNota } from './note.mjs';
 import { contatti, modelloLike } from './ordini.mjs';
 import { righe } from '../email.mjs';
+import { PAGINE } from './sito-testi.mjs';
 import rivenditori from '../../contenuti/it/diventa-rivenditore.json';
 import testiEmail from '../../contenuti/it/email.json';
 
@@ -49,6 +51,22 @@ function voce(r) {
   return { id: r.id, creata: r.creata, tipo, tipoNome: TIPI[tipo], nome: r.nome, telefono: r.telefono, email: r.email, gestita: !!r.gestita, cosa };
 }
 
+/** Il nome della pagina da cui è partita la richiesta («/camicie-su-misura/» → «Su misura»), o '' se non si sa. */
+export function nomePagina(percorso) {
+  const p = String(percorso || '').split(/[?#]/)[0];
+  if (!p.startsWith('/')) return '';
+  const pagina = PAGINE.filter((x) => p === x.indirizzo || (x.indirizzo !== '/' && p.startsWith(x.indirizzo)))
+    .sort((a, b) => b.indirizzo.length - a.indirizzo.length)[0];
+  return pagina?.nome || '';
+}
+
+/** Il Paese da cui si è scritto, per nome («IT» → «Italia»), o '' se non si sa. */
+function paeseDi(codice) {
+  const c = String(codice || '').toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c) || c === 'XX' || c === 'T1') return '';
+  try { return new Intl.DisplayNames(['it'], { type: 'region' }).of(c) || ''; } catch { return ''; }
+}
+
 /** La scheda: tutte le righe della richiesta, e i tasti per rispondere. */
 function scheda(r) {
   const tipo = tipoDi(r.tipo);
@@ -56,7 +74,7 @@ function scheda(r) {
   const nome = String(r.nome || '').split(' ')[0];
   return {
     id: r.id, creata: r.creata, tipo, tipoNome: TIPI[tipo], nome: r.nome, telefono: r.telefono, email: r.email, gestita: !!r.gestita,
-    righe: righe({ ...r, tipo }),
+    righe: [...righe({ ...r, tipo }, { tecniche: false }), ['Mandata dalla pagina', nomePagina(r.pagina)], ['Da dove scrive', paeseDi(r.paese)]].filter(([, v]) => v),
     ...contatti(r.telefono, r.email, {
       testoWhatsapp: testiEmail.a_endero.whatsapp_testo.replace('{nome}', nome),
       oggetto: `Endero · ${TIPI[tipo]}`,

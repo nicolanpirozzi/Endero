@@ -1,14 +1,18 @@
 // Backoffice, «Ordini» (proprietario, 2026-12-08: «visualizzare gli ordini»; quattro stati e un'email al cliente solo a
 // «Spedito», con il numero di spedizione, o a «Pronta da ritirare»). API in worker/gestione/ordini.mjs.
-//   #/ordini            l'elenco: i più nuovi in cima, filtri, ricerca, esporta in Excel
+//   #/ordini            l'elenco: i più nuovi in cima, filtri, ricerca, esporta in Excel, «Mostra le prove»
 //   #/ordini/<numero>   la scheda: a che punto è, il cliente, la taglia, le camicie, le misure, la consegna, gli importi, le note
-import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, conferma, finestra, avviso, errore, data, euro, metti, ErroreApi } from '../kit.js';
+import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, conferma, finestra, avviso, errore, interruttore, data, euro, metti, ErroreApi } from '../kit.js';
 import { ICONE } from './icone.js';
-import { provaPillola, tastiContatto, tastoEsporta, noteInterne, pillolaStato, ricordo } from './pezzi-ordini.js';
+import { provaPillola, tastiContatto, tastoEsporta, noteInterne, pillolaStato, ricordo, proveOrdini } from './pezzi-ordini.js';
 
 // i filtri che stanno a parte (non sono ordini da lavorare)
 const A_PARTE = ['da_pagare', 'annullati'];
 const CORRIERI = ['BRT', 'GLS', 'SDA', 'Poste Italiane', 'DHL', 'UPS', 'TNT', 'FedEx'];
+// la finestra di «Spedito» resta aperta almeno così dopo il tocco su Salva: il secondo tocco di un doppio tocco
+// cade sul tasto spento, non sul menu in basso che c'è sotto
+const APERTA_ALMENO = 500;
+const SITO_DI_PROVA = 'Sito di prova: l\'email non parte.';
 
 export default {
   id: 'ordini',
@@ -26,15 +30,22 @@ export default {
 async function mostraElenco(dove, { segnale }) {
   const stato = ricordo.ordini;
   const barra = h('div', { class: 'go-barra-filtri' });
+  // gli ordini di prova: dentro o fuori da elenco, numeri ed esportazione (ricordato dal browser)
+  const fuori = h('p', { class: 'go-prove__fuori', 'aria-live': 'polite' });
+  const prove = h('div', { class: 'go-prove' },
+    h('label', { class: 'go-interruttore' },
+      interruttore(stato.prove, async (acceso) => { stato.prove = proveOrdini(acceso); da_capo(); }, 'Mostra le prove'), h('span', {}, 'Mostra le prove')),
+    fuori);
   const corpo = h('div');
   const altro = h('div', { class: 'g-ancora' });
   const voci = [];
   let ultimo = 0;
-  const domanda = (extra = {}) => new URLSearchParams({ filtro: stato.filtro, ...(stato.cerca ? { cerca: stato.cerca } : {}), ...extra }).toString();
+  const domanda = (extra = {}) => new URLSearchParams({ filtro: stato.filtro, ...(stato.cerca ? { cerca: stato.cerca } : {}), prove: stato.prove ? '1' : '0', ...extra }).toString();
   const oggi = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
   dove.append(
     testa('Ordini', { tasti: [tastoEsporta(() => `ordini/esporta?${domanda()}`, () => `ordini-endero-${oggi()}.csv`)] }),
     barra,
+    prove,
     cercatore('Cerca numero, nome o email', (t) => { stato.cerca = t; da_capo(); }, stato.cerca),
     corpo, altro);
   const disegnaFiltri = (lista) => {
@@ -56,6 +67,7 @@ async function mostraElenco(dove, { segnale }) {
       disegnaFiltri(r.filtri);
       voci.push(...r.ordini);
       ultimo = r.ultimo;
+      fuori.textContent = r.prove ? `${r.prove} ${r.prove === 1 ? 'ordine di prova nascosto' : 'ordini di prova nascosti'}` : '';
       const frase = stato.cerca ? 'Nessun ordine trovato.' : stato.filtro === 'tutti' ? 'Ancora nessun ordine pagato.' : 'Nessun ordine qui.';
       metti(corpo, scheda('', elenco(voci.map((o) => ({
         titolo: h('span', {}, h('span', { class: 'go-numero' }, o.numero || 'Senza numero'), ' · ', o.nome || o.email),
@@ -105,8 +117,22 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     const passoEmail = o.passi.find((p) => p.email);
     const arrivato = qui >= o.passi.indexOf(passoEmail);
     let email = null;
-    if (o.avvisato) email = h('p', { class: 'go-email go-email--ok' }, `Email al cliente mandata ${data(o.avvisato).replace(/^(Oggi|Ieri)/, (x) => x.toLowerCase())}.`);
-    else if (pagato && o.avanzamento === passoEmail.id && o.emailAvviso) {
+    if (o.avvisato) {
+      email = [h('p', { class: 'go-email go-email--ok' }, `Email al cliente mandata ${data(o.avvisato).replace(/^(Oggi|Ieri)/, (x) => x.toLowerCase())}.`)];
+      // il numero di spedizione corretto dopo l'email: il cliente ha ancora quello vecchio
+      if (o.numeroVecchio) {
+        email.push(h('div', { class: 'go-email go-email--vecchio' }, h('p', {}, `Il cliente ha il numero vecchio: ${o.numeroVecchio}.`),
+          o.sitoDiProva ? null : tasto('Manda il numero corretto', async (ev) => {
+            const t = ev.currentTarget;
+            if (!(await conferma(`Mandare il numero ${o.tracciamento} a ${o.emailAvviso}?`, { si: 'Manda', pericolo: false, dettaglio: 'Riceve di nuovo l\'email «Spedito», con il numero corretto.' }))) return;
+            t.disabled = true;
+            try { const x = await api(`ordini/${o.id}/numero`, { corpo: {} }); dopo(x, { soloEmail: true }); } catch (e) { errore(e); } finally { t.disabled = false; }
+          }, { tipo: 'chiaro piccolo' })));
+      }
+    } else if (pagato && o.avanzamento === passoEmail.id && o.emailAvviso && o.sitoDiProva) {
+      // sul sito di prova l'email non parte mai: lo si dice, senza il riquadro rosso né un tasto che non può riuscire
+      email = h('p', { class: 'go-email' }, `Sul sito vero partirebbe un'email a ${o.emailAvviso}.`);
+    } else if (pagato && o.avanzamento === passoEmail.id && o.emailAvviso) {
       email = h('div', { class: 'go-email go-email--no' }, h('p', {}, 'L\'email al cliente non è partita.'),
         tasto('Manda l\'email', async (ev) => {
           const t = ev.currentTarget;
@@ -115,7 +141,8 @@ async function mostraOrdine(dove, chiave, { segnale }) {
           try { const x = await api(`ordini/${o.id}/email`, { corpo: {} }); dopo(x, { soloEmail: true }); } catch (e) { errore(e); } finally { t.disabled = false; }
         }, { tipo: 'chiaro piccolo' }));
     } else if (pagato && !arrivato) {
-      email = h('p', { class: 'go-email' }, o.emailAvviso ? `A «${passoEmail.nome}» parte un'email al cliente.` : 'Il cliente non ha un\'email: nessuna email partirà.');
+      email = h('p', { class: 'go-email' }, !o.emailAvviso ? 'Il cliente non ha un\'email: nessuna email partirà.'
+        : o.sitoDiProva ? `Sul sito vero, a «${passoEmail.nome}» parte un'email al cliente.` : `A «${passoEmail.nome}» parte un'email al cliente.`);
     }
     metti(zonaStato, h('h2', { class: 'g-scheda__titolo' }, 'A che punto è'), passi,
       !pagato ? h('p', { class: 'go-email' }, 'Solo gli ordini pagati vanno avanti.') : null, spedizione, email);
@@ -131,7 +158,7 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     if (!e) avviso('Salvato');
     else if (e.esito === 'partita') avviso(`${s}Email mandata a ${e.a}`);
     else if (e.esito === 'gia_partita') avviso(`${s}L'email era già partita.`);
-    else if (e.esito === 'spenta') avviso(`${s}Qui le email non partono.`);
+    else if (e.esito === 'spenta') avviso(o.sitoDiProva ? (soloEmail ? SITO_DI_PROVA : 'Salvato') : `${s}Qui le email non partono.`);
     else if (e.esito === 'senza_email') avviso(`${s}Il cliente non ha un'email.`);
     else avviso(`${s}L'email non è partita: riprova dalla scheda.`, 'errore');
   }
@@ -144,7 +171,9 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     // «Spedito»: il corriere e il numero, e la conferma di chi riceve l'email
     if (p.id === 'spedito') return finestraSpedizione({});
     if (p.email && !o.avvisato && o.emailAvviso) {
-      if (!(await conferma(`Segnare come «${p.nome}»?`, { si: 'Sì, manda l\'email', pericolo: false, dettaglio: `Parte un'email a ${o.emailAvviso} con indirizzo e orari della sede.` }))) return;
+      const vera = !o.sitoDiProva;
+      if (!(await conferma(`Segnare come «${p.nome}»?`, { si: vera ? 'Sì, manda l\'email' : 'Sì, segna', pericolo: false,
+        dettaglio: vera ? `Parte un'email a ${o.emailAvviso} con indirizzo e orari della sede.` : SITO_DI_PROVA }))) return;
     } else if (dove < qui) {
       if (!(await conferma(`Tornare a «${p.nome}»?`, { si: 'Torna', pericolo: false, dettaglio: o.avvisato ? 'L\'email al cliente non parte di nuovo.' : '' }))) return;
     }
@@ -156,15 +185,17 @@ async function mostraOrdine(dove, chiave, { segnale }) {
   /** La finestra di «Spedito»: corriere e numero di spedizione; dice a chi parte l'email (o perché no). */
   function finestraSpedizione({ soloNumero = false }) {
     const k = Math.random().toString(36).slice(2, 7);
-    const frase = soloNumero ? 'Correggi il numero: l\'email non parte di nuovo.'
+    const frase = soloNumero ? (o.avvisato && !o.sitoDiProva ? 'Il cliente ha già l\'email con questo numero: dopo potrai mandargli quello corretto.'
+      : o.sitoDiProva ? SITO_DI_PROVA : 'Correggi il numero: l\'email non parte di nuovo.')
       : o.avvisato ? 'L\'email al cliente era già partita: non parte di nuovo.'
-        : o.emailAvviso ? `Parte un'email a ${o.emailAvviso} con il numero di spedizione.` : 'Il cliente non ha un\'email: nessuna email partirà.';
+        : !o.emailAvviso ? 'Il cliente non ha un\'email: nessuna email partirà.'
+          : o.sitoDiProva ? SITO_DI_PROVA : `Parte un'email a ${o.emailAvviso} con il numero di spedizione.`;
     const corriere = h('input', { id: `go-corriere-${k}`, type: 'text', maxlength: 60, value: o.corriere, list: `go-corrieri-${k}`, autocomplete: 'off', placeholder: 'BRT, GLS, Poste…' });
     const numero = h('input', { id: `go-numero-${k}`, type: 'text', maxlength: 80, value: o.tracciamento, autocomplete: 'off', spellcheck: 'false', autocapitalize: 'characters', 'aria-describedby': `go-numero-${k}-errore` });
     const sbaglio = h('p', { class: 'g-campo__errore', id: `go-numero-${k}-errore`, role: 'alert', hidden: true });
     const segna = (t) => { sbaglio.textContent = t; sbaglio.hidden = !t; if (t) numero.setAttribute('aria-invalid', 'true'); else numero.removeAttribute('aria-invalid'); };
     numero.addEventListener('input', () => segna(''));
-    const scritta = soloNumero ? 'Salva' : o.emailAvviso && !o.avvisato ? 'Spedito, manda l\'email' : 'Segna come spedito';
+    const scritta = soloNumero ? 'Salva' : o.emailAvviso && !o.avvisato && !o.sitoDiProva ? 'Spedito, manda l\'email' : 'Segna come spedito';
     const invia = h('button', { type: 'submit', class: 'g-tasto' }, scritta);
     const m = h('form', { class: 'g-modulo go-spedisci', novalidate: true },
       h('div', { class: 'g-modulo__campi' },
@@ -179,8 +210,10 @@ async function mostraOrdine(dove, chiave, { segnale }) {
       if (!numero.value.trim()) { segna('Scrivi il numero di spedizione.'); numero.focus(); return; }
       invia.disabled = true;
       invia.textContent = 'Salvo…';
+      const partito = Date.now();
       try {
         const x = await api(`ordini/${o.id}`, { metodo: 'PATCH', corpo: { ...(soloNumero ? {} : { avanzamento: 'spedito' }), corriere: corriere.value.trim(), tracciamento: numero.value.trim() } });
+        await new Promise((fatto) => setTimeout(fatto, Math.max(0, APERTA_ALMENO - (Date.now() - partito))));
         f.chiudi();
         dopo(x);
       } catch (err) {
