@@ -163,10 +163,13 @@ async function scelte(r) {
 function nomeNuovo(v, partenza, altri) {
   if (typeof v !== 'string') return { errore: 'Richiesta non valida.' };
   const nome = nomePulito(v);
-  if (nome === partenza) return { nome: '' };
+  if (nome === partenza) return giaPreso(nome, altri) ? { errore: TORNA_PRESO } : { nome: '' };
   const e = erroreNome(nome, altri);
   return e ? { errore: e } : { nome };
 }
+/** Il nome di partenza può averlo preso nel frattempo un'altra voce: allora non ci si torna (due voci uguali sul sito). */
+const giaPreso = (nome, altri) => altri.some((a) => String(a).toLocaleLowerCase('it') === nome.toLocaleLowerCase('it'));
+const TORNA_PRESO = 'Questo nome ce l\'ha già un\'altra voce: prima cambia il suo.';
 
 // ------------------------------------------------------------------ tessuti
 
@@ -199,12 +202,10 @@ async function tessuti(r) {
   if (d && typeof d.id === 'string' && 'nome' in d) {
     const t = TESSUTI.get(d.id);
     if (!t || typeof d.nome !== 'string') return errore(t ? 'Richiesta non valida.' : 'Questo tessuto non c\'è più. Ricarica la pagina.', t ? 400 : 422);
-    const nome = nomePulito(d.nome);
-    const via = nome === t.nome;
-    if (!via) {
-      const e = erroreNome(nome, catalogo.tessuti.filter((x) => x.id !== t.id).map((x) => nomeDi(x.id)));
-      if (e) return errore(e, 422, 'nome');
-    }
+    const n = nomeNuovo(d.nome, t.nome, catalogo.tessuti.filter((x) => x.id !== t.id).map((x) => nomeDi(x.id)));
+    if (n.errore) return errore(n.errore, 422, 'nome');
+    const via = !n.nome;
+    const nome = n.nome || t.nome;
     const prima = { spenti: [...spenti].sort(), nomi };
     const dopoNomi = { ...nomi };
     if (via) delete dopoNomi[t.id]; else dopoNomi[t.id] = nome;

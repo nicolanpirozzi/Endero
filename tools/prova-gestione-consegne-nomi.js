@@ -325,6 +325,18 @@ async function rinomina(page, titolo, nuovo, telefono, { chiudi = true } = {}) {
       await page.waitForSelector('dialog.g-dialogo[open]').catch(() => {});
       if (await page.locator('dialog.g-dialogo[open]').count()) await premi(page.locator('dialog.g-dialogo[open]').getByRole('button', { name: 'Esci' }), tel);
       await page.waitForTimeout(300);
+      // un altro collo che ha preso il nome di partenza di questo: questo non ci torna (due colli con lo stesso nome)
+      let x = await apiG(page, 'configuratore/scelte', 'PATCH', { collo: 'italiano', nome: 'Francese' });
+      controlla('l\'Italiano si può chiamare «Francese» (il francese ora è «Francese classico»)', x.ok === true, JSON.stringify(x));
+      await premi(tastoNome(page, 'Francese classico'), tel);
+      await finestra(page).waitFor();
+      await premi(finestra(page).getByRole('button', { name: 'Torna al nome di partenza' }), tel);
+      const e2 = await avviso(page, /altra voce/);
+      controlla(`… allora il francese non torna a «Francese»: «${e2}»`, /Questo nome ce l'ha già un'altra voce/.test(e2) && (await apiG(page, 'configuratore/scelte')).colli.find((c) => c.id === 'francese').nome === 'Francese classico');
+      await premi(finestra(page).locator('.g-x'), tel);
+      await page.waitForTimeout(300);
+      x = await apiG(page, 'configuratore/scelte', 'PATCH', { collo: 'italiano', nome: 'Italiano' });
+      controlla('… e l\'Italiano torna al suo nome', x.ok === true && x.colli.find((c) => c.id === 'italiano').nome === 'Italiano', JSON.stringify(x).slice(0, 200));
       // «Torna al nome di partenza»
       await premi(tastoNome(page, 'Francese classico'), tel);
       await finestra(page).waitFor();
@@ -384,6 +396,14 @@ async function rinomina(page, titolo, nuovo, telefono, { chiudi = true } = {}) {
       await premi(cerca, tel);
       await cerca.pressSequentially(nuovo, { delay: 10 });
       await page.waitForTimeout(400);
+      // un altro tessuto che ha preso il nome di partenza di questo: questo non ci torna
+      const altro = catalogo.tessuti.find((t) => t.id !== id).id;
+      let x = await apiG(page, 'configuratore/tessuti', 'PATCH', { id: altro, nome: partenza });
+      controlla(`un altro tessuto si può chiamare «${partenza}» (questo ora è «${nuovo}»)`, x.ok === true, JSON.stringify(x));
+      x = await apiG(page, 'configuratore/tessuti', 'PATCH', { id, nome: partenza });
+      controlla(`… allora questo non torna a «${partenza}»: «${x.errore}»`, x.ok === false && /Questo nome ce l'ha già un'altra voce/.test(x.errore || '') && x.campo === 'nome', JSON.stringify(x));
+      x = await apiG(page, 'configuratore/tessuti', 'PATCH', { id: altro, nome: NOME_TESSUTO.get(altro) });
+      controlla('… e l\'altro torna al suo nome', x.ok === true && x.nome === NOME_TESSUTO.get(altro), JSON.stringify(x));
     }
     await premi(tastoNome(page, nuovo), tel);
     await finestra(page).waitFor();
