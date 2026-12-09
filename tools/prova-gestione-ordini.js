@@ -6,7 +6,9 @@
 //
 // Prima di cominciare rimette gli ordini e le richieste che tocca come nei dati finti (con le API), così si può
 // rilanciare sullo stesso banco. Le email al cliente sul banco non partono mai (SITO_DI_PROVA, nessuna chiave): si
-// controlla la riga nei registri del Worker, letti dall'API locale di wrangler.
+// controlla la riga nei registri del Worker, letti dall'API locale di wrangler. Come si vede il sito vero (email che
+// partono, numero di spedizione corretto) si prova ritoccando le risposte del Worker (page.route) e, per i conti, con
+// il Worker in Node su SQLite e le email finte.
 const { chromium, devices } = require('playwright');
 const { readFileSync, existsSync } = require('node:fs');
 const { join } = require('node:path');
@@ -124,8 +126,245 @@ async function senzaMigrazione() {
   } finally { console.error = errori; }
 }
 
+// ---------------------------------------------------------------- il Worker in Node, su SQLite (email finte)
+const RADICE = join(__dirname, '..');
+const istruzioni = (file) => readFileSync(join(RADICE, file), 'utf8').split(/;\n/).map((x) => x.replace(/^--.*$/gm, '').trim()).filter(Boolean);
+/** I moduli del Worker, impacchettati con esbuild: { nome: file } oppure { nome: { codice } } (un ingresso scritto qui). */
+async function costruisci(voci) {
+  const { build } = require('esbuild');
+  const { mkdtempSync, rmSync } = require('node:fs');
+  const { pathToFileURL } = require('node:url');
+  const cartella = mkdtempSync(join(tmpdir(), 'endero-ordini-'));
+  const mod = {};
+  try {
+    for (const [n, da] of Object.entries(voci)) {
+      const ingresso = typeof da === 'string' ? { entryPoints: [join(RADICE, da)] } : { stdin: { contents: da.codice, resolveDir: RADICE, sourcefile: `${n}.mjs` } };
+      await build({ ...ingresso, bundle: true, format: 'esm', platform: 'neutral', outfile: join(cartella, `${n}.mjs`), logLevel: 'silent', mainFields: ['module', 'main'] });
+      mod[n] = await import(pathToFileURL(join(cartella, `${n}.mjs`)));
+    }
+  } finally { rmSync(cartella, { recursive: true, force: true }); }
+  return mod;
+}
+/** Un database come D1 (le stesse chiamate), su SQLite in memoria. */
+function d1(db) {
+  const passo = (sql) => { let v = []; const p = { bind: (...x) => { v = x; return p; }, run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...v).changes) } }), first: async () => db.prepare(sql).get(...v) ?? null, all: async () => ({ results: db.prepare(sql).all(...v) }) }; return p; };
+  return { prepare: passo, batch: (l) => Promise.all(l.map((s) => s.all())) };
+}
+/** Una chiamata all'API di una sezione, come la fa worker/gestione/index.mjs. `voci`: dove finisce il registro. */
+async function chiamaApi(modulo, env, n, metodo, percorso, corpo, voci = []) {
+  const url = new URL(`http://x/gestione/api/${n}/${percorso}`);
+  const r = { env, metodo, parti: url.pathname.split('/').slice(4).filter(Boolean), url, request: new Request(url, { method: metodo, body: corpo ? JSON.stringify(corpo) : undefined }),
+    gestore: { email: EMAIL, nome: 'Prova' }, registra: async (v) => { voci.push(v); }, tocca: async () => {} };
+  try {
+    const risposta = await modulo.api(r);
+    const tipo = risposta.headers.get('Content-Type') || '';
+    return { stato: risposta.status, x: /json/.test(tipo) ? await risposta.json() : {}, testo: /json/.test(tipo) ? '' : await risposta.text() };
+  } catch (e) { return { stato: 0, x: { eccezione: String(e.message) } }; }
+}
+
+// Il numero di spedizione corretto dopo l'email «Spedito» (revisione del 2026-12-09, conti 5): la scheda lo dice, e
+// «Manda il numero corretto» rimanda l'email una volta per numero, anche con due tocchi insieme; se non parte, si
+// può riprovare. Con le email «vere» finte (una chiave qualsiasi e fetch intercettato): nessuna email esce.
+async function numeroCorretto() {
+  console.log('\nnumero di spedizione corretto dopo l\'email (Worker in Node, email finte)');
+  const { DatabaseSync } = require('node:sqlite');
+  const { ordini } = await costruisci({ ordini: 'worker/gestione/ordini.mjs' });
+  const nuovoDb = (migrazioni, dati = ['tools/banco/ordini.sql']) => {
+    const db = new DatabaseSync(':memory:');
+    for (const f of ['db/schema.sql', 'db/gestione.sql', ...migrazioni]) db.exec(readFileSync(join(RADICE, f), 'utf8'));
+    for (const f of dati) for (const st of istruzioni(f)) { try { db.exec(st); } catch { /* colonna che manca */ } }
+    return db;
+  };
+  // le email: si contano, e si può far fallire la prossima
+  const mandate = [];
+  let rompi = false;
+  const fetchVero = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://api.resend.com/')) throw new Error(`niente rete nelle prove: ${url}`);
+    if (rompi) return new Response('{"errore":"finto"}', { status: 500 });
+    mandate.push(JSON.parse(init.body));
+    return new Response('{"id":"finta"}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const errori = console.error, log = console.log;
+  try {
+    console.error = () => {};
+    const db = nuovoDb(['db/gestione-ordini.sql', 'db/gestione-spedizione.sql'], ['tools/banco/ordini.sql', 'tools/banco/spedizione.sql']);
+    const env = { DB: d1(db), RESEND_API_KEY: 'chiave-finta' };
+    const voci = [];
+    const api = (metodo, percorso, corpo) => chiamaApi(ordini, env, 'ordini', metodo, percorso, corpo, voci);
+    const riga = (id) => db.prepare('SELECT avanzamento, tracciamento, avvisato, avvisato_numero FROM ordini WHERE id = ?').get(id);
+    const id = db.prepare("SELECT id FROM ordini WHERE numero = 'E-2026-000019'").get().id;
+    db.prepare("UPDATE ordini SET avanzamento = 'lavorazione', tracciamento = '', corriere = '', avvisato = NULL, avvisato_numero = NULL WHERE id = ?").run(id);
+    let r = await api('PATCH', id, { avanzamento: 'spedito', corriere: 'BRT', tracciamento: 'NUM-SBAGLIATO-1' });
+    controlla('«Spedito» con le email accese: l\'email parte con il numero', r.x.email?.esito === 'partita' && mandate.length === 1 && JSON.stringify(mandate[0]).includes('NUM-SBAGLIATO-1'), JSON.stringify(r.x.email));
+    controlla('… e si ricorda il numero mandato', riga(id).avvisato_numero === 'NUM-SBAGLIATO-1' && r.x.ordine.numeroVecchio === '', JSON.stringify(riga(id)));
+    r = await api('PATCH', id, { tracciamento: 'NUM-GIUSTO-2' });
+    controlla('numero corretto dopo l\'email: nessuna email, la scheda dice «il cliente ha il numero vecchio»', mandate.length === 1 && r.x.email === null && r.x.ordine.numeroVecchio === 'NUM-SBAGLIATO-1', JSON.stringify(r.x.ordine?.numeroVecchio));
+    r = await api('GET', id);
+    controlla('la scheda riaperta lo dice ancora', r.x.ordine?.numeroVecchio === 'NUM-SBAGLIATO-1' && r.x.ordine?.sitoDiProva === false);
+    // due tocchi insieme su «Manda il numero corretto»: un'email sola
+    const [a, b] = await Promise.all([api('POST', `${id}/numero`, {}), api('POST', `${id}/numero`, {})]);
+    const esiti = [a.x.email?.esito, b.x.email?.esito].sort();
+    controlla(`due tocchi insieme: un'email sola (${esiti.join(', ')})`, esiti.join() === 'gia_partita,partita' && mandate.length === 2 && JSON.stringify(mandate[1]).includes('NUM-GIUSTO-2') && !JSON.stringify(mandate[1]).includes('NUM-SBAGLIATO-1'), JSON.stringify(mandate.map((m) => m.subject)));
+    controlla('… all\'indirizzo del cliente, e la scheda non lo dice più', mandate[1].to?.[0] && mandate[1].to[0] === mandate[0].to?.[0] && riga(id).avvisato_numero === 'NUM-GIUSTO-2' && (a.x.ordine.numeroVecchio || b.x.ordine.numeroVecchio) === '', JSON.stringify(riga(id)));
+    controlla('registro: «numero di spedizione corretto (NUM-GIUSTO-2) mandato a …»', voci.some((v) => /numero di spedizione corretto \(NUM-GIUSTO-2\) mandato a .+@esempio\.it/.test(v.frase)), voci.map((v) => v.frase).join(' | '));
+    r = await api('POST', `${id}/numero`, {});
+    controlla('di nuovo: una volta per numero («già partita», nessuna email)', r.x.email?.esito === 'gia_partita' && mandate.length === 2);
+    // se l'email non parte, il numero mandato resta quello di prima: si può riprovare
+    await api('PATCH', id, { tracciamento: 'NUM-TERZO-3' });
+    rompi = true;
+    r = await api('POST', `${id}/numero`, {});
+    rompi = false;
+    controlla('email che non parte: «errore», e la scheda dice ancora il numero vecchio', r.x.email?.esito === 'errore' && riga(id).avvisato_numero === 'NUM-GIUSTO-2' && r.x.ordine.numeroVecchio === 'NUM-GIUSTO-2', JSON.stringify([r.x.email, riga(id)]));
+    r = await api('POST', `${id}/numero`, {});
+    controlla('riprovata: parte', r.x.email?.esito === 'partita' && mandate.length === 3 && riga(id).avvisato_numero === 'NUM-TERZO-3');
+    // tornato al numero che il cliente ha già: niente da mandare
+    r = await api('PATCH', id, { tracciamento: 'NUM-TERZO-3' });
+    controlla('il numero uguale a quello mandato: la scheda non dice niente', r.x.ordine.numeroVecchio === '');
+    // non spedito, o ritiro: niente numero da mandare
+    r = await api('PATCH', id, { avanzamento: 'lavorazione' });
+    r = await api('POST', `${id}/numero`, {});
+    controlla('ordine non spedito: 422', r.stato === 422 && mandate.length === 3);
+    const ritiro = db.prepare("SELECT id FROM ordini WHERE numero = 'E-2026-000020'").get().id;
+    r = await api('POST', `${ritiro}/numero`, {});
+    controlla('ordine da ritirare: 422', r.stato === 422);
+    // sul sito di prova: la scheda lo sa, e niente email
+    const envProva = { ...env, SITO_DI_PROVA: '1' };
+    const apiProva = (metodo, percorso, corpo) => chiamaApi(ordini, envProva, 'ordini', metodo, percorso, corpo, voci);
+    await api('PATCH', id, { avanzamento: 'spedito', tracciamento: 'NUM-QUARTO-4' });
+    r = await apiProva('POST', `${id}/numero`, {});
+    controlla('sito di prova: «spenta», nessuna email, la scheda dice sitoDiProva', r.x.email?.esito === 'spenta' && mandate.length === 3 && riga(id).avvisato_numero === 'NUM-TERZO-3' && r.x.ordine.sitoDiProva === true);
+    // un database senza db/gestione-spedizione.sql: l'email «Spedito» parte lo stesso, il numero non si ricorda
+    const vecchio = nuovoDb(['db/gestione-ordini.sql']);
+    const envV = { DB: d1(vecchio), RESEND_API_KEY: 'chiave-finta' };
+    const apiV = (metodo, percorso, corpo) => chiamaApi(ordini, envV, 'ordini', metodo, percorso, corpo, voci);
+    vecchio.prepare("UPDATE ordini SET avanzamento = 'lavorazione', tracciamento = '', avvisato = NULL WHERE id = ?").run(id);
+    r = await apiV('PATCH', id, { avanzamento: 'spedito', tracciamento: 'NUM-V-1' });
+    controlla('senza la colonna nuova: «Spedito» manda l\'email lo stesso', r.x.email?.esito === 'partita' && mandate.length === 4, JSON.stringify(r.x));
+    r = await apiV('PATCH', id, { tracciamento: 'NUM-V-2' });
+    controlla('… la scheda si apre, senza «numero vecchio»', r.stato === 200 && r.x.ordine.numeroVecchio === '');
+    r = await apiV('POST', `${id}/numero`, {});
+    controlla('… e «Manda il numero corretto» non manda niente', r.stato === 200 && r.x.email?.esito === 'gia_partita' && mandate.length === 4);
+
+    // conti 9: gli ordini di prova nell'esportazione e nell'elenco
+    const csvDi = (t) => t.replace(/^﻿/, '').trim().split('\r\n').map((x) => x.split(';'));
+    r = await api('GET', 'esporta?filtro=tutti');
+    const [testa, ...righe] = csvDi(r.testo);
+    const [iProva, iIncassato] = [testa.indexOf('Prova'), testa.indexOf('Incassato')];
+    const diProva = righe.filter((x) => x[iProva] === 'sì'), vere = righe.filter((x) => x[iProva] !== 'sì');
+    controlla(`esportazione: «Incassato» vuoto per le ${diProva.length} prove, pieno per i ${vere.length} veri`, iProva > 0 && iIncassato > 0 && diProva.length >= 1 && diProva.every((x) => x[iIncassato] === '') && vere.every((x) => /^\d[\d.]*,\d{2}$/.test(x[iIncassato])), testa.join(';'));
+    r = await api('GET', 'esporta?filtro=tutti&prove=0');
+    const senza = csvDi(r.testo).slice(1);
+    controlla(`esportazione senza le prove: ${senza.length} righe, nessuna di prova`, senza.length === vere.length && senza.every((x) => x[iProva] !== 'sì'));
+    const conProve = await api('GET', '?filtro=tutti'), senzaProve = await api('GET', '?filtro=tutti&prove=0');
+    const tutti = (x) => x.filtri.find((f) => f.id === 'tutti').quanti;
+    controlla(`elenco senza le prove: «Tutti» ${tutti(senzaProve.x)} invece di ${tutti(conProve.x)}, ${senzaProve.x.prove} nascoste`, tutti(conProve.x) - tutti(senzaProve.x) === senzaProve.x.prove && senzaProve.x.prove === diProva.length
+      && senzaProve.x.ordini.every((o) => !o.prova) && conProve.x.prove === 0, JSON.stringify(senzaProve.x.filtri));
+  } finally {
+    globalThis.fetch = fetchVero;
+    console.error = errori;
+    console.log = log;
+  }
+}
+
+// Il registro in parole (revisione del 2026-12-09, uso 5): solo ciò che è cambiato, con le etichette dei moduli, mai
+// JSON né identificativi; il riferimento è il nome della cosa.
+async function registroInParole() {
+  console.log('\nregistro in parole (Worker in Node)');
+  const { DatabaseSync } = require('node:sqlite');
+  const { registro: m } = await costruisci({ registro: { codice: [
+    "export { api } from './worker/gestione/registro.mjs';",
+    "export { prezziDi, promoDi } from './src/configuratore/impostazioni.mjs';",
+    "export { TESTI } from './worker/gestione/sito-testi.mjs';",
+    "export { default as testi } from './contenuti/it/configuratore.json';",
+    "export { default as promo } from './contenuti/it/promo.json';",
+    "export { default as tessuti } from './contenuti/it/tessuti.json';",
+  ].join('\n') } });
+  const db = new DatabaseSync(':memory:');
+  for (const f of ['db/schema.sql', 'db/gestione.sql', 'db/gestione-ordini.sql']) db.exec(readFileSync(join(RADICE, f), 'utf8'));
+  for (const st of istruzioni('tools/banco/ordini.sql')) { try { db.exec(st); } catch { /* */ } }
+  const env = { DB: d1(db) };
+  const voce = async (cosa, rif, prima, dopo, frase = 'Una modifica') => {
+    const testo = (v) => (v === undefined ? null : typeof v === 'string' ? v : JSON.stringify(v));
+    const { lastInsertRowid } = db.prepare('INSERT INTO registro (email, cosa, rif, frase, prima, dopo) VALUES (?, ?, ?, ?, ?, ?)').run(EMAIL, cosa, rif, frase, testo(prima), testo(dopo));
+    const r = await chiamaApi(m, env, 'registro', 'GET', String(lastInsertRowid));
+    return r.x.voce || { errore: r };
+  };
+  const scritte = (v) => (v.righe || []).map((x) => (x.prima === null ? `${x.etichetta}: ${x.dopo}` : x.dopo === null ? `${x.etichetta}: ${x.prima}` : `${x.etichetta}: ${x.prima || '—'} → ${x.dopo || '—'}`));
+  const pulite = [];
+  const prova = (nome, v, attese, riferimento) => {
+    const s = scritte(v);
+    pulite.push(...s, v.riferimento || '');
+    controlla(`${nome}: ${s.join(' · ') || '(niente)'}`, JSON.stringify(s) === JSON.stringify(attese) && (riferimento === undefined || v.riferimento === riferimento), `atteso ${attese.join(' · ')} · riferimento «${v.riferimento}»`);
+  };
+  // i prezzi: 40 caselle, una sola cambiata
+  const p = m.prezziDi(m.testi);
+  prova('prezzi', await voce('configuratore', 'prezzi', p, { ...p, base: p.base + 5 }), [`Prezzo di partenza: ${p.base} € → ${p.base + 5} €`], 'Prezzi');
+  // un prodotto: prezzo, sul sito, foto (contate, mai i nomi dei file)
+  db.exec("INSERT INTO categorie (id, nome) VALUES ('giacche', 'Giacche'), ('abiti', 'Abiti')");
+  db.exec("INSERT INTO prodotti (id, titolo, categoria) VALUES ('giacca-di-prova', 'Giacca di prova', 'giacche')");
+  prova('prodotto', await voce('prodotto', 'giacca-di-prova', { categoria: 'giacche', prezzo: 12000, visibile: true, foto: ['foto-aaaaaaaaaa', 'foto-bbbbbbbbbb'] },
+    { categoria: 'abiti', prezzo: 135050, visibile: false, foto: ['foto-aaaaaaaaaa', 'foto-bbbbbbbbbb', 'foto-cccccccccc'] }),
+  ['Categoria: Giacche → Abiti', 'Prezzo: 120 € → 1.350,50 €', 'Sul sito: sì → no', 'Foto: 2 foto → 3 foto'], 'Giacca di prova');
+  prova('categoria (il nome dal database)', await voce('categoria', 'giacche', { nome: 'Giacche', meta: '', visibile: true }, { nome: 'Giacche', meta: 'Giacche su misura a Napoli e provincia.', visibile: true }),
+    ['Descrizione per Google: — → Giacche su misura a Napoli e provincia.'], 'Giacche');
+  prova('prodotto tolto (nome dal prima)', await voce('prodotto', 'non-c-e-piu', { id: 'non-c-e-piu', titolo: 'Giacca finta', prezzo: null, taglie: ['S', 'M'], visibile: true, grande: false, foto: [] }, null),
+    ['Titolo: Giacca finta', 'Prezzo: non si mostra', 'Taglie: S, M', 'Sul sito: sì', 'Foto grande nel lookbook: no', 'Foto: 0 foto'], 'Giacca finta');
+  prova('ordine dei prodotti', await voce('prodotto', '', ['Uno', 'Due'], ['Due', 'Uno']), ['Ordine: Uno, Due → Due, Uno'], '');
+  prova('codice', await voce('codice', 'NATALE26', { tipo: 'percento', valore: 10, attivo: 1, scadenza: null, usi_massimi: null, spesa_minima: 0, uno_per_cliente: 0, nota: '' },
+    { tipo: 'percento', valore: 15, attivo: 1, scadenza: '2027-01-06', usi_massimi: 100, spesa_minima: 10000, uno_per_cliente: 1, nota: '' }),
+  ['Sconto: −10% → −15%', 'Vale fino al: non scade → 6 gennaio 2027', 'Usi in tutto: senza limite → 100', 'Spesa minima: nessuna → 100 €', 'Uno per cliente: no → sì'], 'NATALE26');
+  const pr = m.promoDi(m.promo);
+  prova('promo', await voce('configuratore', 'promo', pr, { ...pr, sconto: pr.sconto + 1, barra: { ...pr.barra, testo: 'Frase nuova' } }),
+    [`Sconto (%): ${pr.sconto}% → ${pr.sconto + 1}%`, `Frase: ${pr.barra.testo} → Frase nuova`], 'Promo e barra');
+  const pers = m.testi.scheda.camicia.campi.find((c) => c.personalizzazione);
+  prova('personalizzazione spenta', await voce('configuratore', 'scelte', { personalizzazioni_spente: [], colli_spenti: [] }, { personalizzazioni_spente: [pers.nome], colli_spenti: [] }), [`${pers.etichetta}: accesa → spenta`], 'Personalizzazioni e colli');
+  const t = m.tessuti.tessuti[0];
+  prova('tessuto spento (nome del sito, non il codice)', await voce('configuratore', 'tessuti', { spenti: [] }, { spenti: [t.id] }), [`${t.nome}: acceso → spento`], 'Tessuti');
+  const [idTesto, testoInfo] = [...m.TESTI.entries()].find(([, x]) => x.pagina === 'su-misura');
+  prova('testo di una pagina', await voce('sito', 'testi', { [idTesto]: 'Prima' }, { [idTesto]: 'Dopo' }), [`Su misura · ${testoInfo.etichetta}: Prima → Dopo`], 'Testi');
+  prova('orari', await voce('sito', 'orari', { lun: [], mar: [{ apre: '09:00', chiude: '18:00' }] }, { lun: [{ apre: '09:00', chiude: '13:00' }, { apre: '15:00', chiude: '19:00' }], mar: [{ apre: '09:00', chiude: '18:00' }] }),
+    ['Lunedì: chiuso → 09:00–13:00, 15:00–19:00'], 'Orari');
+  prova('chiusura aggiunta', await voce('sito', 'chiusure', null, { id: 'abc12345', dal: '2026-12-24', al: '2026-12-26', frase: 'Natale' }), ['Primo giorno: 24 dicembre 2026', 'Ultimo giorno: 26 dicembre 2026', 'Perché: Natale'], 'Chiusure');
+  prova('domande', await voce('sito', 'domande:su-misura', [{ domanda: 'Quanto costa?', risposta: 'Poco.' }], [{ domanda: 'Quanto costa?', risposta: 'Il giusto.' }, { domanda: 'Quanto ci vuole?', risposta: 'Una settimana.' }]),
+    ['Risposta a «Quanto costa?»: Poco. → Il giusto.', 'Domanda aggiunta: Quanto ci vuole?'], 'Domande frequenti · Su misura');
+  prova('azienda', await voce('sito', 'azienda', { partita_iva: '00000000000' }, { partita_iva: '12345678903' }), ['Partita IVA: 00000000000 → 12345678903'], 'Azienda');
+  const o = db.prepare("SELECT id, numero FROM ordini WHERE stato = 'pagato' LIMIT 1").get();
+  prova('ordine (il numero dall\'id)', await voce('ordine', o.id, { avanzamento: 'lavorazione', tracciamento: '', corriere: '' }, { avanzamento: 'spedito', tracciamento: 'GLS-1', corriere: 'GLS' }),
+    ['A che punto è: In lavorazione → Spedito', 'Corriere: — → GLS', 'Numero di spedizione: — → GLS-1'], o.numero);
+  prova('nota su un ordine', await voce('ordine', o.id, null, { nota: 'Chiamare prima' }), ['Nota: Chiamare prima'], o.numero);
+  const rq = db.prepare('SELECT id, nome FROM richieste LIMIT 1').get();
+  if (rq) prova('richiesta gestita', await voce('richiesta', String(rq.id), { gestita: false }, { gestita: true }), ['Gestita: no → sì']);
+  prova('utente spento', await voce('utenti', 'secondo@esempio.it', { email: 'secondo@esempio.it', nome: 'Secondo', attivo: 1 }, { email: 'secondo@esempio.it', nome: 'Secondo', attivo: false }), ['Può entrare: sì → no'], 'secondo@esempio.it');
+  prova('accesso: niente righe', await voce('accesso', '', null, null, 'È entrato'), [], '');
+  prova('un prima che non si legge: niente righe, si apre lo stesso', await voce('configuratore', 'prezzi', '{rotto', '{rotto'), [], 'Prezzi');
+  prova('una cosa che non si conosce: niente righe', await voce('altro', 'x', { a: 1 }, { a: 2 }), [], '');
+  controlla('nessun JSON, nessun identificativo (foto, tessuti, chiavi tecniche)', !pulite.some((x) => /[{}[\]"]|foto-[a-z0-9]{10}|\bt\d{3,4}\b|_spente|scaglione_|massimo_pezzi|\bbase\b/.test(x)), pulite.filter((x) => /[{}[\]"]|foto-|_/.test(x)).join(' | '));
+}
+
+// Le etichette del registro sono quelle dei moduli (se un modulo cambia parola, la prova lo dice).
+function etichetteUguali() {
+  console.log('\netichette del registro e dei moduli');
+  const registro = readFileSync(join(RADICE, 'worker/gestione/registro.mjs'), 'utf8');
+  const moduli = {
+    'src/gestione/sezioni/prodotti.js': ['Titolo', 'Categoria', 'Prezzo', 'Descrizione', 'Taglie', 'Colori', 'Sul sito', 'Foto grande nel lookbook', 'Nome', 'Titolo della pagina', 'Testo della pagina', 'Descrizione per Google'],
+    'src/gestione/sezioni/codici.js': ['Codice', 'Sconto', 'Vale fino al', 'Usi in tutto', 'Spesa minima', 'Uno per cliente', 'Nota (la vedete solo voi)'],
+    'src/gestione/sezioni/promo.js': ['Promo accesa', 'Nome', 'Sconto (%)', 'Da quante camicie', 'Dal giorno', 'Fino al giorno (compreso)', 'Barra accesa', 'Etichetta', 'Frase', 'Scadenza', 'Frase corta sul telefono', 'Invito al configuratore', 'Invito corto sul telefono'],
+    'src/gestione/sezioni/utenti.js': ['Email', 'Nome'],
+    'src/gestione/sezioni/sito.js': ['Primo giorno', 'Ultimo giorno', 'Perché (facoltativo)'],
+  };
+  for (const [file, etichette] of Object.entries(moduli)) {
+    const sorgente = readFileSync(join(RADICE, file), 'utf8');
+    const mancano = etichette.filter((e) => !sorgente.includes(`etichetta: '${e.replace(/'/g, "\\'")}'`) || !registro.includes(`'${e.replace(/\s*\(facoltativo\)$/, '')}'`));
+    controlla(`${file.split('/').pop()}: ${etichette.length} etichette uguali nel registro`, !mancano.length, mancano.join(', '));
+  }
+}
+
 (async () => {
   await senzaMigrazione();
+  await numeroCorretto();
+  await registroInParole();
+  etichetteUguali();
   const browser = await chromium.launch();
   for (const [formato, opzioni] of [['computer', { viewport: { width: 1366, height: 800 }, acceptDownloads: true }], ['telefono', { ...devices['iPhone 14'], acceptDownloads: true }]]) {
     console.log(`\n${formato}`);
@@ -199,6 +438,28 @@ async function senzaMigrazione() {
     const pagati = Number((await page.textContent('.g-filtro[aria-selected="true"] .g-filtro__quanti')) || 0);
     controlla(`esporta: «${scaricato.suggestedFilename()}», una riga per ordine pagato (${righe.length - 1} su ${pagati})`, /^ordini-endero-\d{4}-\d{2}-\d{2}\.csv$/.test(scaricato.suggestedFilename()) && righe.length - 1 === pagati && /^Numero;Data;Pagamento/.test(righe[0]));
     controlla('esporta: euro con la virgola, separatore «;», segno BOM per gli accenti', csv.startsWith('﻿') && /;\d+,\d{2};/.test(csv));
+    const colonne = righe[0].split(';');
+    const [iProva, iIncassato] = [colonne.indexOf('Prova'), colonne.indexOf('Incassato')];
+    const righeProva = righe.slice(1).map((x) => x.split(';')).filter((x) => x[iProva] === 'sì');
+    controlla(`esporta: «Incassato» vuoto per le ${righeProva.length} prove`, righeProva.length >= 1 && righeProva.every((x) => x[iIncassato] === ''), righeProva.map((x) => x[iIncassato]).join(', '));
+    // «Mostra le prove»: spento, l'elenco, i numeri e l'esportazione sono senza; il browser se lo ricorda
+    controlla('«Mostra le prove»: acceso all\'inizio', await page.isChecked('.go-prove input[role=switch]'));
+    await tocca(page.locator('.go-prove label.go-interruttore'));
+    await page.waitForFunction(() => /nascost/.test(document.querySelector('.go-prove__fuori')?.textContent || ''));
+    const nascosti = await page.textContent('.go-prove__fuori');
+    const senzaProve = Number(await page.textContent('.g-filtro[aria-selected="true"] .g-filtro__quanti'));
+    controlla(`spento: «${nascosti}», «Tutti» ${senzaProve} invece di ${pagati}, nessuna pillola PROVA`, Number(nascosti.match(/\d+/)?.[0]) === righeProva.length && senzaProve === pagati - righeProva.length && !(await page.$('.g-elenco .go-prova')));
+    const [scaricato2] = await Promise.all([page.waitForEvent('download'), tocca(page.locator('button', { hasText: 'Esporta in Excel' }))]);
+    const righe2 = readFileSync(await scaricato2.path(), 'utf8').replace(/^﻿/, '').trim().split('\r\n').slice(1).map((x) => x.split(';'));
+    controlla(`esporta senza le prove: ${righe2.length} righe, nessuna di prova`, righe2.length === senzaProve && righe2.every((x) => x[iProva] !== 'sì'));
+    await page.reload();
+    await page.waitForSelector('.g-elenco__voce');
+    await page.waitForFunction(() => /nascost/.test(document.querySelector('.go-prove__fuori')?.textContent || ''));
+    controlla('ricaricata la pagina: resta spento', !(await page.isChecked('.go-prove input[role=switch]')) && !(await page.$('.g-elenco .go-prova')));
+    await tocca(page.locator('.go-prove label.go-interruttore'));
+    await page.waitForSelector('.g-elenco .go-prova');
+    controlla('riacceso: le prove tornano', (await page.textContent('.go-prove__fuori')) === '' && Number(await page.textContent('.g-filtro[aria-selected="true"] .g-filtro__quanti')) === pagati);
+    controlla('elenco con l\'interruttore: nessuna striscia di lato', await senzaStriscia(page));
 
     // ---------------------------------------------------------------- la scheda: spedire
     await page.goto(`${BASE}/gestione/#/ordini/${caso.spedire}`);
@@ -216,10 +477,33 @@ async function senzaMigrazione() {
       await tocca(page.locator('.go-passo__tasto', { hasText: 'In lavorazione' }));
       controlla(`«In lavorazione»: «${await avviso(page)}»`, /Salvato/.test(await avviso(page)) && await page.isVisible('.go-passo--qui >> text=In lavorazione'));
     }
-    // «Spedito»: la finestra con corriere e numero; vuoto → errore sotto la casella, senza chiamare il Worker
+    // il sito vero, imitato: le risposte del Worker ritoccate (sitoDiProva falso), per vedere che lì resta tutto com'era
+    const SCHEDA = /\/gestione\/api\/ordini\/E-\d{4}-\d+$/;
+    const ritocca = async (cambi) => {
+      await page.unroute(SCHEDA);
+      if (!cambi) return;
+      await page.route(SCHEDA, async (route) => {
+        const risposta = await route.fetch();
+        const x = await risposta.json();
+        if (x.ordine) Object.assign(x.ordine, cambi);
+        await route.fulfill({ response: risposta, json: x });
+      });
+    };
+    await ritocca({ sitoDiProva: false });
+    await page.reload();
+    await page.waitForSelector('.go-passi');
     await tocca(page.locator('.go-passo__tasto', { hasText: 'Spedito' }));
     await page.waitForSelector('dialog.g-finestra .go-spedisci');
-    controlla('«Spedito»: la finestra dice a chi parte l\'email', /Parte un'email a .+@esempio\.it/.test(await page.textContent('dialog.g-finestra')), await page.textContent('dialog.g-finestra .go-email'));
+    controlla('sito vero: la finestra dice a chi parte l\'email, «Spedito, manda l\'email»', /Parte un'email a .+@esempio\.it/.test(await page.textContent('dialog.g-finestra')) && (await page.textContent('dialog.g-finestra button[type=submit]')) === 'Spedito, manda l\'email', await page.textContent('dialog.g-finestra .go-email'));
+    await tocca(page.locator('dialog.g-finestra .g-x'));
+    await page.waitForSelector('dialog.g-finestra', { state: 'detached' });
+    await ritocca(null);
+    await page.reload();
+    await page.waitForSelector('.go-passi');
+    // «Spedito» sul sito di prova: la finestra con corriere e numero; vuoto → errore sotto la casella, senza chiamare il Worker
+    await tocca(page.locator('.go-passo__tasto', { hasText: 'Spedito' }));
+    await page.waitForSelector('dialog.g-finestra .go-spedisci');
+    controlla('«Spedito» sul sito di prova: «Sito di prova: l\'email non parte.», tasto «Segna come spedito»', /Sito di prova: l'email non parte\./.test(await page.textContent('dialog.g-finestra .go-email')) && (await page.textContent('dialog.g-finestra button[type=submit]')) === 'Segna come spedito', await page.textContent('dialog.g-finestra .go-email'));
     if (formato === 'telefono') {
       const box = await page.locator('dialog.g-finestra').boundingBox();
       controlla('telefono: la finestra sale dal basso', box && box.y + box.height >= page.viewportSize().height - 4 && box.y > 100, JSON.stringify(box));
@@ -236,22 +520,62 @@ async function senzaMigrazione() {
     await page.waitForSelector('dialog.g-finestra', { state: 'detached' });
     const frase = await avviso(page);
     await page.waitForTimeout(500);
-    controlla(`doppio tocco su «Spedito, manda l'email»: un salvataggio solo (${modifiche.length - primaDoppio})`, modifiche.length - primaDoppio === 1, modifiche.slice(primaDoppio).join(', '));
-    controlla(`sul banco l'email non parte: «${frase}»`, /Qui le email non partono/.test(frase));
+    controlla(`doppio tocco su «Segna come spedito»: un salvataggio solo (${modifiche.length - primaDoppio})`, modifiche.length - primaDoppio === 1, modifiche.slice(primaDoppio).join(', '));
+    controlla(`sul sito di prova non sembra un guasto: «${frase}»`, frase === 'Salvato' && !(await page.$('.g-avviso--errore')));
+    controlla('il secondo tocco non apre niente sotto la finestra', !(await page.$('dialog[open]')), await page.evaluate(() => document.querySelector('dialog[open]')?.className || ''));
     controlla('la scheda: «Spedito», corriere e numero', await page.isVisible('.go-passo--qui >> text=Spedito') && /GLS · GLS-PROVA-0001/.test(await page.textContent('.go-spedizione')));
     const log = await registri(page, caso.spedire);
     controlla('nei registri del Worker: l\'email «spedito» non mandata, con l\'indirizzo', log === null || log.some((m) => /spedito/.test(m) && /@esempio\.it/.test(m)), log === null ? 'registri non leggibili qui' : JSON.stringify(log));
-    controlla('la scheda dice che l\'email non è partita e offre «Manda l\'email»', await page.isVisible('.go-email--no') && await page.isVisible('.go-email--no button'));
-    // «Manda l'email»: la conferma dice a chi
-    await tocca(page.locator('.go-email--no button'));
+    const rigaEmail = await page.textContent('.go-stato .go-email');
+    controlla(`la scheda: una riga grigia «${rigaEmail}», niente riquadro rosso né «Manda l'email»`, /^Sul sito vero partirebbe un'email a .+@esempio\.it\.$/.test(rigaEmail) && !(await page.$('.go-email--no')) && !(await page.$('.go-stato button.g-tasto')));
+    // il sito vero, imitato: l'email non partita resta in rosso con «Manda l'email»
+    await ritocca({ sitoDiProva: false });
+    await page.reload();
+    await page.waitForSelector('.go-passi');
+    controlla('sito vero: l\'email non partita resta in rosso, con «Manda l\'email»', await page.isVisible('.go-email--no') && /Manda l'email/.test(await page.textContent('.go-email--no button')));
+    // … e il numero corretto dopo l'email: «Il cliente ha il numero vecchio», «Manda il numero corretto»
+    const adesso = (await prendi(page, `ordini/${caso.spedire}`)).x.ordine;
+    const avvisato = new Date(Date.now() - 864e5).toISOString();
+    await ritocca({ sitoDiProva: false, avvisato, numeroVecchio: 'VECCHIO-0001' });
+    const NUMERO = /\/gestione\/api\/ordini\/[0-9a-f]{32}\/numero$/;
+    await page.route(NUMERO, (route) => route.fulfill({ json: { ok: true, ordine: { ...adesso, sitoDiProva: false, avvisato, numeroVecchio: '' }, email: { esito: 'partita', a: 'cliente@esempio.it' } } }));
+    await page.reload();
+    await page.waitForSelector('.go-passi');
+    controlla('sito vero, numero cambiato dopo l\'email: «Il cliente ha il numero vecchio: VECCHIO-0001.»', /Il cliente ha il numero vecchio: VECCHIO-0001\./.test(await page.textContent('.go-email--vecchio')) && /Manda il numero corretto/.test(await page.textContent('.go-email--vecchio button')));
+    await tocca(page.locator('.go-spedizione .g-link'));
+    await page.waitForSelector('dialog.g-finestra .go-spedisci');
+    controlla('«Modifica» dopo l\'email: la finestra dice che dopo si manda il numero corretto', /dopo potrai mandargli quello corretto/.test(await page.textContent('dialog.g-finestra .go-email')));
+    await tocca(page.locator('dialog.g-finestra .g-x'));
+    await page.waitForSelector('dialog.g-finestra', { state: 'detached' });
+    const primaNumero = modifiche.length;
+    await tocca(page.locator('.go-email--vecchio button'));
     await page.waitForSelector('dialog.g-dialogo');
-    controlla('«Manda l\'email»: la conferma dice l\'indirizzo', /Mandare l'email a .+@esempio\.it/.test(await page.textContent('dialog.g-dialogo')));
+    controlla('«Manda il numero corretto»: la conferma dice il numero e a chi', new RegExp(`Mandare il numero ${adesso.tracciamento} a .+@esempio\\.it`).test(await page.textContent('dialog.g-dialogo')), await page.textContent('dialog.g-dialogo'));
     await via(page);
     await tocca(page.locator('dialog.g-dialogo button[value=si]'));
-    controlla(`rimandata: «${await avviso(page)}»`, /Qui le email non partono/.test(await avviso(page)) && !/Salvato/.test(await avviso(page)));
+    controlla(`mandato: «${await avviso(page)}», la riga sparisce`, /Email mandata a cliente@esempio\.it/.test(await avviso(page)) && !(await page.$('.go-email--vecchio')) && modifiche.slice(primaNumero).some((m) => /\/numero$/.test(m)));
+    await page.unroute(NUMERO);
+    await ritocca(null);
+    await page.reload();
+    await page.waitForSelector('.go-passi');
     // il registro: chi ha cambiato che cosa
     const reg = (await prendi(page, 'registro?cosa=ordine')).x.voci || [];
     controlla('registro: «Ordine …: In lavorazione → Spedito, spedizione GLS …»', reg.some((v) => v.frase.includes(caso.spedire) && /→ Spedito/.test(v.frase) && /GLS-PROVA-0001/.test(v.frase) && v.email === EMAIL), reg.slice(0, 3).map((v) => v.frase).join(' | '));
+    await page.goto(`${BASE}/gestione/#/registro`);
+    await page.waitForSelector('.g-elenco__voce');
+    await tocca(page.locator('.g-filtro', { hasText: /^Ordini/ }));
+    await page.waitForFunction(() => document.querySelector('.g-filtro[aria-selected="true"]')?.textContent === 'Ordini'
+      && [...document.querySelectorAll('.g-elenco__voce')].length && [...document.querySelectorAll('.g-elenco__voce')].every((v) => /ordine/i.test(v.textContent)));
+    await tocca(page.locator('.g-elenco__voce', { hasText: new RegExp(`${caso.spedire}: In lavorazione → Spedito`) }).first());
+    await page.waitForSelector('dialog.g-finestra .go-cambi');
+    const finestraReg = await page.textContent('dialog.g-finestra');
+    const cambiReg = await page.$$eval('dialog.g-finestra .go-cambio', (c) => c.map((x) => x.textContent));
+    controlla(`registro, la voce aperta: ${cambiReg.join(' · ')}`, cambiReg.includes('A che punto è: In lavorazione → Spedito') && cambiReg.includes('Corriere: — → GLS') && cambiReg.includes('Numero di spedizione: — → GLS-PROVA-0001'), cambiReg.join(' | '));
+    controlla('registro: «Che cosa: Ordini», «Riferimento» il numero dell\'ordine, niente JSON', /Che cosaOrdini/.test(finestraReg) && finestraReg.includes(`Riferimento${caso.spedire}`) && !/[{}"]|avanzamento|tracciamento/.test(finestraReg), finestraReg);
+    controlla('registro: nessuna striscia di lato', await senzaStriscia(page));
+    await tocca(page.locator('dialog.g-finestra .g-x'));
+    await page.goto(`${BASE}/gestione/#/ordini/${caso.spedire}`);
+    await page.waitForSelector('.go-passi');
     // tornare indietro chiede conferma
     await tocca(page.locator('.go-passo__tasto', { hasText: 'In lavorazione' }));
     await page.waitForSelector('dialog.g-dialogo');
@@ -278,6 +602,19 @@ async function senzaMigrazione() {
       controlla(`salvato: «${await avviso(page)}»`, /L'email era già partita/.test(await avviso(page)));
       const l = await registri(page, caso.giaAvvisato);
       controlla('nessuna email tentata di nuovo', l === null || l.length === 0, JSON.stringify(l));
+      // il numero cambiato dopo l'email: la scheda lo dice (sul sito di prova senza tasto: l'email non partirebbe)
+      await tocca(page.locator('.go-spedizione .g-link'));
+      await page.waitForSelector('dialog.g-finestra .go-spedisci');
+      await page.fill('dialog.g-finestra input[id^=go-numero]', '0123456789099');
+      await via(page);
+      await tocca(page.locator('dialog.g-finestra button[type=submit]'));
+      await page.waitForSelector('dialog.g-finestra', { state: 'detached' });
+      await page.waitForSelector('.go-email--vecchio');
+      controlla('numero corretto dopo l\'email: «Il cliente ha il numero vecchio: 0123456789012.» (sul sito di prova senza tasto)', /Il cliente ha il numero vecchio: 0123456789012\./.test(await page.textContent('.go-email--vecchio')) && !(await page.$('.go-email--vecchio button')));
+      await cambia(page, `ordini/${caso.giaAvvisato}`, { tracciamento: '0123456789012' });
+      await page.reload();
+      await page.waitForSelector('.go-passi');
+      controlla('tornato al numero mandato: la riga sparisce', !(await page.$('.go-email--vecchio')));
     }
 
     // ---------------------------------------------------------------- il ritiro: «Pronta da ritirare»
@@ -287,10 +624,11 @@ async function senzaMigrazione() {
     controlla(`ritiro: i suoi passi (${passiRitiro.join(' · ')})`, passiRitiro.join() === 'Nuovo,In lavorazione,Pronta da ritirare,Ritirato');
     await tocca(page.locator('.go-passo__tasto', { hasText: 'Pronta da ritirare' }));
     await page.waitForSelector('dialog.g-dialogo');
-    controlla('«Pronta da ritirare»: la conferma dice a chi parte l\'email, con indirizzo e orari', /Parte un'email a .+@esempio\.it con indirizzo e orari/.test(await page.textContent('dialog.g-dialogo')));
+    controlla('«Pronta da ritirare» sul sito di prova: la conferma dice che l\'email non parte, «Sì, segna»', /Sito di prova: l'email non parte/.test(await page.textContent('dialog.g-dialogo')) && (await page.textContent('dialog.g-dialogo button[value=si]')) === 'Sì, segna');
     await via(page);
     await tocca(page.locator('dialog.g-dialogo button[value=si]'));
-    controlla(`segnata pronta: «${await avviso(page)}»`, /Qui le email non partono/.test(await avviso(page)) && await page.isVisible('.go-passo--qui >> text=Pronta da ritirare'));
+    controlla(`segnata pronta: «${await avviso(page)}»`, (await avviso(page)) === 'Salvato' && await page.isVisible('.go-passo--qui >> text=Pronta da ritirare'));
+    controlla('ritiro: una riga grigia «Sul sito vero partirebbe…»', /^Sul sito vero partirebbe un'email a /.test(await page.textContent('.go-stato .go-email')) && !(await page.$('.go-email--no')));
     const logR = await registri(page, caso.ritirare);
     controlla('nei registri: l\'email «pronta» non mandata', logR === null || logR.some((m) => /pronta/.test(m)), JSON.stringify(logR));
 
@@ -339,6 +677,9 @@ async function senzaMigrazione() {
     const testo = await page.textContent('.g-schermata');
     controlla(`richiesta di ${caso.richiesta}: i dati del modulo`, formato === 'computer' ? /Città/.test(testo) && /Salerno/.test(testo) && /Negozio o brand/.test(testo) : /Giorno preferito/.test(testo) && /Pomeriggio/.test(testo), testo.slice(0, 300));
     const contatti = await page.$$eval('.go-contatti a', (a) => a.map((x) => x.textContent));
+    const pagina = formato === 'computer' ? 'Rivenditori' : 'Su misura';
+    controlla(`richiesta: «Mandata dalla pagina ${pagina}», «Da dove scrive Italia», niente indirizzi né «Collegato da»`, testo.includes(`Mandata dalla pagina${pagina}`) && testo.includes('Da dove scriveItalia') && !/Collegato da|Pagina del sito|\/camicie-su-misura\/|\/diventa-rivenditore\//.test(testo), testo.slice(-200));
+    controlla('richiesta: il segnaposto delle note parla della richiesta', /chi segue la richiesta/.test(await page.getAttribute('.go-note__nuova textarea', 'placeholder')));
     controlla(`richiesta: tasti per rispondere (${contatti.join(', ')})`, formato === 'computer' ? contatti.join() === 'WhatsApp,Chiama,Email' : contatti.join() === 'WhatsApp,Chiama');
     const primaGestita = modifiche.length;
     await via(page);
@@ -367,6 +708,22 @@ async function senzaMigrazione() {
     const regO = (await prendi(page, 'registro?cosa=ordine')).x.voci || [];
     const tuttoReg = JSON.stringify([...regR, ...regO]);
     controlla('registro: niente nome del cliente né testo delle note', regR.some((v) => new RegExp(`^Richiesta n\\. ${richiesta?.id} `).test(v.frase)) && !tuttoReg.includes(caso.richiesta) && !/aspetta il listino|non<\/b> è HTML/.test(tuttoReg), regR.slice(0, 3).map((v) => v.frase).join(' | '));
+
+    // ---------------------------------------------------------------- codici: niente spazi nel codice, mentre si scrive
+    await page.goto(`${BASE}/gestione/#/codici`);
+    await tocca(page.locator('.g-testa button', { hasText: 'Nuovo codice' }));
+    const casellaCodice = page.locator('dialog.g-finestra input[name=codice], dialog.g-finestra input').first();
+    await tocca(casellaCodice);
+    await page.keyboard.type('natale 26');
+    controlla(`codice scritto «natale 26»: si legge «${await casellaCodice.inputValue()}»`, (await casellaCodice.inputValue()) === 'NATALE26');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type(' x');
+    const conCursore = await casellaCodice.evaluate((c) => [c.value, c.selectionStart]);
+    controlla(`uno spazio in mezzo: «${conCursore[0]}», il cursore resta dopo la X`, conCursore[0] === 'NAXTALE26' && conCursore[1] === 3, JSON.stringify(conCursore));
+    await tocca(page.locator('dialog.g-finestra .g-x'));
+    await page.waitForSelector('dialog.g-finestra', { state: 'detached' });
 
     // ---------------------------------------------------------------- vendite
     await page.goto(`${BASE}/gestione/#/numeri`);

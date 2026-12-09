@@ -103,5 +103,5 @@ async function mostraRichiesta(dove, id, { segnale }) {
       scheda('Rispondi', zonaStato, tastiContatto(x) || h('p', { class: 'go-email' }, 'Nessun contatto da usare.')),
       scheda('Dati', h('div', { class: 'go-a-capo' }, dati(x.righe)))),
     h('div', { class: 'go-ordine__colonna' },
-      scheda('Note interne', noteInterne(`richieste/${x.id}/note`, r.note)))));
+      scheda('Note interne', noteInterne(`richieste/${x.id}/note`, r.note, { segnaposto: 'Scrivi una nota per chi segue la richiesta…' })))));
 }

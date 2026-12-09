@@ -2,19 +2,27 @@
 // Spedito · Consegnato, o Ritirato per il ritiro in laboratorio; «un'email al cliente solo a "Spedito", con il numero
 // di tracciamento che scrive lui (per il ritiro: "pronta da ritirare")»; note interne; esporta in Excel).
 //
-//   GET   /gestione/api/ordini?filtro=&cerca=&prima=   → { ordini, altri, conti }  (i più nuovi in cima, 50 per volta)
-//   GET   /gestione/api/ordini/esporta?filtro=&cerca=  → CSV per Excel, una riga per ordine
+//   GET   /gestione/api/ordini?filtro=&cerca=&prima=&prove=   → { ordini, altri, filtri, prove }  (i più nuovi in cima, 50 per volta)
+//   GET   /gestione/api/ordini/esporta?filtro=&cerca=&prove=  → CSV per Excel, una riga per ordine
 //   GET   /gestione/api/ordini/<numero o id>           → { ordine: la scheda, note }
 //   PATCH /gestione/api/ordini/<id>  { avanzamento?, tracciamento?, corriere? } → { ordine, email }
 //   POST  /gestione/api/ordini/<id>/email              → rimanda l'email dell'avanzamento, se non è ancora partita
+//   POST  /gestione/api/ordini/<id>/numero             → rimanda l'email «Spedito» con il numero corretto (una volta per numero)
 //   POST  /gestione/api/ordini/<id>/note  { testo }    → { note }
+//
+// Gli ordini di prova (revisione del 2026-12-09: «non mescolarli» con quelli veri): con prove=0 elenco, numeri dei
+// filtri ed esportazione sono senza; `prove` dice quanti ne restano fuori. Senza `prove`, tutti. Nell'esportazione
+// un ordine di prova ha «Incassato» vuoto: non sono soldi.
 //
 // La scheda dice tutto ciò che serve per cucire e spedire, come l'email dell'ordine a Endero (worker/email.mjs, stesse
 // funzioni): ogni camicia con il nome vero dei tessuti (archivio RISERVATO, voce riservato/tessuti, come
 // worker/ordine.mjs; senza, il nome del sito), le misure, la taglia di partenza (solo Endero la vede: il cliente mai).
 // Avanzano solo gli ordini pagati (anche quelli di prova). L'email al cliente parte una volta sola per ordine (colonna
 // `avvisato`, db/gestione-ordini.sql): chi la manda la «prende» prima, così due clic insieme non ne mandano due.
-// Sul sito di prova (SITO_DI_PROVA) e senza la chiave delle email non parte nulla: lo si scrive nei registri.
+// Sul sito di prova (SITO_DI_PROVA) e senza la chiave delle email non parte nulla: lo si scrive nei registri, e la
+// scheda lo sa (`sitoDiProva`: niente riquadro rosso né «Manda l'email», che lì non possono riuscire).
+// Il numero di spedizione dell'email si ricorda (`avvisato_numero`, db/gestione-spedizione.sql): se Endero lo corregge
+// dopo, la scheda dice che il cliente ha quello vecchio e offre di mandargli quello nuovo.
 import { json, errore, nonTrovato, corpoJson, testo, csv, scarica } from './base.mjs';
 import { leggiNote, aggiungiNota } from './note.mjs';
 import { riservato } from '../ordine.mjs';
@@ -52,6 +60,10 @@ export const FILTRI = [
 // un ordine di prova: pagato con il pagamento di prova, o con le chiavi di prova di Stripe (cs_test_…)
 export const PROVA_SQL = "(pagamento = 'prova' OR sessione LIKE 'cs\\_test\\_%' ESCAPE '\\')";
 const diProva = (riga) => riga.pagamento === 'prova' || /^cs_test_/.test(String(riga.sessione || ''));
+const sitoDiProva = (env) => String(env.SITO_DI_PROVA || '') === '1';
+/** Il cliente ha ricevuto con l'email «Spedito» un numero di spedizione diverso da quello di adesso. */
+const numeroVecchio = (r) => r.stato === 'pagato' && r.avanzamento === 'spedito' && !!r.avvisato && typeof r.avvisato_numero === 'string'
+  && !!r.avvisato_numero && !!r.tracciamento && r.avvisato_numero !== r.tracciamento;
 
 /**
  * Il modello LIKE di una ricerca («%testo%», con % _ \ protetti), o '' se non c'è niente da cercare. D1 rifiuta i
@@ -133,7 +145,9 @@ async function scheda(env, r) {
     id: r.id, numero: r.numero || '', creato: r.creato, pagato: r.pagato, aggiornato: r.aggiornato,
     stato: r.stato, avanzamento: r.avanzamento || 'nuovo', avanzato: r.avanzato || null,
     tracciamento: r.tracciamento || '', corriere: r.corriere || '', avvisato: r.avvisato || null,
-    prova, avvisoProva: prova ? testiEmail.ordine.prova.a_endero : '', ritiro,
+    // il numero che il cliente ha ricevuto, se Endero l'ha cambiato dopo l'email (vuoto se è quello di adesso)
+    numeroVecchio: numeroVecchio(r) ? r.avvisato_numero : '',
+    prova, avvisoProva: prova ? testiEmail.ordine.prova.a_endero : '', ritiro, sitoDiProva: sitoDiProva(env),
     leggibile: !!grezzo,
     passi: (ritiro ? PASSI.ritiro : PASSI.spedizione).map(([id, nome]) => ({ id, nome, email: CON_EMAIL.includes(id) })),
     cliente: {
@@ -191,7 +205,8 @@ function esporta(righe) {
       ind ? `${ind.destinatario}, ${ind.indirizzo}, ${ind.cap} ${ind.citta}${ind.provincia ? ` (${ind.provincia})` : ''}` : '',
       ind ? nomePaese(ind.paese) : '',
       r.codice || '', euro(Number.isInteger(c.pieno) && Number.isInteger(c.capi) ? c.pieno - c.capi : ''), euro(r.spedizione_centesimi), euro(r.totale_centesimi),
-      r.stato === 'pagato' ? euro(r.pagato_centesimi ?? r.totale_centesimi) : '', r.corriere || '', r.tracciamento || '', t?.riga || '',
+      // (un ordine di prova non ha incassato niente: vuoto, così la somma della colonna in Excel sono soldi veri)
+      r.stato === 'pagato' && !diProva(r) ? euro(r.pagato_centesimi ?? r.totale_centesimi) : '', r.corriere || '', r.tracciamento || '', t?.riga || '',
     ];
   })]);
 }
@@ -236,37 +251,77 @@ async function avanza(r, riga) {
   return json({ ok: true, ordine: await scheda(r.env, nuova), email });
 }
 
+/** Manda al cliente l'email di un passo (o la scrive nei registri, sul sito di prova): { partita, a, motivo }. */
+async function mandaAvviso(env, preso, passo) {
+  const dati = { numero: preso.numero, ordine: leggi(preso.ordine) || {}, emailCliente: preso.email_pagamento, tracciamento: preso.tracciamento, corriere: preso.corriere, prova: diProva(preso) };
+  if (sitoDiProva(env)) {
+    // il sito di prova ha clienti finti: l'email non parte mai, si scrive nei registri
+    const a = emailDelCliente(dati);
+    console.log(`sito di prova: email «${passo}» dell'ordine ${preso.numero} non mandata a ${a}`);
+    return { partita: false, a, motivo: a ? 'spenta' : 'senza_email' };
+  }
+  return avvisaAvanzamento(env, dati, passo);
+}
+const senzaColonna = (e, nome) => new RegExp(`no such column:? ${nome}`, 'i').test(String(e?.message || e));
+
 /**
- * L'email dell'avanzamento: la si «prende» (avvisato = adesso, solo se era vuoto), poi si manda; se non parte, si
- * lascia, così si può riprovare. Restituisce { esito: 'partita'|'gia_partita'|'spenta'|'senza_email'|'errore', a }.
+ * L'email dell'avanzamento: la si «prende» (avvisato = adesso, solo se era vuoto, e il numero che parte con lei), poi
+ * si manda; se non parte, si lascia, così si può riprovare. Restituisce { esito: 'partita'|'gia_partita'|'spenta'|
+ * 'senza_email'|'errore', a }.
  */
 async function avvisa(r, id) {
   const { env } = r;
-  let preso;
+  const prendi = (conNumero) => env.DB.prepare(`UPDATE ordini SET avvisato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')${conNumero ? ', avvisato_numero = tracciamento' : ''}
+    WHERE id = ? AND avvisato IS NULL AND stato = 'pagato' RETURNING *`).bind(id).first();
+  let preso, conNumero = true;
   try {
-    preso = await env.DB.prepare("UPDATE ordini SET avvisato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND avvisato IS NULL AND stato = 'pagato' RETURNING *").bind(id).first();
+    try { preso = await prendi(true); } catch (e) {
+      // (un database senza db/gestione-spedizione.sql: l'email parte lo stesso, il numero non si ricorda)
+      if (!senzaColonna(e, 'avvisato_numero')) throw e;
+      conNumero = false;
+      preso = await prendi(false);
+    }
   } catch (e) {
-    // (senza la colonna: non si saprebbe se è già partita, e non si manda)
+    // (senza la colonna avvisato: non si saprebbe se è già partita, e non si manda)
     console.error('email dell\'avanzamento non mandata', String(e?.message || e));
     return { esito: 'spenta', a: '' };
   }
   if (!preso) return { esito: 'gia_partita', a: '' };
   const passo = CON_EMAIL.includes(preso.avanzamento) ? preso.avanzamento : ritiroDi(ordineDiOggi(leggi(preso.ordine) || {})) ? 'pronta' : 'spedito';
-  const dati = { numero: preso.numero, ordine: leggi(preso.ordine) || {}, emailCliente: preso.email_pagamento, tracciamento: preso.tracciamento, corriere: preso.corriere, prova: diProva(preso) };
-  let esito;
-  if (String(env.SITO_DI_PROVA || '') === '1') {
-    // il sito di prova ha clienti finti: l'email non parte mai, si scrive nei registri
-    const a = emailDelCliente(dati);
-    console.log(`sito di prova: email «${passo}» dell'ordine ${preso.numero} non mandata a ${a}`);
-    esito = { partita: false, a, motivo: a ? 'spenta' : 'senza_email' };
-  } else {
-    esito = await avvisaAvanzamento(env, dati, passo);
-  }
+  const esito = await mandaAvviso(env, preso, passo);
   if (!esito.partita) {
-    await env.DB.prepare('UPDATE ordini SET avvisato = NULL WHERE id = ? AND avvisato = ?').bind(id, preso.avvisato).run().catch(() => {});
+    await env.DB.prepare(`UPDATE ordini SET avvisato = NULL${conNumero ? ', avvisato_numero = NULL' : ''} WHERE id = ? AND avvisato = ?`).bind(id, preso.avvisato).run().catch(() => {});
     return { esito: esito.motivo || 'errore', a: esito.a || '' };
   }
   await r.registra({ cosa: 'ordine', rif: preso.numero || id, frase: `Ordine ${preso.numero || ''}: email «${NOME_PASSO[passo]}» mandata a ${esito.a}` });
+  return { esito: 'partita', a: esito.a };
+}
+
+/**
+ * Il numero di spedizione corretto dopo l'email (revisione del 2026-12-09): di nuovo l'email «Spedito», con il numero
+ * di adesso, una volta per numero. Lo si «prende» come l'email (avvisato_numero = il numero di adesso, solo se il
+ * cliente ne ha un altro), così due tocchi insieme ne mandano una; se non parte, torna il numero di prima.
+ */
+async function avvisaNumero(r, riga) {
+  const { env } = r;
+  if (!numeroVecchio(riga)) return { esito: 'gia_partita', a: '' };
+  let preso;
+  try {
+    preso = await env.DB.prepare(`UPDATE ordini SET avvisato_numero = tracciamento WHERE id = ? AND stato = 'pagato' AND avanzamento = 'spedito'
+      AND avvisato IS NOT NULL AND tracciamento <> '' AND avvisato_numero = ? AND avvisato_numero <> tracciamento RETURNING *`)
+      .bind(riga.id, riga.avvisato_numero).first();
+  } catch (e) {
+    console.error('numero di spedizione corretto non mandato', String(e?.message || e));
+    return { esito: 'spenta', a: '' };
+  }
+  if (!preso) return { esito: 'gia_partita', a: '' };
+  const esito = await mandaAvviso(env, preso, 'spedito');
+  if (!esito.partita) {
+    await env.DB.prepare('UPDATE ordini SET avvisato_numero = ? WHERE id = ? AND avvisato_numero = ?').bind(riga.avvisato_numero, riga.id, preso.tracciamento).run().catch(() => {});
+    return { esito: esito.motivo || 'errore', a: esito.a || '' };
+  }
+  await r.registra({ cosa: 'ordine', rif: preso.numero || riga.id, frase: `Ordine ${preso.numero || ''}: numero di spedizione corretto (${preso.tracciamento}) mandato a ${esito.a}`,
+    prima: { numero_mandato: riga.avvisato_numero }, dopo: { numero_mandato: preso.tracciamento } });
   return { esito: 'partita', a: esito.a };
 }
 
@@ -276,8 +331,11 @@ export async function api(r) {
   if (metodo === 'GET' && (!parti.length || parti[0] === 'esporta')) {
     const filtro = FILTRI.find(([id]) => id === url.searchParams.get('filtro')) || FILTRI[0];
     const cerca = ricerca(url.searchParams.get('cerca'));
+    // prove=0: senza gli ordini di prova (elenco, numeri dei filtri, esportazione)
+    const senzaProve = url.searchParams.get('prove') === '0';
+    const quali = senzaProve ? `NOT ${PROVA_SQL}` : '1 = 1';
     if (parti[0] === 'esporta') {
-      const { results } = await env.DB.prepare(`SELECT * FROM ordini WHERE ${filtro[2]} AND ${cerca.sql} ORDER BY n DESC LIMIT 5000`).bind(...cerca.valori).all();
+      const { results } = await env.DB.prepare(`SELECT * FROM ordini WHERE ${filtro[2]} AND ${quali} AND ${cerca.sql} ORDER BY n DESC LIMIT 5000`).bind(...cerca.valori).all();
       const oggi = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
       return scarica(esporta(results), `ordini-endero-${oggi}.csv`);
     }
@@ -287,8 +345,10 @@ export async function api(r) {
     const p = cerca.valori.length ? '?2' : '?1';
     const [elenco, conti] = await env.DB.batch([
       env.DB.prepare(`SELECT n, id, numero, creato, pagato, stato, avanzamento, pagamento, sessione, email, quantita, totale_centesimi, ordine, codice
-        FROM ordini WHERE ${filtro[2]} AND ${cerca.sql} AND (${p} = 0 OR n < ${p}) ORDER BY n DESC LIMIT ${PAGINA + 1}`).bind(...valori, prima),
-      env.DB.prepare(`SELECT ${FILTRI.map(([id, , sql]) => `SUM(CASE WHEN ${sql} THEN 1 ELSE 0 END) AS ${id}`).join(', ')} FROM ordini WHERE ${cerca.sql}`).bind(...valori),
+        FROM ordini WHERE ${filtro[2]} AND ${quali} AND ${cerca.sql} AND (${p} = 0 OR n < ${p}) ORDER BY n DESC LIMIT ${PAGINA + 1}`).bind(...valori, prima),
+      // i numeri dei filtri (senza le prove, se sono fuori) e quante prove restano fuori dal filtro scelto
+      env.DB.prepare(`SELECT ${FILTRI.map(([id, , sql]) => `SUM(CASE WHEN ${sql} AND ${quali} THEN 1 ELSE 0 END) AS ${id}`).join(', ')},
+        SUM(CASE WHEN ${filtro[2]} AND ${PROVA_SQL} THEN 1 ELSE 0 END) AS prove FROM ordini WHERE ${cerca.sql}`).bind(...valori),
     ]);
     return json({
       ok: true,
@@ -296,6 +356,8 @@ export async function api(r) {
       altri: elenco.results.length > PAGINA,
       ultimo: elenco.results.slice(0, PAGINA).at(-1)?.n || 0,
       filtri: FILTRI.map(([id, nome]) => ({ id, nome, quanti: conti.results[0]?.[id] || 0 })),
+      // gli ordini di prova lasciati fuori (con prove=0), nel filtro e nella ricerca di adesso
+      prove: senzaProve ? conti.results[0]?.prove || 0 : 0,
     });
   }
   const riga = await trova(env, parti[0]);
@@ -305,6 +367,12 @@ export async function api(r) {
   if (metodo === 'POST' && parti[1] === 'email') {
     if (riga.stato !== 'pagato' || !CON_EMAIL.includes(riga.avanzamento)) return errore('L\'email parte quando l\'ordine è spedito o pronto da ritirare.', 422);
     const email = await avvisa(r, riga.id);
+    const nuova = await env.DB.prepare('SELECT * FROM ordini WHERE id = ?').bind(riga.id).first();
+    return json({ ok: true, ordine: await scheda(env, nuova), email });
+  }
+  if (metodo === 'POST' && parti[1] === 'numero') {
+    if (riga.stato !== 'pagato' || riga.avanzamento !== 'spedito') return errore('Il numero corretto si manda quando l\'ordine è spedito.', 422);
+    const email = await avvisaNumero(r, riga);
     const nuova = await env.DB.prepare('SELECT * FROM ordini WHERE id = ?').bind(riga.id).first();
     return json({ ok: true, ordine: await scheda(env, nuova), email });
   }
