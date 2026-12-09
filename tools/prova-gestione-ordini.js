@@ -723,6 +723,11 @@ function etichetteUguali() {
     const conCursore = await casellaCodice.evaluate((c) => [c.value, c.selectionStart]);
     controlla(`uno spazio in mezzo: «${conCursore[0]}», il cursore resta dopo la X`, conCursore[0] === 'NAXTALE26' && conCursore[1] === 3, JSON.stringify(conCursore));
     await tocca(page.locator('dialog.g-finestra .g-x'));
+    // (il codice scritto e non salvato: il backoffice chiede prima di chiudere, e si esce senza salvare)
+    const domandaUscita = page.locator('dialog.g-dialogo[open]');
+    await domandaUscita.waitFor({ state: 'visible', timeout: 2500 }).catch(() => {});
+    controlla('chiudendo il codice non salvato: «Uscire senza salvare?»', /Uscire senza salvare/.test((await domandaUscita.count()) ? await domandaUscita.textContent() : ''));
+    if (await domandaUscita.count()) await tocca(domandaUscita.getByRole('button', { name: 'Esci', exact: true }));
     await page.waitForSelector('dialog.g-finestra', { state: 'detached' });
 
     // ---------------------------------------------------------------- vendite

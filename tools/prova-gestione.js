@@ -30,13 +30,18 @@ async function codice(primaDi) {
   return '';
 }
 const leggiCodice = () => { try { return readFileSync(join(CARTELLA, 'codice.txt'), 'utf8').trim().split(' ')[1]; } catch { return ''; } };
+// l'ultima volta che si è chiesto un codice per EMAIL: un altro entro il minuto ha «Aspetta un minuto» (e nessun codice)
+let chiestoAlle = 0;
+const aspettaIlMinuto = () => attendi(Math.max(0, chiestoAlle + 61000 - Date.now()));
 
 /** Entra con l'email e il codice. Restituisce la pagina dentro. */
 async function entra(page) {
   await page.goto(`${BASE}/gestione/`, { waitUntil: 'networkidle' });
   await page.fill('#accesso-email', EMAIL);
   const prima = leggiCodice();
+  await aspettaIlMinuto();
   await page.click('button[type=submit]');
+  chiestoAlle = Date.now();
   await page.waitForSelector('#accesso-codice', { state: 'visible' });
   const c = await codice(prima);
   await page.fill('#accesso-codice', c);
@@ -362,9 +367,11 @@ async function provaKit(browser) {
       await testo.waitFor();
       await tocca(testo);
       await testo.fill(nuovoTesto);
+      await aspettaIlMinuto();
       await contesto.clearCookies();
       const prima = leggiCodice();
       await tocca(page.locator('.g-modulo button[type=submit]'));
+      chiestoAlle = Date.now();
       const rientra = page.locator('dialog.g-finestra[open] #rientra-codice');
       await rientra.waitFor({ timeout: 4000 }).catch(() => {});
       controlla(`${formato}: sessione finita mentre si salva: si entra di nuovo in una finestra, sopra la schermata`, (await rientra.count()) === 1 && !(await page.isVisible('#accesso-email')));
@@ -434,7 +441,9 @@ async function provaKit(browser) {
     controlla('la pagina dice di entrare con l\'email', await page.isVisible('#accesso-email'));
     controlla('nessuna striscia di lato', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.fill('#accesso-email', EMAIL);
+    await aspettaIlMinuto();
     await page.click('button[type=submit]');
+    chiestoAlle = Date.now();
     await page.waitForSelector('#accesso-codice', { state: 'visible' });
     const partito = Date.now();
     let giusto = await codice(prima);
@@ -460,6 +469,7 @@ async function provaKit(browser) {
       await attendi(Math.max(0, partito + 61000 - Date.now()));
       const vecchio = giusto;
       await page.click('button:has-text("Mandami un altro codice")');
+      chiestoAlle = Date.now();
       giusto = await codice(vecchio);
       await page.waitForTimeout(300);
       const fraseAltro = await page.textContent('.g-accesso__frase');
