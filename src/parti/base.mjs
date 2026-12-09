@@ -35,6 +35,12 @@ export function attesa({ nota, tipo = 'foto', tono = 'chiaro', classe = '', etic
   </div>`;
 }
 
+/**
+ * Vero se la sezione `chiave` («<pagina>:<sezione>», gli id di src/sezioni-sito.mjs) è nascosta dal backoffice
+ * («Mostra sul sito»: sito.nascoste, worker/gestione/applica-sezioni.mjs). Nel build non c'è niente di nascosto.
+ */
+export const nascosta = (sito, chiave) => Array.isArray(sito?.nascoste) && sito.nascoste.includes(chiave);
+
 /** Ciò che va in fondo all'indirizzo di una foto: la sua impronta, che cambia solo se quella foto si rifà. */
 export const impronta = (archivio, file) => (archivio?.versioni?.[file] ? `?v=${archivio.versioni[file]}` : '');
 
@@ -47,17 +53,24 @@ export const impronta = (archivio, file) => (archivio?.versioni?.[file] ? `?v=${
  */
 export function foto(f, archivio, { sizes = '100vw', verticale = true, pigra = true } = {}) {
   const g = archivio?.indice?.[f?.file];
-  if (!g?.o) return '';
+  // le larghezze del formato che va ovunque: le foto della collezione hanno il WebP solo nelle grandezze piccole
+  // (vWebp), l'AVIF c'è sempre in tutte. Le foto caricate dal backoffice per una sezione (worker/gestione/sezioni.mjs)
+  // hanno oWebp e vWebp, `formato` (webp o jpg), l'AVIF solo se il browser che le ha fatte lo sapeva fare, e la loro
+  // `cartella`
+  const comuni = (verso) => g?.[`${verso}Webp`] || g?.[verso];
+  if (!comuni('o')?.length) return '';
   const v = impronta(archivio, f.file);
-  // le foto della collezione hanno il WebP solo nelle grandezze piccole (vWebp): l'AVIF c'è sempre in tutte
-  const larghe = (verso, tipo) => (tipo === 'webp' && g[`${verso}Webp`]) || g[verso];
-  const serie = (verso, tipo) => larghe(verso, tipo).map((w) => `${archivio.cartella}${f.file}-${verso}-${w}.${tipo}${v} ${w}w`).join(', ');
-  const media = g.o[Math.min(1, g.o.length - 1)];
+  const cartella = g.cartella || archivio.cartella, comune = g.formato || 'webp';
+  const larghe = (verso, tipo) => (tipo === 'avif' ? g[verso] : comuni(verso)) || [];
+  const serie = (verso, tipo) => larghe(verso, tipo).map((w) => `${cartella}${f.file}-${verso}-${w}.${tipo}${v} ${w}w`).join(', ');
+  const tipi = (verso) => [...(g[verso]?.length ? ['avif'] : []), ...(comuni(verso)?.length ? [comune] : [])];
+  const media = comuni('o')[Math.min(1, comuni('o').length - 1)];
   const fonti = [];
-  if (verticale && g.v) for (const tipo of ['avif', 'webp']) fonti.push(`<source media="(max-width: 699px) and (orientation: portrait)" type="image/${tipo}" srcset="${esc(serie('v', tipo))}" sizes="100vw">`);
-  fonti.push(`<source type="image/avif" srcset="${esc(serie('o', 'avif'))}" sizes="${esc(sizes)}">`);
-  return `<picture class="foto"${f.fuoco ? ` data-fuoco="${esc(f.fuoco)}"` : ''}>${fonti.join('')}<img src="${archivio.cartella}${f.file}-o-${media}.webp${v}" srcset="${esc(serie('o', 'webp'))}" sizes="${esc(sizes)}" width="${media}" height="${Math.round(media / 1.5)}" alt="${esc(f.alt)}"${pigra ? ' loading="lazy"' : ' fetchpriority="high"'} decoding="async"></picture>`;
+  if (verticale && g.v) for (const tipo of tipi('v')) fonti.push(`<source media="(max-width: 699px) and (orientation: portrait)" type="${TIPO_FOTO[tipo]}" srcset="${esc(serie('v', tipo))}" sizes="100vw">`);
+  if (g.o?.length) fonti.push(`<source type="image/avif" srcset="${esc(serie('o', 'avif'))}" sizes="${esc(sizes)}">`);
+  return `<picture class="foto"${f.fuoco ? ` data-fuoco="${esc(f.fuoco)}"` : ''}>${fonti.join('')}<img src="${cartella}${f.file}-o-${media}.${comune}${v}" srcset="${esc(serie('o', comune))}" sizes="${esc(sizes)}" width="${media}" height="${Math.round(media / (g.formaO || 1.5))}" alt="${esc(f.alt)}"${pigra ? ' loading="lazy"' : ' fetchpriority="high"'} decoding="async"></picture>`;
 }
+const TIPO_FOTO = { avif: 'image/avif', webp: 'image/webp', jpg: 'image/jpeg' };
 
 /**
  * Una foto della collezione, intera e in verticale (due per tre, o quattro per cinque quelle prese da Instagram):
@@ -68,13 +81,13 @@ export function fotoIntera(f, archivio, { sizes = '50vw', pigra = true, classe =
   const g = archivio?.indice?.[f?.file];
   const webp = g?.vWebp || g?.v;
   if (!webp?.length) return '';
-  const v = impronta(archivio, f.file);
-  const serie = (larghe, tipo) => larghe.map((w) => `${archivio.cartella}${f.file}-v-${w}.${tipo}${v} ${w}w`).join(', ');
+  const v = impronta(archivio, f.file), cartella = g.cartella || archivio.cartella;
+  const serie = (larghe, tipo) => larghe.map((w) => `${cartella}${f.file}-v-${w}.${tipo}${v} ${w}w`).join(', ');
   // le foto caricate dal backoffice possono non avere l'AVIF (lo fa solo qualche browser) e avere il JPEG al posto del
   // WebP: `formato` dice quale (src/catalogo.mjs, indiceFoto)
   const media = webp[webp.length - 1], tipo = g.formato || 'webp';
   const avif = g.v?.length ? `<source type="image/avif" srcset="${esc(serie(g.v, 'avif'))}" sizes="${esc(sizes)}">` : '';
-  return `<picture class="${esc(classe)}">${avif}<img src="${archivio.cartella}${f.file}-v-${media}.${tipo}${v}" srcset="${esc(serie(webp, tipo))}" sizes="${esc(sizes)}" width="${media}" height="${Math.round(media / (g.forma || 2 / 3))}" alt="${esc(f.alt)}"${pigra ? ' loading="lazy"' : ' fetchpriority="high"'} decoding="async"></picture>`;
+  return `<picture class="${esc(classe)}">${avif}<img src="${cartella}${f.file}-v-${media}.${tipo}${v}" srcset="${esc(serie(webp, tipo))}" sizes="${esc(sizes)}" width="${media}" height="${Math.round(media / (g.forma || 2 / 3))}" alt="${esc(f.alt)}"${pigra ? ' loading="lazy"' : ' fetchpriority="high"'} decoding="async"></picture>`;
 }
 
 /** L'indirizzo della grandezza maggiore di una foto della collezione: è il link di chi non ha gli script. */
@@ -82,7 +95,7 @@ export function fotoGrande(f, archivio) {
   const g = archivio?.indice?.[f?.file];
   const webp = g?.vWebp || g?.v;
   if (!webp?.length) return '';
-  return `${archivio.cartella}${f.file}-v-${webp[webp.length - 1]}.${g.formato || 'webp'}${impronta(archivio, f.file)}`;
+  return `${g.cartella || archivio.cartella}${f.file}-v-${webp[webp.length - 1]}.${g.formato || 'webp'}${impronta(archivio, f.file)}`;
 }
 
 /** Disegno vettoriale del logo, preso dal foglio di simboli in fondo alla pagina. */
