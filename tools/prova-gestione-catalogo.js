@@ -626,7 +626,7 @@ async function puntoSchermo(page, x, y) {
     await aspetta(async () => (await page.$$eval('.c-riga', (x) => x.length)) === 4, 6000);
     const catalogo = (await api('GET', 'catalogo')).json;
     controlla('categoria tolta, il prodotto passato in Felpe', !catalogo.categorie.some((c) => c.id === 'camicie') && catalogo.prodotti.find((p) => p.id === nuovo)?.categoria === 'felpe');
-    controlla('sito: la categoria tolta dà 404, il prodotto è in Felpe', await aspetta(async () => (await sito(page, '/collezione/camicie/')).stato === 404) && (await sito(page, `/collezione/felpe/${nuovo}/`)).stato === 200);
+    controlla('sito: la pagina della categoria tolta porta alla collezione (301), il prodotto è in Felpe', await aspetta(async () => { const x = await sito(page, '/collezione/camicie/'); return x.stato === 301 && x.dove === '/collezione/'; }) && (await sito(page, `/collezione/felpe/${nuovo}/`)).stato === 200);
     s = await sito(page, `/collezione/camicie/${nuovo}/`);
     controlla('sito: il prodotto della categoria tolta, all\'indirizzo di prima, porta a Felpe (301)', s.stato === 301 && s.dove === `/collezione/felpe/${nuovo}/`, `${s.stato} ${s.dove}`);
     r = await api('DELETE', 'catalogo/categorie/felpe', { data: {} });
@@ -645,7 +645,7 @@ async function puntoSchermo(page, x, y) {
     await page.click('.g-dialogo button[value=si]');
     await page.waitForFunction(() => location.hash === '#/prodotti');
     controlla('togliere: il prodotto non c\'è più', (await api('GET', `catalogo/prodotti/${nuovo}`)).stato === 404);
-    controlla('sito: la sua pagina dà 404 e la sua foto non si scarica più', await aspetta(async () => (await sito(page, `/collezione/felpe/${nuovo}/`)).stato === 404) && (await sito(page, `/foto/collezione/${foto2}-v-400.webp`)).stato === 404);
+    controlla('sito: la sua pagina porta alla sua categoria (301) e la sua foto non si scarica più', await aspetta(async () => { const x = await sito(page, `/collezione/felpe/${nuovo}/`); return x.stato === 301 && x.dove === '/collezione/felpe/'; }) && (await sito(page, `/foto/collezione/${foto2}-v-400.webp`)).stato === 404);
     r = await api('GET', 'catalogo/prodotti/non-esiste');
     controlla('un prodotto che non c\'è: 404', r.stato === 404);
     await page.goto(`${BASE}/gestione/#/prodotti/non-esiste`);

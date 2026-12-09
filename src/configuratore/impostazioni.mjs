@@ -360,6 +360,47 @@ function conConsegne(S, spente) {
   }
 }
 
+// Il nome sul sito di una personalizzazione vale anche per le sue voci e i suoi avvisi (verifica del 2026-12-09:
+// «Tasca sul petto» e subito sotto «Tessuto del taschino»). Nelle voci, «Tessuto del taschino» diventa «Tessuto · Tasca
+// sul petto» e «Iniziali lettere» «Lettere · Monogramma»; negli avvisi, che stanno sotto la voce, il nome si toglie:
+// «Scegli il tessuto del taschino.» diventa «Scegli il tessuto.». Il nome si riconosce intero («interno collo») o dalla
+// sua prima parola, se è lunga («Asola colorata» → «dell'asola»).
+const PRIMA_DI = "(?:\\s+(?:d(?:el|ello|ella|ei|egli|elle|i)|il|lo|la|i|gli|le)\\s+|\\s+(?:dell|l)['’]\\s*)";
+const DI = "(?:\\s+d(?:el|ello|ella|ei|egli|elle|i)\\s+|\\s+dell['’]\\s*)";
+const FINE = '(?![\\p{L}\\p{N}])';
+const scappa = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const maiuscola = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function comeSiChiama(vecchio) {
+  const intero = vecchio.trim().toLowerCase();
+  const prima = intero.split(/\s+/)[0];
+  return [...new Set([intero, ...(prima.length >= 4 ? [prima] : [])])].map(scappa);
+}
+
+/** L'etichetta di una voce con il nome nuovo della sua personalizzazione (com'era, se non la nomina). */
+function voceRinominata(etichetta, vecchio, nuovo) {
+  if (typeof etichetta !== 'string') return etichetta;
+  for (const n of comeSiChiama(vecchio)) {
+    const dopo = new RegExp(`^(.+?)${DI}${n}${FINE}(.*)$`, 'iu').exec(etichetta);
+    if (dopo) return `${dopo[1]}${dopo[2]} · ${nuovo}`;
+    const inizio = new RegExp(`^${n}${FINE}\\s*(.*)$`, 'iu').exec(etichetta);
+    if (inizio) return inizio[1] ? `${maiuscola(inizio[1])} · ${nuovo}` : nuovo;
+    const dentro = new RegExp(`${PRIMA_DI}?${n}${FINE}`, 'iu');
+    if (dentro.test(etichetta)) return etichetta.replace(dentro, (m) => (/^\s/.test(m) ? ` ${nuovo}` : nuovo));
+  }
+  return etichetta;
+}
+
+/** Un avviso senza il nome di prima: sta sotto la voce, che dice già di cosa si parla. */
+function avvisoRinominato(frase, vecchio) {
+  if (typeof frase !== 'string') return frase;
+  for (const n of comeSiChiama(vecchio)) {
+    const via = new RegExp(`${PRIMA_DI}${n}${FINE}`, 'iu');
+    if (via.test(frase)) return frase.replace(via, '');
+  }
+  return frase;
+}
+
 /**
  * Le impostazioni salvate (`grezze`: { chiave: valore } come nel database, o il blocco della pagina) applicate ai testi
  * del configuratore e alla promo dei file. Restituisce { testi, promo, tessutiSpenti, personalizzazioniSpente,
@@ -398,8 +439,18 @@ export function conImpostazioni(testiFile, promoFile, grezze = {}) {
       for (const [o, k] of [[S.errori, 'quantita'], [S.errori, 'pezzi_troppi'], [S.richiesta, 'pezzi']]) if (typeof o?.[k] === 'string') o[k] = o[k].replace(vecchio, String(prezzi.massimo_pezzi));
     }
   }
-  // i nomi sul sito: l'etichetta della personalizzazione, il nome del collo
-  for (const [nome, nuovo] of nomiP) { const c = S.camicia.campi.find((x) => x.nome === nome); if (c) c.etichetta = nuovo; }
+  // i nomi sul sito: l'etichetta della personalizzazione, con le sue voci e i suoi avvisi; il nome del collo
+  for (const [nome, nuovo] of nomiP) {
+    const c = S.camicia.campi.find((x) => x.nome === nome);
+    if (!c) continue;
+    const vecchio = c.etichetta;
+    c.etichetta = nuovo;
+    if (!vecchio || vecchio === nuovo) continue;
+    for (const v of c.se_si || []) {
+      v.etichetta = voceRinominata(v.etichetta, vecchio, nuovo);
+      if (S.errori && typeof S.errori[v.nome] === 'string') S.errori[v.nome] = avvisoRinominato(S.errori[v.nome], vecchio);
+    }
+  }
   if (nomiC.length) {
     const collo = S.camicia.campi.find((c) => c.nome === 'collo');
     for (const o of collo?.opzioni || []) if (scelte.nomi.colli[o.id]) o.nome = scelte.nomi.colli[o.id];

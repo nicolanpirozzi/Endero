@@ -40,7 +40,7 @@
 import configuratore from '../contenuti/it/configuratore.json';
 import catalogo from '../contenuti/it/tessuti.json';
 import sito from '../contenuti/it/sito.json';
-import { controllaOrdine, ordinePulito, ordineDiOggi, conti as contiDi, euro, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO, pezziDi, camicieDi, usaImpostazioni } from '../src/configuratore/ordine.mjs';
+import { controllaOrdine, ordinePulito, ordineDiOggi, conti as contiDi, euro, MISURE, CAMPI_CAMICIA, MASSIMO_CAMICIE, PROMO, TESTI, pezziDi, camicieDi, usaImpostazioni } from '../src/configuratore/ordine.mjs';
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
@@ -87,17 +87,22 @@ metti('privacy', 8);
 // i campi di una camicia, per le camicie dell'elenco `camicie` (più camicie in un ordine, 2026-11-28)
 const CAMPO_CAMICIA = new Map(CAMPI_CAMICIA.map((n) => [n, MASSIMI.get(n) || 64]));
 
-// i nomi dei campi per la pagina d'errore senza script: «Tessuto del taschino: scegli il tessuto del taschino.»
-const ETICHETTE = {
-  ...Object.fromEntries(S.camicia.campi.flatMap((c) => [[c.nome, c.etichetta], ...(c.se_si || []).map((f) => [f.nome, f.etichetta])])),
-  ...Object.fromEntries(MISURE.map((m) => [m.nome, m.etichetta])),
-  ...Object.fromEntries(S.dati.campi.map((c) => [c.nome, c.etichetta])),
-  ...Object.fromEntries(S.spedizione.indirizzo.campi.map((c) => [c.nome, c.etichetta])),
-  spedizione: S.passi.find((p) => p.id === 'spedizione')?.nome || 'Spedizione',
-  paese: S.spedizione.paese?.etichetta || 'Paese',
-  codice: S.pagamento.codice?.etichetta || 'Codice sconto',
-  privacy: 'Privacy',
-};
+// i nomi dei campi per la pagina d'errore senza script: «Tessuto del taschino: scegli il tessuto del taschino.». Quelli
+// in vigore, con i nomi cambiati dal backoffice («Tessuto · Tasca sul petto: scegli il tessuto.», verifica del
+// 2026-12-09): si leggono dopo usaImpostazioni
+function etichette() {
+  const V = TESTI.scheda;
+  return {
+    ...Object.fromEntries(V.camicia.campi.flatMap((c) => [[c.nome, c.etichetta], ...(c.se_si || []).map((f) => [f.nome, f.etichetta])])),
+    ...Object.fromEntries(MISURE.map((m) => [m.nome, m.etichetta])),
+    ...Object.fromEntries(V.dati.campi.map((c) => [c.nome, c.etichetta])),
+    ...Object.fromEntries(V.spedizione.indirizzo.campi.map((c) => [c.nome, c.etichetta])),
+    spedizione: V.passi.find((p) => p.id === 'spedizione')?.nome || 'Spedizione',
+    paese: V.spedizione.paese?.etichetta || 'Paese',
+    codice: V.pagamento.codice?.etichetta || 'Codice sconto',
+    privacy: 'Privacy',
+  };
+}
 
 /** Un valore che arriva da fuori, come testo pulito: niente caratteri di controllo né invisibili, tagliato al massimo. */
 function testo(v, max) {
@@ -439,10 +444,11 @@ export async function ordine(request, env, ctx) {
   if (Object.keys(errori).length) {
     if (vuoleJson) return json({ ok: false, errori }, 422);
     // (oltre 100 camicie la frase del proprietario, così com'è: «Contattaci per ordini superiori ai 100 pz…»)
-    const riga = ([c, f]) => (typeof f !== 'string' ? S.errori.camicie : c === 'pezzi' ? f : `${ETICHETTE[c] || c}: ${f.charAt(0).toLowerCase()}${f.slice(1)}`);
+    const E = etichette();
+    const riga = ([c, f]) => (typeof f !== 'string' ? TESTI.scheda.errori.camicie : c === 'pezzi' ? f : `${E[c] || c}: ${f.charAt(0).toLowerCase()}${f.slice(1)}`);
     // oltre 100 camicie o con il bottone su richiesta, anche senza script i due tasti del riquadro: WhatsApp (con
     // quante camicie) ed email (revisione del 2026-11-29)
-    const R = S.richiesta;
+    const R = TESTI.scheda.richiesta;
     const offerta = R && (errori.pezzi || errori.bottone) ? [
       [`${contatti.whatsapp}?text=${encodeURIComponent(errori.pezzi ? R.wa_pezzi.replace('{n}', pezziDi(camicieDi(d))) : R.wa_bottone)}`, R.whatsapp],
       [`mailto:${contatti.email}?subject=${encodeURIComponent(R.oggetto)}`, R.email],
@@ -468,7 +474,7 @@ export async function ordine(request, env, ctx) {
   // telefono sbagliato, la pagina può aver mostrato un altro totale, e così lo sa (revisione del 2026-11-29)
   const adesso = Date.now();
   const KC = S.pagamento.codice;
-  const noCodice = (frase) => (vuoleJson ? json({ ok: false, errori: { codice: frase } }, 422) : pagina('Ordine non inviato', [`${ETICHETTE.codice}: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}`], 422));
+  const noCodice = (frase) => (vuoleJson ? json({ ok: false, errori: { codice: frase } }, 422) : pagina('Ordine non inviato', [`${etichette().codice}: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}`], 422));
   let codice = null;
   if (d.codice) {
     if (await troppiTentativi(env, request, adesso)) return noCodice(KC.errori.troppi);

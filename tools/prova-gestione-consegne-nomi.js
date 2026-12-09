@@ -299,6 +299,8 @@ async function rinomina(page, titolo, nuovo, telefono, { chiudi = true } = {}) {
     controlla(`… la riga dice il nome nuovo e sotto «${await sottoDi(page, 'Tasca sul petto')}»`, (await sottoDi(page, 'Tasca sul petto')) === `Nome di partenza: ${pers.etichetta}`);
     conf = await paginaCon(page, '/camicie-su-misura/configuratore/', (x) => x.includes('Tasca sul petto'));
     controlla('… il configuratore chiama il campo «Tasca sul petto»', conf.ok);
+    // (e la sua voce del tessuto: revisione del 2026-12-09, restava «Tessuto del taschino»)
+    controlla('… e la voce del suo tessuto «Tessuto · Tasca sul petto», non più «Tessuto del taschino»', conf.html.includes('Tessuto · Tasca sul petto') && !conf.html.includes('Tessuto del taschino'));
     const home = await paginaCon(page, '/', (x) => x.includes('Tasca sul petto'));
     controlla('… la scheda del su misura in pagina iniziale anche', home.ok);
     o = await ordine(page, { taschino: 'si', taschino_tessuto: 't0101' });

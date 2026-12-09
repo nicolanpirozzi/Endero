@@ -10,7 +10,7 @@ import { giornoInItalia } from '../src/parti/orari.mjs';
 
 const RILEGGI = 3000;          // ms: ogni quanto si guarda se la versione è cambiata
 let vista = { versione: null, quando: 0 };
-let fatte = null;              // { chiave, pagine: Map(percorso → html), introvabile, promo, prodotti: Map(id → percorso) }
+let fatte = null;              // { chiave, pagine: Map(percorso → html), introvabile, promo, prodotti: Map(id → percorso), vai }
 // la pagina di un prodotto: /collezione/<categoria>/<id>/ (src/catalogo.mjs, indirizzoProdotto)
 const PRODOTTO = /^\/collezione\/[a-z0-9-]+\/([a-z0-9]+(?:-[a-z0-9]+)*)\/$/;
 
@@ -35,8 +35,8 @@ export function percorsoPagina(pathname) {
 
 /**
  * La pagina fatta dal Worker: { html, stato } (stato 404 per le pagine che non ci sono più), { vai, stato: 301 } per un
- * prodotto spostato in un'altra categoria, o null se le pagine sono ancora quelle del build (o l'indirizzo non è di una
- * pagina).
+ * prodotto spostato in un'altra categoria o per una categoria o un prodotto tolti, o null se le pagine sono ancora quelle
+ * del build (o l'indirizzo non è di una pagina).
  */
 export async function paginaDinamica(request, env, ora = Date.now()) {
   if (!env.DB || !['GET', 'HEAD'].includes(request.method)) return null;
@@ -57,7 +57,7 @@ export async function paginaDinamica(request, env, ora = Date.now()) {
   const chiaveDi = (promo) => `${v}:${promoInCima(promo, ora) ? 1 : 0}:${statoPromo(promo, ora)}:${giornoInItalia(ora)}`;
   if (fatte?.chiave !== chiaveDi(fatte?.promo || contesto.promo)) {
     const dati = await leggiDati(env);
-    const { contesto: c, ritocca } = applica(contesto, dati);
+    const { contesto: c, ritocca, vai } = applica(contesto, dati);
     // (nel contesto le misure delle immagini sono una tabella; le pagine le chiedono con una funzione, come nel build)
     const misure = c.base?.misure;
     if (misure && typeof misure === 'object') c.base = { ...c.base, misure: (indirizzo) => misure[indirizzo] || null };
@@ -65,13 +65,15 @@ export async function paginaDinamica(request, env, ora = Date.now()) {
     const pagine = new Map(elenco.filter((p) => p.percorso !== '/404').map((p) => [p.percorso, ritocca(p.percorso, p.html)]));
     const introvabile = ritocca('/404', elenco.find((p) => p.percorso === '/404')?.html || '');
     const prodotti = new Map(elenco.map((p) => [PRODOTTO.exec(p.percorso)?.[1], p.percorso]).filter(([id]) => id));
-    fatte = { chiave: chiaveDi(c.promo), promo: c.promo, pagine, introvabile, prodotti, elenco: elenco.filter((p) => p.mappa).map((p) => p.percorso) };
+    fatte = { chiave: chiaveDi(c.promo), promo: c.promo, pagine, introvabile, prodotti, vai, elenco: elenco.filter((p) => p.mappa).map((p) => p.percorso) };
   }
   const html = fatte.pagine.get(percorso);
   if (html) return { html, stato: 200 };
   // un prodotto spostato in un'altra categoria: il suo indirizzo di prima (risultati di Google, link mandati su WhatsApp)
-  // porta a quello nuovo. Un prodotto o una categoria nascosti restano «non trovato» (revisione del 2026-12-09)
-  const altrove = fatte.prodotti.get(PRODOTTO.exec(percorso)?.[1]);
+  // porta a quello nuovo. Una categoria o un prodotto tolti portano alla collezione (o alla categoria del prodotto:
+  // worker/gestione/applica-catalogo.mjs). Un prodotto o una categoria nascosti restano «non trovato» (revisione del
+  // 2026-12-09)
+  const altrove = fatte.prodotti.get(PRODOTTO.exec(percorso)?.[1]) || fatte.vai?.(percorso);
   return altrove && altrove !== percorso ? { vai: altrove, stato: 301 } : { html: fatte.introvabile, stato: 404 };
 }
 

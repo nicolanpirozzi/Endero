@@ -1239,6 +1239,14 @@ console.log('L\'ordine del configuratore');
     metti('configuratore.promo', { attiva: true, nome: 'Promo Prova', da: 2, sconto: 20, inizio: '2020-01-01T00:00:00Z', fine: '2099-01-01T00:00:00Z', barra: { accesa: false } });
     ji = await (await manda(envI, { ...senza, quantita: '2' })).json();
     controlla('… promo nuova da 2 camicie −20%: 136 €, e l\'ordine salvato dice il suo nome', ji.ok && ji.totale === 13600 && JSON.parse(ultimo().ordine).conti.sconto.nome === 'Promo Prova', JSON.stringify(ji));
+    // il nome sul sito di una personalizzazione vale anche per la sua voce e il suo avviso, anche senza script
+    // (revisione del 2026-12-09: «Tasca sul petto» e sotto «Tessuto del taschino: scegli il tessuto del taschino.»)
+    metti('configuratore.scelte', { nomi: { personalizzazioni: { taschino: 'Tasca sul petto' } } });
+    const senzaTessuto = { ...ORDINE, tessuto: T2, taschino: 'si', taschino_tessuto: '' };
+    ji = await (await manda(envI, senzaTessuto)).json();
+    controlla('… taschino rinominato «Tasca sul petto», tessuto mancante: «Scegli il tessuto.»', ji.ok === false && ji.errori?.taschino_tessuto === 'Scegli il tessuto.', JSON.stringify(ji));
+    const hn = await (await manda(envI, senzaTessuto, { json: false })).text();
+    controlla('… senza script: «Tessuto · Tasca sul petto: scegli il tessuto.», niente «taschino»', /Tessuto · Tasca sul petto: scegli il tessuto\./.test(hn) && !/taschino/i.test(hn.replace(/<[^>]*>/g, ' ')), hn.replace(/\s+/g, ' ').slice(0, 400));
     dbI.exec('DROP TABLE impostazioni');
     ji = await (await manda(envI, ORDINE)).json();
     controlla('… un database senza la tabella del backoffice: i prezzi dei file', ji.ok && ji.totale === 8000, JSON.stringify(ji));

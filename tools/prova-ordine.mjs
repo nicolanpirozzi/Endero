@@ -520,8 +520,32 @@ console.log('Backoffice (2026-12-09): sconti a zero, consegne spente, nomi sul s
   controlla('nomi: l\'etichetta della personalizzazione e il nome del collo cambiano nei testi', campo('taschino').etichetta === 'Tasca sul petto' && campo('collo').opzioni.find((o) => o.id === 'francese').nome === 'Francese classico');
   controlla('… il nome del tessuto arriva a chi scrive le pagine', x.nomiTessuti.get(T1) === 'Popeline di prova' && x.nomiTessuti.size === 1);
   controlla('… e i file non cambiano', testiFile.scheda.camicia.campi.find((c) => c.nome === 'taschino').etichetta === 'Taschino');
+  // le voci e gli avvisi della personalizzazione seguono il nome nuovo (revisione del 2026-12-09: «Tasca sul petto» e
+  // subito sotto «Tessuto del taschino»)
+  {
+    const nomiTutti = { taschino: 'Tasca sul petto', asola: 'Asola a contrasto', iniziali: 'Monogramma', interno_collo: 'Fascetta interna', fintone: 'Abbottonatura' };
+    const y = I.conImpostazioni(testiFile, promoFile, { [I.CHIAVI.scelte]: { nomi: { personalizzazioni: nomiTutti, colli: {} } } });
+    const S = y.testi.scheda;
+    const voce = (n) => S.camicia.campi.flatMap((c) => c.se_si || []).find((v) => v.nome === n)?.etichetta;
+    const attese = [
+      ['taschino_tessuto', 'Tessuto · Tasca sul petto', 'Scegli il tessuto.'],
+      ['asola_colore', 'Colore · Asola a contrasto', 'Scegli il colore.'],
+      ['iniziali_posizione', 'Posizione', 'Scegli dove ricamare.'],
+      ['iniziali_lettere', 'Monogramma', 'Scrivi da 1 a 3 lettere.'],
+      ['iniziali_colore', 'Colore del filo', 'Scegli il colore del filo.'],
+      ['interno_collo_tessuto', 'Tessuto · Fascetta interna', 'Scegli il tessuto.'],
+      ['fintone_tessuto', 'Tessuto · Abbottonatura', 'Scegli il tessuto.'],
+      // (le personalizzazioni con il nome di partenza restano come sono)
+      ['polsino_tessuto', 'Tessuto del polsino', 'Scegli il tessuto del polsino.'],
+    ];
+    const sbagliate = attese.filter(([n, e, a]) => voce(n) !== e || S.errori[n] !== a).map(([n]) => `${n}: «${voce(n)}» «${S.errori[n]}»`);
+    controlla('nomi: le voci e gli avvisi della personalizzazione rinominata seguono il nome nuovo', !sbagliate.length, sbagliate.join(' | '));
+    controlla('… gli altri avvisi non cambiano', S.errori.tessuto === testiFile.scheda.errori.tessuto && S.errori.bottone_richiesta === testiFile.scheda.errori.bottone_richiesta);
+    controlla('… e i file non cambiano', testiFile.scheda.errori.taschino_tessuto === 'Scegli il tessuto del taschino.' && testiFile.scheda.camicia.campi.find((c) => c.nome === 'taschino').se_si[0].etichetta === 'Tessuto del taschino');
+  }
   usaImpostazioni(NOMI);
   controlla('… nella pagina il campo si chiama come il nome nuovo, e l\'ordine va come prima', R.TESTI.scheda.camicia.campi.find((c) => c.nome === 'taschino').etichetta === 'Tasca sul petto' && chiavi(errori(ordineCon({ taschino: 'si', taschino_tessuto: T2 }))) === '');
+  controlla('… senza il tessuto del taschino l\'avviso è «Scegli il tessuto.»', errori(ordineCon({ taschino: 'si', taschino_tessuto: '' })).taschino_tessuto === 'Scegli il tessuto.');
   usaImpostazioni({});
   const sl = I.scelteLette({ nomi: { personalizzazioni: { taschino: 'Taschino', inventata: 'X', asola: '<b>' }, colli: { francese: 7, coreano: 'Coreano moderno' } } }, testiFile);
   controlla('nomi letti: via quelli uguali a quello di partenza, delle voci che non esistono e quelli sbagliati', JSON.stringify(sl.nomi) === JSON.stringify({ personalizzazioni: {}, colli: { coreano: 'Coreano moderno' } }), JSON.stringify(sl.nomi));

@@ -476,3 +476,33 @@
   font-size: 13px;
   text-align: center;
 }
+
+/* pagina iniziale: al posto del prodotto appena tolto, «Tolto dalla pagina iniziale · Annulla» per qualche secondo,
+   alta come la riga che c'era (la pagina mette l'altezza): ciò che sta sotto non sale sotto il dito */
+.c-tolto {
+  display: flex;
+  align-items: center;
+  background: var(--blu-velo);
+}
+
+.c-tolto__dentro {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  min-height: 64px;
+  padding: 10px 16px 10px 22px;
+}
+
+.c-tolto__frase {
+  color: var(--blu-tenue);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .c-tolto__dentro {
+    padding: 10px 16px;
+  }
+}

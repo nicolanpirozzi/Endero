@@ -73,11 +73,20 @@ function riga({ immagine, titolo, sotto, pillole = [], href, onclick, comandi = 
 /** L'interruttore di una riga con la sua scritta «Sul sito» accanto (toccare la scritta lo cambia). */
 const conScritta = (i) => h('label', { class: 'c-sulsito' }, h('span', { 'aria-hidden': 'true' }, 'Sul sito'), i);
 
+/**
+ * Il riquadro della pagina iniziale che porta a una categoria (`riquadro`: 1, 2 o 3; 0 se nessuno): togliendo o
+ * nascondendo la categoria resta, e porta a tutta la collezione. La frase dice dove si cambia (revisione del
+ * 2026-12-09: il riquadro «Maglieria» restava con nome e foto, e portava a tutto).
+ */
+const fraseRiquadro = (riquadro, intanto = false) => (riquadro
+  ? `In pagina iniziale il Riquadro ${riquadro} porta qui: ${intanto ? 'intanto porterà' : 'porterà'} a tutta la collezione. Titolo e foto del riquadro si cambiano in Pagine del sito → Pagina iniziale → La collezione.`
+  : '');
+
 /** Nascondere qualcosa che oggi è sul sito si conferma: `quanti`, i prodotti che escono con una categoria. */
-const nascondere = (nome, quanti = -1) => conferma(`Nascondere «${nome}»?`, {
+const nascondere = (nome, quanti = -1, riquadro = 0) => conferma(`Nascondere «${nome}»?`, {
   si: 'Nascondi',
   dettaglio: quanti < 0 ? 'Esce dal sito e dal lookbook finché non lo riaccendi.'
-    : `Esce dal sito con ${quanti === 1 ? 'il suo prodotto' : `i suoi ${quanti} prodotti`}, finché non la riaccendi.`,
+    : [`Esce dal sito con ${quanti === 1 ? 'il suo prodotto' : `i suoi ${quanti} prodotti`}, finché non la riaccendi.`, fraseRiquadro(riquadro, true)].filter(Boolean).join(' '),
 });
 
 /** Un gruppo dell'elenco, con il nome della categoria sopra. */
@@ -425,7 +434,7 @@ async function schermataCategorie(dove, { segnale }) {
       spenta: !c.visibile || !c.sulSito,
       comandi: [
         conScritta(interruttore(c.visibile, async (si) => {
-          if (!si && c.sulSito && !(await nascondere(c.nome, sulSitoIn(c)))) throw lascia();
+          if (!si && c.sulSito && !(await nascondere(c.nome, sulSitoIn(c), c.riquadro))) throw lascia();
           await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'PATCH', corpo: { visibile: si } });
           avviso(si ? 'Sul sito' : 'Nascosta');
           await carica();
@@ -467,7 +476,7 @@ async function schermataCategorie(dove, { segnale }) {
       // (con qualcosa di scritto, prima la stessa domanda della X)
       tastiExtra: [tasto('Togli', async () => { if (!(await lasciare(f.dialogo))) return; f.chiudi(); togli(c); }, { tipo: 'chiaro' })],
       salva: async (v) => {
-        if (c.visibile && !v.visibile && c.sulSito && !(await nascondere(c.nome, sulSitoIn(c)))) {
+        if (c.visibile && !v.visibile && c.sulSito && !(await nascondere(c.nome, sulSitoIn(c), c.riquadro))) {
           m.caselle.get('visibile').casella.checked = true;
           throw lascia();
         }
@@ -482,8 +491,9 @@ async function schermataCategorie(dove, { segnale }) {
     rigaLunga(m.caselle.get('titolo').casella);
   }
   async function togli(c) {
+    const riquadro = fraseRiquadro(c.riquadro);
     if (!c.prodotti) {
-      if (!(await conferma(`Togliere la categoria «${c.nome}»?`, { si: 'Togli', dettaglio: 'È vuota: nessuno la vede sul sito.' }))) return;
+      if (!(await conferma(`Togliere la categoria «${c.nome}»?`, { si: 'Togli', dettaglio: ['È vuota: nessuno la vede sul sito.', riquadro].filter(Boolean).join(' ') }))) return;
       try { await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'DELETE' }); avviso('Categoria tolta'); await carica(); } catch (e) { errore(e); }
       return;
     }
@@ -509,6 +519,8 @@ async function schermataCategorie(dove, { segnale }) {
     };
     const f = finestra(`Togli «${c.nome}»`, h('div', { class: 'c-due' },
       h('p', { class: 'c-frase c-frase--su' }, c.prodotti === 1 ? 'Dentro c\'è un prodotto.' : `Dentro ci sono ${c.prodotti} prodotti.`),
+      // (vale per le due strade: spostare i prodotti o toglierli)
+      riquadro ? h('p', { class: 'c-frase c-frase--su c-due__riquadro' }, riquadro) : null,
       m ? m.el : null,
       m ? h('p', { class: 'c-due__oppure' }, 'oppure') : null,
       tasto(`Togli anche ${loro}`, tutto, { tipo: 'pericolo' })));
@@ -518,13 +530,31 @@ async function schermataCategorie(dove, { segnale }) {
 
 // ------------------------------------------------------------------ la pagina iniziale
 
+// «Tolto dalla pagina iniziale · Annulla» (revisione del 2026-12-09, come «Camicia tolta · Annulla» del configuratore):
+// quanto resta, e quanto aspetta ancora se il fuoco è su «Annulla» o se un gesto è appena passato
+const TEMPO_ANNULLA = 6000;
+const QUIETE = 1500;
+
 /**
- * «La collezione» in pagina iniziale: i prodotti scelti, in ordine (da 1 a 12). Ogni tocco salva subito, come l'ordine
- * dei prodotti. Un prodotto nascosto resta nell'elenco ma sul sito non si vede; uno tolto esce da solo.
+ * «La collezione» in pagina iniziale: i prodotti che il sito mostra, in ordine (da 1 a 12; la regola è nel Worker,
+ * vetrinaInVigore). Ogni tocco salva subito, come l'ordine dei prodotti. Un prodotto nascosto resta nell'elenco ma sul
+ * sito non si vede; uno tolto esce da solo. La «×» toglie subito, e al posto del prodotto resta per qualche secondo
+ * «Tolto dalla pagina iniziale · Annulla»: «Annulla» rimette l'elenco com'era, nello stesso ordine (sul telefono la
+ * «×» sta accanto alle frecce, e un tocco sbagliato toglieva un prodotto senza rimedio).
  */
 async function schermataVetrina(dove, { segnale }) {
   const corpo = h('div');
   let dati = null, occupato = false;
+  // il prodotto appena tolto: { id, titolo, i (il suo posto), prima (l'elenco di prima), alta (px), timer }
+  let tolto = null;
+  let ultimoGesto = -Infinity;
+  const gesto = () => { ultimoGesto = performance.now(); };
+  for (const tipo of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(tipo, gesto, { capture: true, passive: true });
+  segnale?.addEventListener('abort', () => {
+    for (const tipo of ['pointermove', 'pointerdown', 'keydown', 'wheel']) removeEventListener(tipo, gesto, { capture: true });
+    if (tolto) clearTimeout(tolto.timer);
+    tolto = null;
+  });
   dove.append(testa('Pagina iniziale', {
     indietro: 'prodotti',
     sotto: 'I prodotti di «La collezione» in pagina iniziale, in quest\'ordine.',
@@ -538,10 +568,14 @@ async function schermataVetrina(dove, { segnale }) {
       if (fuoco) corpo.querySelector(`${fuoco}:not(:disabled)`)?.focus();
     } catch (e) { errore(e); }
   }
+  /** La riga «Tolto dalla pagina iniziale · Annulla», alta come il prodotto che c'era: ciò che sta sotto non sale. */
+  const rigaTolto = () => h('li', { class: 'g-elenco__voce c-tolto', dataset: { tolto: tolto.id } },
+    h('div', { class: 'c-tolto__dentro', role: 'status' },
+      h('span', { class: 'c-tolto__frase' }, 'Tolto dalla pagina iniziale'),
+      h('button', { type: 'button', class: 'g-tasto g-tasto--chiaro c-tolto__annulla', 'aria-label': `Annulla: rimetti ${tolto.titolo} nella pagina iniziale`, onclick: rimetti }, 'Annulla')));
   function disegna() {
     const s = dati.scelti;
-    metti(corpo,
-      s.length ? gruppo('', s.map((p, i) => riga({
+    const righe = s.map((p, i) => riga({
         immagine: p.miniatura,
         titolo: p.titolo,
         sotto: p.categoria,
@@ -549,30 +583,77 @@ async function schermataVetrina(dove, { segnale }) {
         href: `#/prodotti/${enc(p.id)}`,
         spenta: !p.sulSito,
         comandi: [
-          freccia('su', `Sposta prima: ${p.titolo}`, () => salva(scambia(s, i, -1), `[data-su="${CSS.escape(p.id)}"]`), { spento: i === 0, dataset: { su: p.id } }),
-          freccia('giu', `Sposta dopo: ${p.titolo}`, () => salva(scambia(s, i, 1), `[data-giu="${CSS.escape(p.id)}"]`), { spento: i === s.length - 1, dataset: { giu: p.id } }),
-          h('button', { type: 'button', class: 'c-freccia c-foto__togli', 'aria-label': `Togli dalla pagina iniziale: ${p.titolo}`, title: 'Togli', onclick: () => togli(p) }, '×'),
+          freccia('su', `Sposta prima: ${p.titolo}`, () => { chiudiTolto({ rifai: false }); salva(scambia(s, i, -1), `[data-su="${CSS.escape(p.id)}"]`); }, { spento: i === 0, dataset: { su: p.id } }),
+          freccia('giu', `Sposta dopo: ${p.titolo}`, () => { chiudiTolto({ rifai: false }); salva(scambia(s, i, 1), `[data-giu="${CSS.escape(p.id)}"]`); }, { spento: i === s.length - 1, dataset: { giu: p.id } }),
+          h('button', { type: 'button', class: 'c-freccia c-foto__togli', 'aria-label': `Togli dalla pagina iniziale: ${p.titolo}`, title: 'Togli', onclick: (e) => togli(p, e) }, '×'),
         ],
-      }))) : vuoto('Nessun prodotto.', tasto('Aggiungi', aggiungi, { tipo: 'chiaro' })),
+      }));
+    if (tolto) {
+      const r = rigaTolto();
+      if (tolto.alta) r.style.minHeight = `${tolto.alta}px`;
+      righe.splice(Math.min(tolto.i, righe.length), 0, r);
+    }
+    metti(corpo,
+      // (nessuno dei prodotti scelti è sul sito: il sito mostra questi, e qui si vedono gli stessi)
+      dati.ripiego ? h('p', { class: 'c-frase c-frase--su c-vetrina__ripiego' }, 'Nessuno dei prodotti che avevi scelto è sul sito: ora la pagina iniziale mostra questi.') : null,
+      righe.length ? gruppo('', righe) : vuoto('Nessun prodotto.', tasto('Aggiungi', aggiungi, { tipo: 'chiaro' })),
       h('p', { class: 'c-frase c-frase--sotto' }, `${s.length === 1 ? '1 prodotto' : `${s.length} prodotti`} su ${dati.massimo}. Per togliere tutta la sezione: Pagine del sito.`));
   }
   const scambia = (s, i, verso) => { const ids = s.map((x) => x.id); [ids[i], ids[i + verso]] = [ids[i + verso], ids[i]]; return ids; };
-  async function salva(ids, fuoco = null, frase = 'Fatto') {
+  async function salva(ids, fuoco = null, frase = 'Fatto', { rimetti: rim = '' } = {}) {
     if (occupato) return false;
     occupato = true;
     try {
-      await api('catalogo/vetrina', { metodo: 'PUT', corpo: { prodotti: ids } });
-      avviso(frase);
+      await api('catalogo/vetrina', { metodo: 'PUT', corpo: rim ? { prodotti: ids, rimetti: rim } : { prodotti: ids } });
+      if (frase) avviso(frase);
       await carica(fuoco);
       return true;
     } catch (e) { errore(e); await carica(); return false; } finally { occupato = false; }
   }
-  function togli(p) {
+  /** Via la riga di «Annulla» (`rifai`: e l'elenco si ridisegna senza). */
+  function chiudiTolto({ rifai = true } = {}) {
+    if (!tolto) return;
+    clearTimeout(tolto.timer);
+    tolto = null;
+    if (rifai && dati) disegna();
+  }
+  async function togli(p, e) {
     if (dati.scelti.length <= 1) { avviso('Lascia almeno un prodotto. Per togliere tutta la sezione: Pagine del sito.', 'errore'); return; }
-    salva(dati.scelti.filter((x) => x.id !== p.id).map((x) => x.id), null, 'Tolto dalla pagina iniziale');
+    if (occupato) return;
+    chiudiTolto({ rifai: false });
+    const prima = dati.scelti.map((x) => x.id);
+    const i = prima.indexOf(p.id);
+    const alta = e?.currentTarget?.closest?.('li')?.offsetHeight || 0;
+    // con la tastiera (Invio o spazio: il clic arriva senza puntatore) il fuoco va su «Annulla»
+    const tastiera = e?.detail === 0;
+    // (la riga di «Annulla» c'è già quando l'elenco si ridisegna senza il prodotto: sotto il dito non sale niente)
+    const questo = { id: p.id, titolo: p.titolo, i, prima, alta, timer: 0 };
+    tolto = questo;
+    if (!(await salva(prima.filter((x) => x !== p.id), null, ''))) {
+      if (tolto === questo) chiudiTolto();
+      return;
+    }
+    if (tolto !== questo) return;
+    tolto.timer = setTimeout(function scade() {
+      // (con il fuoco su «Annulla», o con un gesto appena passato, la riga aspetta: andandosene sposta ciò che sta sotto)
+      if (!tolto) return;
+      const suAnnulla = document.activeElement?.classList?.contains('c-tolto__annulla');
+      if (suAnnulla || performance.now() - ultimoGesto < QUIETE) tolto.timer = setTimeout(scade, 500); else chiudiTolto();
+    }, TEMPO_ANNULLA);
+    disegna();
+    if (tastiera) corpo.querySelector('.c-tolto__annulla')?.focus();
+  }
+  /** «Annulla»: l'elenco di prima, nello stesso ordine (anche se il prodotto tolto intanto è stato nascosto). */
+  async function rimetti() {
+    if (!tolto || occupato) return;
+    const { prima, id } = tolto;
+    chiudiTolto({ rifai: false });
+    // (il fuoco su una delle sue frecce: quella che non è spenta; carica aggiunge «:not(:disabled)» alla seconda)
+    await salva(prima, `[data-giu="${CSS.escape(id)}"]:not(:disabled), [data-su="${CSS.escape(id)}"]`, 'Rimesso nella pagina iniziale', { rimetti: id });
   }
   function aggiungi() {
     if (!dati) return;
+    chiudiTolto();
     if (dati.scelti.length >= dati.massimo) { avviso(`Al più ${dati.massimo} prodotti: prima togline uno.`, 'errore'); return; }
     if (!dati.altri.length) { avviso('Tutti i prodotti sul sito sono già in pagina iniziale.', 'errore'); return; }
     // (raggruppati per categoria, come l'elenco dei prodotti; si aggiungono in fondo)
