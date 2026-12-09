@@ -168,6 +168,8 @@ async function tessuti(r) {
 // ------------------------------------------------------------------ promo e barra
 
 const DATA = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** La frase sotto «Frase corta sul telefono» vuota con la barra accesa (la stessa nella pagina, src/gestione/sezioni/promo.js). */
+const BREVE_VUOTA = 'Da riempire: sul telefono la frase intera non ci sta.';
 /** '2027-01-06' → «6 gennaio 2027». */
 const scriviGiorno = (g) => (g ? DATA.format(new Date(`${g}T12:00:00Z`)) : '');
 /** Il giorno dopo ('2027-01-06' → '2027-01-07'). */
@@ -219,7 +221,9 @@ async function promo(r) {
   for (const [k, max] of Object.entries(TESTI_BARRA)) {
     const v = testo(d[k], 400);
     if (v.length > max) return no(k, `Al massimo ${max} lettere.`);
-    if (barra.accesa && !v && k !== 'breve') return no(k, 'Da riempire: si legge nella barra.');
+    // (la frase corta anche: sul telefono quella intera non ci sta e si leggerebbe tagliata a metà parola; revisione dal
+    // telefono del 2026-12-09)
+    if (barra.accesa && !v) return no(k, k === 'breve' ? BREVE_VUOTA : 'Da riempire: si legge nella barra.');
     barra[k] = v;
   }
   const dopo = { attiva, nome, da, sconto, inizio, fine, barra };

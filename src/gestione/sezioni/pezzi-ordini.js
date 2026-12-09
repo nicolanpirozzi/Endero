@@ -70,7 +70,7 @@ export function pillolaStato(o) {
 }
 
 /**
- * «Mostra le prove» negli Ordini, ricordato dal browser (revisione del 2026-12-09: ordini di prova e veri «non
+ * «Anche gli ordini di prova» negli Ordini, ricordato dal browser (revisione del 2026-12-09: ordini di prova e veri «non
  * mescolati»). Acceso finché non lo si spegne: oggi su endero.men gli ordini sono tutti di prova.
  */
 const PROVE = 'endero-gestione-ordini-prove';

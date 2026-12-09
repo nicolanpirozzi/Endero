@@ -333,8 +333,11 @@ async function registroInParole() {
   prova('ordine (il numero dall\'id)', await voce('ordine', o.id, { avanzamento: 'lavorazione', tracciamento: '', corriere: '' }, { avanzamento: 'spedito', tracciamento: 'GLS-1', corriere: 'GLS' }),
     ['A che punto è: In lavorazione → Spedito', 'Corriere: — → GLS', 'Numero di spedizione: — → GLS-1'], o.numero);
   prova('nota su un ordine', await voce('ordine', o.id, null, { nota: 'Chiamare prima' }), ['Nota: Chiamare prima'], o.numero);
-  const rq = db.prepare('SELECT id, nome FROM richieste LIMIT 1').get();
-  if (rq) prova('richiesta gestita', await voce('richiesta', String(rq.id), { gestita: false }, { gestita: true }), ['Gestita: no → sì']);
+  const rq = db.prepare('SELECT id, nome, tipo FROM richieste LIMIT 1').get();
+  // (il Riferimento: il numero e il tipo, come le frasi, mai il nome del cliente)
+  const tipoRq = { 'presa-misure': 'presa misure', rivenditore: 'rivenditore' }[rq?.tipo] || 'messaggio';
+  if (rq) prova('richiesta gestita', await voce('richiesta', String(rq.id), { gestita: false }, { gestita: true }), ['Gestita: no → sì'], `Richiesta n. ${rq.id} (${tipoRq})`);
+  prova('richiesta che non c\'è più: il numero', await voce('richiesta', '999999', { gestita: false }, { gestita: true }), ['Gestita: no → sì'], 'Richiesta n. 999999');
   prova('utente spento', await voce('utenti', 'secondo@esempio.it', { email: 'secondo@esempio.it', nome: 'Secondo', attivo: 1 }, { email: 'secondo@esempio.it', nome: 'Secondo', attivo: false }), ['Può entrare: sì → no'], 'secondo@esempio.it');
   prova('accesso: niente righe', await voce('accesso', '', null, null, 'È entrato'), [], '');
   prova('un prima che non si legge: niente righe, si apre lo stesso', await voce('configuratore', 'prezzi', '{rotto', '{rotto'), [], 'Prezzi');
@@ -442,8 +445,10 @@ function etichetteUguali() {
     const [iProva, iIncassato] = [colonne.indexOf('Prova'), colonne.indexOf('Incassato')];
     const righeProva = righe.slice(1).map((x) => x.split(';')).filter((x) => x[iProva] === 'sì');
     controlla(`esporta: «Incassato» vuoto per le ${righeProva.length} prove`, righeProva.length >= 1 && righeProva.every((x) => x[iIncassato] === ''), righeProva.map((x) => x[iIncassato]).join(', '));
-    // «Mostra le prove»: spento, l'elenco, i numeri e l'esportazione sono senza; il browser se lo ricorda
-    controlla('«Mostra le prove»: acceso all\'inizio', await page.isChecked('.go-prove input[role=switch]'));
+    // «Anche gli ordini di prova»: spento, l'elenco, i numeri e l'esportazione sono senza; il browser se lo ricorda
+    // (la scritta dice che cosa aggiunge: in Vendite lo stesso interruttore dice «Solo ordini di prova»; revisione del 2026-12-09)
+    controlla('«Anche gli ordini di prova»: la scritta accanto all\'interruttore', (await page.textContent('.go-prove label.go-interruttore')).trim() === 'Anche gli ordini di prova' && await page.getByRole('switch', { name: 'Anche gli ordini di prova', exact: true }).count() === 1);
+    controlla('«Anche gli ordini di prova»: acceso all\'inizio', await page.isChecked('.go-prove input[role=switch]'));
     await tocca(page.locator('.go-prove label.go-interruttore'));
     await page.waitForFunction(() => /nascost/.test(document.querySelector('.go-prove__fuori')?.textContent || ''));
     const nascosti = await page.textContent('.go-prove__fuori');
@@ -708,6 +713,22 @@ function etichetteUguali() {
     const regO = (await prendi(page, 'registro?cosa=ordine')).x.voci || [];
     const tuttoReg = JSON.stringify([...regR, ...regO]);
     controlla('registro: niente nome del cliente né testo delle note', regR.some((v) => new RegExp(`^Richiesta n\\. ${richiesta?.id} `).test(v.frase)) && !tuttoReg.includes(caso.richiesta) && !/aspetta il listino|non<\/b> è HTML/.test(tuttoReg), regR.slice(0, 3).map((v) => v.frase).join(' | '));
+    {
+      // … e nemmeno nella voce aperta: il Riferimento è «Richiesta n. 13 (rivenditore)», come le frasi
+      await page.goto(`${BASE}/gestione/#/registro`);
+      await page.waitForSelector('.g-elenco__voce');
+      await tocca(page.locator('.g-filtro', { hasText: /^Richieste/ }));
+      await page.waitForFunction(() => document.querySelector('.g-filtro[aria-selected="true"]')?.textContent === 'Richieste'
+        && [...document.querySelectorAll('.g-elenco__voce')].length && [...document.querySelectorAll('.g-elenco__voce')].every((v) => /richiesta/i.test(v.textContent)));
+      await tocca(page.locator('.g-elenco__voce', { hasText: `Nota sulla richiesta n. ${richiesta?.id}` }).first());
+      await page.waitForSelector('dialog.g-finestra[open]');
+      await page.waitForFunction(() => /Riferimento/.test(document.querySelector('dialog.g-finestra[open]')?.textContent || ''));
+      const aperta = await page.textContent('dialog.g-finestra[open]');
+      const tipo = formato === 'computer' ? 'rivenditore' : 'presa misure';
+      controlla(`registro, la voce aperta della nota: «Riferimento: Richiesta n. ${richiesta?.id} (${tipo})», senza il nome`, aperta.includes(`RiferimentoRichiesta n. ${richiesta?.id} (${tipo})`) && !aperta.includes(caso.richiesta), aperta);
+      await tocca(page.locator('dialog.g-finestra[open] .g-x'));
+      await page.waitForSelector('dialog.g-finestra', { state: 'detached' });
+    }
 
     // ---------------------------------------------------------------- codici: niente spazi nel codice, mentre si scrive
     await page.goto(`${BASE}/gestione/#/codici`);
@@ -740,7 +761,8 @@ function etichetteUguali() {
     controlla('vendite: le prove contate a parte, mai insieme', api30.altre.ordini === prove30.adesso.ordini && prove30.altre.ordini === api30.adesso.ordini && prove30.adesso.ordini >= 1, `${api30.adesso.ordini} veri, ${prove30.adesso.ordini} di prova`);
     controlla('vendite: una colonna per giorno (30)', (await page.$$('.go-colonna')).length === 30);
     controlla('vendite: tessuti e colli più scelti, codici, richieste', (await page.$$('.go-classifica__voce')).length >= 3 && (await page.$$('.go-codici__voce')).length >= 1);
-    controlla('vendite: si dice che ci sono ordini di prova a parte', /ordin[ei] di prova/.test(await page.textContent('.go-numeri')));
+    controlla('vendite: si dice che ci sono ordini di prova a parte, con il nome dell\'interruttore', /ordin[ei] di prova \(.+\), contati a parte: «Solo ordini di prova»\./.test(await page.textContent('.go-numeri')), await page.textContent('.go-nota-piccola').catch(() => ''));
+    controlla('vendite: l\'interruttore dice «Solo ordini di prova»', (await page.textContent('label.go-interruttore')).trim() === 'Solo ordini di prova' && await page.getByRole('switch', { name: 'Solo ordini di prova', exact: true }).count() === 1);
     controlla('vendite: nessuna striscia di lato', await senzaStriscia(page));
     await tocca(page.locator('.g-filtro', { hasText: '7 giorni' }));
     await page.waitForFunction(() => document.querySelectorAll('.go-colonna').length === 7 || document.querySelector('.go-numeri .g-vuoto, .go-andamento ~ *, .go-nota-piccola'));
@@ -751,7 +773,7 @@ function etichetteUguali() {
     await tocca(page.locator('label.go-interruttore'));
     await page.waitForSelector('.go-avviso-prova');
     const cifreProva = await page.$$eval('.go-cifra__valore', (c) => c.map((x) => x.textContent));
-    controlla(`«Mostra le prove»: la fascia gialla e i numeri delle sole prove (${cifreProva[1]} ordini)`, Number(cifreProva[1]) === prove30.adesso.ordini && /Solo gli ordini di prova/.test(await page.textContent('.go-avviso-prova')));
+    controlla(`«Solo ordini di prova»: la fascia gialla e i numeri delle sole prove (${cifreProva[1]} ordini)`, Number(cifreProva[1]) === prove30.adesso.ordini && /Solo gli ordini di prova/.test(await page.textContent('.go-avviso-prova')));
     await tocca(page.locator('label.go-interruttore'));
     await page.waitForFunction(() => !document.querySelector('.go-avviso-prova'));
     controlla('spento: di nuovo i numeri veri', Number((await page.$$eval('.go-cifra__valore', (c) => c.map((x) => x.textContent)))[1]) === api30.adesso.ordini);

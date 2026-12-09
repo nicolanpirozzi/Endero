@@ -1,6 +1,6 @@
 // Backoffice, «Ordini» (proprietario, 2026-12-08: «visualizzare gli ordini»; quattro stati e un'email al cliente solo a
 // «Spedito», con il numero di spedizione, o a «Pronta da ritirare»). API in worker/gestione/ordini.mjs.
-//   #/ordini            l'elenco: i più nuovi in cima, filtri, ricerca, esporta in Excel, «Mostra le prove»
+//   #/ordini            l'elenco: i più nuovi in cima, filtri, ricerca, esporta in Excel, «Anche gli ordini di prova»
 //   #/ordini/<numero>   la scheda: a che punto è, il cliente, la taglia, le camicie, le misure, la consegna, gli importi, le note
 import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, conferma, finestra, avviso, errore, interruttore, data, euro, metti, ErroreApi, seguiModifiche } from '../kit.js';
 import { ICONE } from './icone.js';
@@ -34,7 +34,7 @@ async function mostraElenco(dove, { segnale }) {
   const fuori = h('p', { class: 'go-prove__fuori', 'aria-live': 'polite' });
   const prove = h('div', { class: 'go-prove' },
     h('label', { class: 'go-interruttore' },
-      interruttore(stato.prove, async (acceso) => { stato.prove = proveOrdini(acceso); da_capo(); }, 'Mostra le prove'), h('span', {}, 'Mostra le prove')),
+      interruttore(stato.prove, async (acceso) => { stato.prove = proveOrdini(acceso); da_capo(); }, 'Anche gli ordini di prova'), h('span', {}, 'Anche gli ordini di prova')),
     fuori);
   const corpo = h('div');
   const altro = h('div', { class: 'g-ancora' });

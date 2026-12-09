@@ -107,12 +107,13 @@ export function portaSuMisura(p, sito, { id = 'su-misura', gruppo = 'su-misura',
   const serie = (file, largo, doppio) => `${file} ${largo}w` + (doppio ? `, ${doppio} ${largo * 2}w` : '');
   const s = p.scelte;
   // un riquadro, in quattro righe allineate con quelle del riquadro accanto (subgrid): l'ornamento, in grande il
-  // numero (o il ricamo), il nome, una riga. Senza numero restano il nome e la riga
+  // numero (o il ricamo), il nome, una riga. Senza numero restano il nome e la riga; senza riga (dal backoffice: la
+  // riga dei colli che nomina un collo spento, worker/gestione/applica-configuratore.mjs) il numero e il nome
   const riquadro = (classe, { numero = '', prima = '', ornamento = '', grande = '', nome, dettaglio }) => `<li class="personalizza__riquadro personalizza__riquadro--${classe}">
             <span class="personalizza__ornamento" aria-hidden="true">${ornamento}</span>
             <span class="personalizza__grande">${grande}${numero ? `${prima ? `<span class="personalizza__prima">${t(prima)}</span> ` : ''}<span class="personalizza__numero">${esc(numero)}</span>` : ''}</span>
-            <span class="personalizza__nome">${t(nome)}</span>
-            <span class="personalizza__dettaglio">${t(dettaglio)}</span>
+            <span class="personalizza__nome">${t(nome)}</span>${dettaglio ? `
+            <span class="personalizza__dettaglio">${t(dettaglio)}</span>` : ''}
           </li>`;
   // il colletto disegnato a filo, per il riquadro dei colli
   // il colletto disegnato a filo, per il riquadro dei colli (alto come i campioni)

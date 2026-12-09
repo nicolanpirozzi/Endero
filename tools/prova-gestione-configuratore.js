@@ -271,6 +271,28 @@ function riservatoBanco(valore) {
     controlla('… il Worker rifiuta il taschino scelto da una pagina vecchia', o.stato === 422 && !!o.x.errori?.taschino, JSON.stringify(o.x));
     o = await ordine(page, { taschino: undefined });
     controlla('… e accetta l\'ordine senza taschino', o.x.ok === true, JSON.stringify(o.x));
+    {
+      // la scheda del su misura in pagina iniziale: il numero dei colli segue, e la riga sotto («Dal francese al coreano»)
+      // sparisce se nomina un collo spento (revisione dal telefono del 2026-12-09); un collo che non nomina la lascia
+      const riquadroColli = (x) => ((x.match(/personalizza__riquadro--colli">([\s\S]*?)<\/li>/) || [])[1] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const riga = (await pagina(page, '/')).match(/personalizza__riquadro--colli">[\s\S]*?personalizza__dettaglio">([^<]*)</)?.[1] || '';
+      controlla(`pagina iniziale: «${riquadroColli(await pagina(page, '/'))}»`, /^9 colli /.test(riquadroColli(await pagina(page, '/'))) && /francese/i.test(riga) && /coreano/i.test(riga));
+      const collo = (nome) => page.getByRole('switch', { name: `Collo ${nome}`, exact: true });
+      await premi(collo('Diplomatico'), tel);
+      await avviso(page, /Collo Diplomatico: spento/);
+      let home = await paginaCon(page, '/', (x) => /^8 colli/.test(riquadroColli(x)));
+      controlla(`spento «Diplomatico» (non nominato): «${riquadroColli(home.html)}», la riga resta`, home.ok && riquadroColli(home.html) === `8 colli ${riga}`);
+      await premi(collo('Coreano'), tel);
+      await avviso(page, /Collo Coreano: spento/);
+      home = await paginaCon(page, '/', (x) => /^7 colli/.test(riquadroColli(x)));
+      controlla(`spento anche «Coreano»: «${riquadroColli(home.html)}», la riga non c'è più`, home.ok && riquadroColli(home.html) === '7 colli' && !/personalizza__riquadro--colli">[\s\S]*?personalizza__dettaglio[\s\S]*?<\/li>/.test(home.html.match(/personalizza__riquadro--colli">[\s\S]*?<\/li>/)?.[0] || ''));
+      await premi(collo('Coreano'), tel);
+      await avviso(page, /Collo Coreano: acceso/);
+      await premi(collo('Diplomatico'), tel);
+      await avviso(page, /Collo Diplomatico: acceso/);
+      home = await paginaCon(page, '/', (x) => /^9 colli/.test(riquadroColli(x)));
+      controlla('riaccesi: di nuovo «9 colli» con la riga', home.ok && riquadroColli(home.html) === `9 colli ${riga}`, riquadroColli(home.html));
+    }
     // l'ultimo collo acceso non si spegne
     for (const c of sc.colli.slice(1)) await apiG(page, 'configuratore/scelte', 'PATCH', { collo: c.id, acceso: false });
     await page.reload();
@@ -373,6 +395,29 @@ function riservatoBanco(valore) {
     await page.waitForTimeout(300);
     controlla('nome vuoto: «Da riempire.»', /Da riempire/.test(await erroreDi(page, 'Nome')));
     await scrivi(page, 'Nome', 'Promo Natale', tel);
+    {
+      // la frase corta: con la barra accesa serve (sul telefono quella intera non ci sta e si leggeva tagliata a metà
+      // parola), e sotto «Così la barra:» c'è anche la riga del telefono (revisione dal telefono del 2026-12-09)
+      const aiuto = await campoDi(page, 'Frase corta sul telefono').locator('.g-campo__aiuto').textContent();
+      controlla(`frase corta: l'aiuto «${aiuto}»`, aiuto === 'Si legge sul telefono, al posto della frase.');
+      const rigaTel = () => page.$eval('.gc-barra--telefono', (b) => {
+        const f = b.querySelector('.gc-barra__breve');
+        const r = b.getBoundingClientRect();
+        return { parti: [...b.children].filter((x) => getComputedStyle(x).display !== 'none').map((x) => x.textContent), larga: r.width, alta: r.height, tagliata: f.scrollWidth > f.clientWidth + 1, dentro: [...b.children].every((x) => x.getBoundingClientRect().right <= r.right + 0.5) };
+      });
+      controlla('anteprima: «Così la barra:» e «Sul telefono:»', (await page.$$eval('.gc-anteprima .gc-frase', (p) => p.map((x) => x.textContent))).join('|') === 'Così la barra:|Sul telefono:');
+      let riga = await rigaTel();
+      controlla(`la riga del telefono: «${riga.parti.join(' · ')}», al più 360 punti, una riga, la frase intera`, riga.parti.join('|') === '−25%|su 5 camicie|Configura' && riga.larga <= 360 && riga.alta < 48 && !riga.tagliata && riga.dentro, JSON.stringify(riga));
+      await scrivi(page, 'Frase corta sul telefono', '', tel);
+      riga = await rigaTel();
+      controlla('frase corta vuota: la riga del telefono mostra la frase intera con i puntini, come il sito', riga.parti[1] === (await casella(page, 'Frase').inputValue()) && riga.tagliata && riga.dentro && riga.alta < 48, JSON.stringify(riga));
+      await premi(salva(page), tel);
+      await page.waitForTimeout(400);
+      const sotto = await erroreDi(page, 'Frase corta sul telefono');
+      controlla(`frase corta vuota con la barra accesa, Salva: «${sotto}», niente conferma`, sotto === 'Da riempire: sul telefono la frase intera non ci sta.' && !(await finestra(page).count()));
+      await scrivi(page, 'Frase corta sul telefono', 'su 5 camicie', tel);
+      controlla('riscritta: l\'avviso sotto la casella sparisce', !(await erroreDi(page, 'Frase corta sul telefono')));
+    }
     await scrivi(page, 'Sconto (%)', '95', tel);
     await premi(salva(page), tel);
     await page.waitForTimeout(500);
@@ -436,10 +481,13 @@ function riservatoBanco(valore) {
     await apiG(page, 'configuratore/prezzi', 'PUT', Object.fromEntries(Object.entries(pr.predefiniti).map(([k, v]) => [k, euro.has(k) ? v / 100 : v])));
     const natale = { attiva: true, nome: 'Promo Natale', da: 5, sconto: 30, dal: '', al: '2027-01-06', barra: true,
       etichetta: 'Promo Natale', testo: 'Ordina 5 camicie ed ottieni il 30% di sconto!', breve: 'su 5 camicie', scadenza: 'Fino al 6 gennaio', invito: 'Configura le tue camicie', invito_breve: 'Configura' };
-    // la frase breve lasciata vuota resta vuota, e il telefono mostra la frase intera (revisione del 2026-12-09)
-    await apiG(page, 'configuratore/promo', 'PUT', { ...natale, breve: '' });
-    controlla('frase breve vuota: resta vuota', (await apiG(page, 'configuratore/promo')).promo?.breve === '');
-    controlla('… e la barra del telefono mostra la frase intera', (await paginaCon(page, '/', (x) => x.includes('promo__frase-breve" aria-hidden="true">Ordina 5 camicie ed ottieni il 30% di sconto!<'))).ok);
+    // la frase breve: con la barra accesa il Worker non la lascia vuota (sul telefono la frase intera non ci sta), con
+    // la barra spenta sì, e resta vuota (revisione dal telefono del 2026-12-09)
+    const senzaBreve = await apiG(page, 'configuratore/promo', 'PUT', { ...natale, breve: '' });
+    controlla(`frase breve vuota con la barra accesa: il Worker dice «${senzaBreve.errore}»`, senzaBreve.ok === false && senzaBreve.campo === 'breve' && senzaBreve.errore === 'Da riempire: sul telefono la frase intera non ci sta.', JSON.stringify(senzaBreve));
+    controlla('… e non salva', (await apiG(page, 'configuratore/promo')).promo?.breve !== '');
+    await apiG(page, 'configuratore/promo', 'PUT', { ...natale, barra: false, breve: '' });
+    controlla('con la barra spenta la frase breve si lascia vuota, e resta vuota', (await apiG(page, 'configuratore/promo')).promo?.breve === '');
     await apiG(page, 'configuratore/promo', 'PUT', natale);
     o = await ordine(page, { quantita: '5' });
     controlla('rimesso com\'era: 5 camicie da 80 € con la Promo Natale = 280 €', o.x.ok && o.x.totale === 28000, JSON.stringify(o.x));
