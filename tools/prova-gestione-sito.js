@@ -445,8 +445,14 @@ const riga = (page, id) => page.locator(`.g-testo[data-testo="${id}"]`);
 const breve = (s, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** Tocca la riga di un testo e aspetta la sua finestra. */
 async function apriTesto(page, id, telefono) {
-  await riga(page, id).scrollIntoViewIfNeeded();
-  await premi(riga(page, id), telefono);
+  // (dopo un salvataggio la pagina rilegge i testi e rifà le righe: una riga presa un attimo prima può sparire)
+  for (let i = 0; ; i++) {
+    try {
+      await riga(page, id).scrollIntoViewIfNeeded();
+      await premi(riga(page, id), telefono);
+      break;
+    } catch (e) { if (i >= 2 || !/not attached|detached/i.test(String(e?.message))) throw e; await page.waitForTimeout(300); }
+  }
   await finestra(page).waitFor();
   return finestra(page);
 }
@@ -530,6 +536,7 @@ async function proveTesti(page, telefono) {
   controlla('… «Resta»: la finestra resta, con il testo di partenza nella casella', await f.isVisible() && (await f.locator('textarea').inputValue()) === partenza);
   await premi(f.locator('button[type=submit]'), telefono);
   await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  await riga(page, t.id).locator('.g-pillola', { hasText: 'Cambiato' }).waitFor({ state: 'detached', timeout: 4000 }).catch(() => {});
   f = await apriTesto(page, sotto.id, telefono);
   await premi(f.getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
   await premi(f.locator('button[type=submit]'), telefono);
