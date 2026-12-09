@@ -5,6 +5,10 @@
 // Dalla revisione d'uso del 2026-12-09: un PNG trasparente non diventa nero, un prodotto nuovo nasce spento («Pronto?»),
 // spegnere ciò che è sul sito si conferma (prodotto e categoria), «Sul sito» scritto accanto agli interruttori, niente
 // indirizzi sotto le categorie, titoli in una casella che va a capo, «Niente da salvare» se non si è cambiato niente.
+// Dalla seconda verifica dello stesso giorno: aggiungere, spostare o togliere una foto non cancella ciò che è scritto nei
+// Dati (e uscendo si chiede); «Niente da salvare» con uno spazio in più non chiede più niente uscendo; dopo «Accendi»
+// nessuna domanda se non c'è niente da salvare; «Togli» nella finestra della categoria prima chiede; sotto una PNG il
+// ritaglio mostra il fondo chiaro con cui si salva; l'indirizzo nuovo non taglia una parola; «nascosta» nel registro.
 //
 //   BANCO=<cartella> node tools/gestione-banco.mjs 8792 --nuovo        (in un altro terminale, dopo il build)
 //   BANCO=<cartella> node tools/prova-gestione-catalogo.js http://127.0.0.1:8792
@@ -138,6 +142,28 @@ async function striscia(page, x0, y0, x1, y1, passi = 10) {
 const spostamento = (page) => page.$eval('.c-ritaglio__foto', (i) => i.style.transform);
 const foto = (page, nome) => page.screenshot({ path: join(CARTELLA, `catalogo-${nome}.png`) });
 const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.locator('label', { hasText: etichetta }) }).first();
+/** È aperta la domanda «Hai modifiche non salvate. Uscire senza salvare?»? */
+const chiedeUscire = (page) => page.evaluate(() => [...document.querySelectorAll('dialog[open]')].some((d) => /modifiche non salvate/.test(d.textContent)));
+/** Scrive in fondo a una casella con la tastiera, come una persona (prima un clic o un tocco sulla casella). */
+async function scriviInFondo(page, loc, testo, tocco = false) {
+  if (tocco) await loc.tap(); else await loc.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(testo);
+}
+/** Il colore [r, g, b] di un punto dello schermo, da una schermata di un punto. */
+async function puntoSchermo(page, x, y) {
+  const png = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
+  return page.evaluate(async (b64) => {
+    const i = new Image();
+    i.src = `data:image/png;base64,${b64}`;
+    await i.decode();
+    const c = document.createElement('canvas');
+    c.width = i.naturalWidth; c.height = i.naturalHeight;
+    const g = c.getContext('2d');
+    g.drawImage(i, 0, 0);
+    return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  }, png.toString('base64'));
+}
 
 (async () => {
   const browser = await chromium.launch();
@@ -263,6 +289,16 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await page.click(salva);
     controlla('Salva senza cambi: «Niente da salvare»', Boolean(await aspettaAvviso(page, /Niente da salvare/, 5000)));
     controlla('… nessuna voce nuova nel registro', ((await api('GET', 'registro?cosa=prodotto')).json.voci?.filter((v) => v.rif === id).length || 0) === registroPrima + 1);
+    // uno spazio in fondo alla descrizione: il Worker lo toglie e dice che non c'è niente da salvare; uscendo non si chiede
+    await scriviInFondo(page, campo(page, 'Descrizione').locator('textarea'), ' ');
+    await page.click(salva);
+    controlla('uno spazio in fondo alla descrizione, Salva: «Niente da salvare»', Boolean(await aspettaAvviso(page, /Niente da salvare/, 5000)));
+    await page.click('.g-menu a[href="#/ordini"]');
+    await page.waitForTimeout(600);
+    controlla('… poi «Ordini»: nessuna domanda «Uscire senza salvare?»', !(await chiedeUscire(page)) && /#\/ordini/.test(page.url()));
+    if (await chiedeUscire(page)) await page.click('.g-dialogo button[value=si]');
+    await page.goto(`${BASE}/gestione/#/prodotti/${id}`);
+    await page.waitForSelector('.g-scheda .g-modulo');
 
     // ---------------------------------------------------------------- nascosto e di nuovo sul sito
     await campo(page, 'Sul sito').locator('input').click();
@@ -320,7 +356,11 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     const l2 = await api('POST', 'catalogo/prodotti', { data: { titolo: lungo120, categoria: 'maglieria' } });
     controlla(`titolo di ${lungo120.length} caratteri: il prodotto si crea, due volte con due indirizzi (${l1.json.id} · ${l2.json.id})`,
       lungo120.length === 120 && l1.stato === 201 && l2.stato === 201 && Boolean(l1.json.id) && l2.json.id === `${l1.json.id}-2`, `${l1.stato} ${l2.stato}`);
-    for (const x of [l1, l2]) if (x.json.id) await api('DELETE', `catalogo/prodotti/${x.json.id}`, { data: {} });
+    // (l'indirizzo si taglia all'ultimo trattino: nessuna parola resta a metà; revisione del 2026-12-09)
+    const giacca = await api('POST', 'catalogo/prodotti', { data: { titolo: 'Giacca doppiopetto in lana fredda blu notte con revers a lancia e bottoni in corno naturale, foderata in cupro', categoria: 'maglieria' } });
+    controlla(`titolo lungo: l'indirizzo finisce con una parola intera (${giacca.json.id} · ${l1.json.id})`,
+      giacca.json.id === 'giacca-doppiopetto-in-lana-fredda-blu-notte-con' && l1.json.id === 'camicia-di-prova-in-popeline-di-cotone-a-righe');
+    for (const x of [l1, l2, giacca]) if (x.json.id) await api('DELETE', `catalogo/prodotti/${x.json.id}`, { data: {} });
     controlla('titolo lungo: tolti tutti e due', !(await api('GET', 'catalogo')).json.prodotti.some((p) => p.id === l1.json.id || p.id === l2.json.id));
 
     // file sbagliati
@@ -377,6 +417,9 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('«Accendi «Sul sito»»: la testa dice «Sul sito», l\'interruttore dei dati è acceso', Boolean(await aspetta(async () => await page.isVisible('.g-testa .c-vedi'), 5000)) && await campo(page, 'Sul sito').locator('input').isChecked());
     controlla('… e i dati scritti e non salvati restano', (await campo(page, 'Taglie').locator('input').inputValue()) === 'M, L');
     await campo(page, 'Taglie').locator('input').fill('');
+    // (le foto non rifanno la schermata: il titolo scritto e non salvato resta dopo aggiungere, spostare e togliere)
+    const titoloDati = campo(page, 'Titolo').locator('textarea');
+    await scriviInFondo(page, titoloDati, ' SCRITTO');
     s = await aspetta(async () => { const x = await sito(page, `/collezione/maglieria/${nuovo}/`); return x.stato === 200 ? x : null; });
     controlla('sito: acceso, il prodotto nuovo ha la sua pagina', Boolean(s) && titoloH1(s.html) === 'Camicia di prova a righe');
     const src = (s?.html.match(new RegExp(`src="(/foto/collezione/${foto1}-v-\\d+\\.(?:webp|jpg))"`)) || [])[1];
@@ -396,16 +439,22 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await page.setInputFiles('.c-foto__scegli input[type=file]', { name: 'scontornata.png', mimeType: 'image/png', buffer: await immagine(page, 1800, 1200, 'image/png', '#7a2d1c', true) });
     await page.waitForSelector('.c-ritaglio');
     await page.waitForTimeout(300);
+    // (nel ritaglio, dove la PNG è vuota, il fondo che si vede: in alto a sinistra, lontano dalle righe dei terzi)
+    const cornice = await page.locator('.c-ritaglio').boundingBox();
+    const nelRitaglio = await puntoSchermo(page, cornice.x + cornice.width * 0.15, cornice.y + cornice.height * 0.15);
     await page.click('.g-finestra button:has-text("Usa questa foto")');
     await aspettaAvviso(page, /Foto aggiunta/, 30000);
     await aspetta(async () => (await page.$$eval('.c-foto__voce', (x) => x.length)) === 2, 6000);
+    controlla('foto aggiunta: il titolo scritto e non salvato resta', (await titoloDati.inputValue()) === 'Camicia di prova a righe SCRITTO', await titoloDati.inputValue());
     dettaglio = (await api('GET', `catalogo/prodotti/${nuovo}`)).json;
     const foto2 = dettaglio.foto[1]?.nome;
     controlla('seconda foto: aggiunta in fondo', dettaglio.foto.length === 2 && foto2 !== foto1);
     const angolo = await puntoDi(page, (await sito(page, `/foto/collezione/${foto2}-v-400.webp`)).stato === 200 ? `/foto/collezione/${foto2}-v-400.webp` : `/foto/collezione/${foto2}-v-400.jpg`, 3, 3);
     controlla(`PNG trasparente: dove era vuoto il fondo è chiaro, non nero (${angolo.join(',')})`, angolo.slice(0, 3).every((v) => v > 235));
+    controlla(`PNG trasparente: nel ritaglio si vede lo stesso fondo chiaro con cui si salva (${nelRitaglio.join(',')})`, nelRitaglio.every((v, i) => Math.abs(v - angolo[i]) <= 6));
     await page.click('.c-foto__voce >> nth=1 >> .c-freccia[aria-label$="sposta prima"]');
     await aspettaAvviso(page, /Nuova foto del lookbook/);
+    controlla('foto spostata: il titolo scritto resta', (await titoloDati.inputValue()) === 'Camicia di prova a righe SCRITTO');
     s = await aspetta(async () => { const x = await sito(page, '/collezione/maglieria/'); return lookDi(x.html).at(-1) === foto2 ? x : null; });
     controlla('sito: la foto spostata prima è quella del lookbook', Boolean(s));
     await page.waitForSelector('.c-foto__voce >> nth=1');
@@ -416,9 +465,25 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await aspetta(async () => (await page.$$eval('.c-foto__voce', (x) => x.length)) === 1, 6000);
     controlla('togliere una foto: resta l\'altra', (await api('GET', `catalogo/prodotti/${nuovo}`)).json.foto.map((f) => f.nome).join() === foto2);
     controlla('la foto tolta non si scarica più', await aspetta(async () => (await sito(page, `/foto/collezione/${foto1}-v-400.webp`)).stato === 404, 4000));
+    controlla('foto tolta: il titolo scritto resta', (await titoloDati.inputValue()) === 'Camicia di prova a righe SCRITTO');
+    // uscendo con il titolo non salvato si chiede; «Resta» lascia tutto com'è
+    await page.click('.g-menu a[href="#/ordini"]');
+    await page.waitForTimeout(600);
+    const chiede = await chiedeUscire(page);
+    controlla('… uscendo con il titolo non salvato: «Uscire senza salvare?»', chiede);
+    // (senza la domanda si è già usciti: si torna al prodotto, così la prova va avanti)
+    if (chiede) await page.click('.g-dialogo button[value=no]'); else await page.goto(`${BASE}/gestione/#/prodotti/${nuovo}`);
+    await page.waitForSelector('.g-scheda .g-modulo');
+    await page.waitForTimeout(400);
+    controlla('… «Resta»: sul prodotto, con il titolo scritto', /#\/prodotti\//.test(page.url()) && (await titoloDati.inputValue()) === 'Camicia di prova a righe SCRITTO');
+    // rimesso com'era (anche le taglie, toccate prima di «Accendi»): andando via nessuna domanda
+    await titoloDati.fill('Camicia di prova a righe');
 
     // ---------------------------------------------------------------- categorie
     await page.goto(`${BASE}/gestione/#/prodotti/categorie`);
+    await page.waitForTimeout(500);
+    controlla('… titolo e taglie rimessi com\'erano, dopo «Accendi» e le foto: alle categorie senza domande', !(await chiedeUscire(page)));
+    if (await chiedeUscire(page)) await page.click('.g-dialogo button[value=si]');
     await page.waitForSelector('.c-riga');
     await foto(page, 'categorie-computer');
     controlla('categorie: le quattro di partenza', await page.$$eval('.c-riga', (x) => x.length) === 4);
@@ -438,8 +503,13 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('categoria: «Titolo della pagina» in una casella che si legge intera', tc.tag === 'TEXTAREA' && tc.intera);
     await page.click('.g-finestra button[type=submit]');
     controlla('categoria: Salva senza cambi, «Niente da salvare»', Boolean(await aspettaAvviso(page, /Niente da salvare/, 5000)));
+    // uno spazio in fondo al testo della pagina: «Niente da salvare», e poi «Togli» non chiede «Uscire senza salvare?»
+    await scriviInFondo(page, page.locator('.g-finestra .g-campo', { hasText: 'Testo della pagina' }).locator('textarea'), ' ');
+    await page.click('.g-finestra button[type=submit]');
+    controlla('categoria: uno spazio in fondo al testo, Salva: «Niente da salvare»', Boolean(await aspettaAvviso(page, /Niente da salvare/, 5000)));
     await page.click('.g-finestra button:has-text("Togli")');
     await page.waitForSelector('.g-dialogo');
+    controlla('… poi «Togli»: nessuna domanda «Uscire senza salvare?»', !(await chiedeUscire(page)));
     controlla('togliere una categoria vuota: «È vuota: nessuno la vede sul sito.»', /È vuota: nessuno la vede sul sito\./.test(await page.textContent('.g-dialogo')));
     await page.click('.g-dialogo button[value=no]');
     await page.waitForTimeout(300);
@@ -503,6 +573,10 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await page.locator('.g-elenco__voce', { hasText: 'Giacche e cappotti' }).locator('.g-interruttore').click();
     await aspettaAvviso(page, /Sul sito/);
     controlla('categoria di nuovo sul sito, senza domande', !(await page.$('.g-dialogo')) && Boolean(await aspetta(async () => (await sito(page, '/collezione/giacche-e-cappotti/')).stato === 200)));
+    const regCat = ((await api('GET', 'registro?cosa=categoria')).json.voci || []).filter((v) => v.rif === 'giacche-e-cappotti').slice(0, 2).map((v) => v.frase);
+    controlla(`registro: la categoria è «nascosta», poi «di nuovo sul sito» (${regCat.join(' | ')})`, regCat[0] === 'Categoria «Giacche e cappotti»: di nuovo sul sito' && regCat[1] === 'Categoria «Giacche e cappotti»: nascosta');
+    const regProd = ((await api('GET', 'registro?cosa=prodotto')).json.voci || []).filter((v) => v.rif === id).map((v) => v.frase);
+    controlla(`registro: il prodotto resta «nascosto» (${regProd.find((f) => /nascost/.test(f))})`, regProd.some((f) => /: nascosto$/.test(f)));
     // dalla finestra della categoria: spegnere «Sul sito» e Salva chiede conferma; «Annulla» non salva
     await page.click('.c-riga__apri:has-text("Camicie")');
     await page.waitForSelector('.g-finestra .g-modulo');
@@ -516,10 +590,25 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
       && await page.isVisible('.g-finestra') && await page.locator('.g-finestra .g-campo', { hasText: 'Sul sito' }).locator('input').isChecked());
     await page.click('.g-finestra .g-x');
     await page.waitForSelector('.g-finestra', { state: 'detached' });
-    // togliere una categoria con dentro un prodotto: si sceglie dove spostarlo
+    // togliere una categoria con dentro un prodotto: si sceglie dove spostarlo. Con una frase scritta e non salvata,
+    // «Togli» prima chiede come la X: «Resta» la tiene, «Esci» va avanti
     await page.click('.c-riga__apri:has-text("Camicie")');
     await page.waitForSelector('.g-finestra .g-modulo');
+    const testoCat = page.locator('.g-finestra .g-campo', { hasText: 'Testo della pagina' }).locator('textarea');
+    await scriviInFondo(page, testoCat, ' Una frase non salvata.');
     await page.click('.g-finestra button:has-text("Togli")');
+    await page.waitForTimeout(400);
+    const chiedeTogli = await chiedeUscire(page);
+    controlla('categoria: frase scritta, «Togli»: prima «Uscire senza salvare?»', chiedeTogli && !(await page.$('.g-finestra select')));
+    // (senza la domanda la finestra è già passata a «Togli «Camicie»»: la prova va avanti da lì)
+    if (chiedeTogli) {
+      await page.click('.g-dialogo button[value=no]');
+      await page.waitForTimeout(400);
+      controlla('… «Resta»: la finestra resta, con la frase', /Una frase non salvata\.$/.test(await testoCat.inputValue()));
+      await page.click('.g-finestra button:has-text("Togli")');
+      await page.waitForSelector('.g-dialogo');
+      await page.click('.g-dialogo button[value=si]');
+    }
     await page.waitForSelector('.g-finestra select');
     controlla('togliere una categoria piena: chiede dove spostare i prodotti', /Dove li spostiamo/.test(await page.textContent('.g-finestra:has(select)')));
     await page.locator('.g-finestra select').selectOption('felpe');
@@ -611,6 +700,7 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await page.setInputFiles('.c-foto__scegli input[type=file]', { name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: await immagine(page, 1600, 1200, 'image/jpeg', '#1d3f2a') });
     await page.waitForSelector('.c-ritaglio');
     await page.waitForTimeout(400);
+    controlla('telefono: il ritaglio ha sotto il fondo chiaro con cui si salva', (await page.$eval('.c-ritaglio', (q) => getComputedStyle(q).backgroundColor)) === 'rgb(250, 249, 247)');
     const finestra = await page.locator('.g-finestra').boundingBox();
     const alto = page.viewportSize().height;
     controlla('telefono: il ritaglio sale dal basso, a tutta larghezza', Math.round(finestra.width) === 390 && Math.abs(finestra.y + finestra.height - alto) <= 1, JSON.stringify(finestra));
@@ -633,10 +723,46 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('sito: la foto dal telefono è nella pagina del prodotto', Boolean(s));
     await foto(page, 'prodotto-telefono');
     controlla('telefono: nessuna striscia di lato', await larghezzaPagina(page));
-    // le categorie dal telefono
-    await page.goto(`${BASE}/gestione/#/prodotti/categorie`);
+    // (la foto non ha rifatto la schermata: il titolo lungo scritto prima, non salvato, è ancora lì; uscendo si chiede)
+    controlla('telefono: dopo «Foto aggiunta» il titolo scritto e non salvato resta', /un titolo lungo che sul telefono va a capo/.test(await page.locator('.g-campo', { hasText: 'Titolo' }).locator('textarea').inputValue()));
+    await page.locator('.g-barra__voce[data-sezione="prodotti"]').tap();
+    await page.waitForTimeout(600);
+    controlla('telefono: «Prodotti» con il titolo non salvato: «Uscire senza salvare?»', await chiedeUscire(page));
+    await page.locator('.g-dialogo button[value=si]').tap();
     await page.waitForSelector('.c-riga');
+    controlla('telefono: «Esci»: il titolo non è stato salvato', !/titolo lungo/.test((await api('GET', `catalogo/prodotti/${idFelpa}`)).json.prodotto?.titolo || ''));
+    // le categorie dal telefono
+    await page.locator('.g-testa__tasti button:has-text("Categorie")').tap();
+    await page.waitForSelector('.c-riga__apri:has-text("Abiti")');
     controlla('telefono: le categorie, senza strisce di lato', await page.$$eval('.c-riga', (x) => x.length) === 4 && await larghezzaPagina(page));
+    // una categoria con il dito: uno spazio in fondo al testo e Salva («Niente da salvare»), poi la X non chiede niente
+    const apriCategoria = async () => {
+      await page.locator('.c-riga__apri', { hasText: 'Abiti' }).tap();
+      await page.waitForSelector('dialog.g-finestra[open] .g-modulo');
+      await page.waitForTimeout(400);
+      return page.locator('dialog.g-finestra[open] .g-campo', { hasText: 'Testo della pagina' }).locator('textarea');
+    };
+    let testo = await apriCategoria();
+    await scriviInFondo(page, testo, ' ', true);
+    await page.locator('dialog.g-finestra[open] button[type=submit]').tap();
+    controlla('telefono: categoria, uno spazio in fondo al testo: «Niente da salvare»', Boolean(await aspettaAvviso(page, /Niente da salvare/, 5000)));
+    await page.locator('dialog.g-finestra[open] .g-x').tap();
+    await page.waitForTimeout(600);
+    controlla('… la X chiude senza chiedere', !(await chiedeUscire(page)) && !(await page.$('dialog.g-finestra[open]')));
+    // una frase scritta, poi «Togli»: prima la domanda; «Resta» tiene la frase
+    testo = await apriCategoria();
+    await scriviInFondo(page, testo, ' Frase dal telefono.', true);
+    await page.locator('dialog.g-finestra[open]').getByRole('button', { name: 'Togli', exact: true }).tap();
+    await page.waitForTimeout(600);
+    controlla('telefono: categoria, frase scritta e «Togli»: prima «Uscire senza salvare?»', await chiedeUscire(page));
+    await page.locator('.g-dialogo button[value=no]').tap();
+    await page.waitForTimeout(500);
+    controlla('… «Resta»: la finestra resta, con la frase', /Frase dal telefono\.$/.test(await testo.inputValue()) && !(await page.$('dialog.g-finestra[open] select')));
+    await page.locator('dialog.g-finestra[open] .g-x').tap();
+    await page.waitForSelector('.g-dialogo');
+    await page.locator('.g-dialogo button[value=si]').tap();
+    await page.waitForTimeout(600);
+    controlla('… la X e «Esci»: chiusa, la categoria c\'è ancora con il testo di prima', !(await page.$('dialog.g-finestra[open]')) && !/Frase dal telefono/.test((await api('GET', 'catalogo')).json.categorie.find((c) => c.nome === 'Abiti')?.descrizione || '') && await page.$$eval('.c-riga', (x) => x.length) === 4);
     controlla('nessun errore nella console', !errori.length, errori.join(' | ').slice(0, 400));
     await contesto.close();
   }

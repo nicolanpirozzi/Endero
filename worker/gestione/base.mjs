@@ -46,9 +46,16 @@ export function centesimi(v, { max = 1e7 } = {}) {
   const c = Math.round(Number(s) * 100);
   return c <= max ? c : null;
 }
-/** Un identificativo da indirizzo: minuscole, cifre e trattini («Giacca blu» → «giacca-blu»). */
+/**
+ * Un identificativo da indirizzo: minuscole, cifre e trattini («Giacca blu» → «giacca-blu»). Se è più lungo di `max`
+ * si taglia all'ultimo trattino, così nessuna parola resta a metà («…-con-revers» → «…-con», non «…-con-re»); a metà
+ * parola solo se prima dell'ultimo trattino resterebbe meno di metà (revisione del 2026-12-09).
+ */
 export function slug(v, max = 60) {
-  return String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '');
+  const s = String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length <= max) return s;
+  const trattino = s.lastIndexOf('-', max);
+  return (trattino >= max / 2 ? s.slice(0, trattino) : s.slice(0, max)).replace(/-+$/, '');
 }
 
 /** SHA-256 in esadecimale. */
