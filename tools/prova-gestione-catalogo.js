@@ -2,6 +2,9 @@
 // con gesti veri, su computer (1366 × 800) e su iPhone 14: elenco, filtri, ricerca, un prodotto (dati, foto caricate,
 // ritagliate e compresse nel browser), categorie; i casi sbagliati (campo vuoto, numero assurdo, doppio clic su Salva,
 // file che non è una foto, foto troppo piccola) e che il sito pubblico, servito dal banco, cambi dopo «Salva».
+// Dalla revisione d'uso del 2026-12-09: un PNG trasparente non diventa nero, un prodotto nuovo nasce spento («Pronto?»),
+// spegnere ciò che è sul sito si conferma (prodotto e categoria), «Sul sito» scritto accanto agli interruttori, niente
+// indirizzi sotto le categorie, titoli in una casella che va a capo, «Niente da salvare» se non si è cambiato niente.
 //
 //   BANCO=<cartella> node tools/gestione-banco.mjs 8792 --nuovo        (in un altro terminale, dopo il build)
 //   BANCO=<cartella> node tools/prova-gestione-catalogo.js http://127.0.0.1:8792
@@ -82,19 +85,34 @@ async function aspettaAvviso(page, re, ms = 15000) {
   return trovato;
 }
 /** Un'immagine fatta con una tela del browser (sfumatura e una scritta), nel formato chiesto. */
-async function immagine(page, w, h, tipo = 'image/jpeg', colore = '#28406e') {
-  const b64 = await page.evaluate(([w, h, tipo, colore]) => {
+async function immagine(page, w, h, tipo = 'image/jpeg', colore = '#28406e', trasparente = false) {
+  const b64 = await page.evaluate(([w, h, tipo, colore, trasparente]) => {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const g = c.getContext('2d');
     const s = g.createLinearGradient(0, 0, w, h);
     s.addColorStop(0, colore); s.addColorStop(1, '#f1e6d2');
-    g.fillStyle = s; g.fillRect(0, 0, w, h);
+    g.fillStyle = s;
+    // (trasparente: solo un riquadro al centro, il resto vuoto, come un capo scontornato)
+    if (trasparente) g.fillRect(w * 0.4, h * 0.3, w * 0.2, h * 0.4); else g.fillRect(0, 0, w, h);
     g.fillStyle = '#fff'; g.font = `${Math.round(h / 8)}px sans-serif`; g.fillText('PROVA', w * 0.1, h * 0.5);
     return c.toDataURL(tipo, 0.9).split(',')[1];
-  }, [w, h, tipo, colore]);
+  }, [w, h, tipo, colore, trasparente]);
   return Buffer.from(b64, 'base64');
 }
+/** Il colore [r, g, b, a] di un punto di un'immagine del sito, letto dal browser. */
+const puntoDi = (page, indirizzo, x, y) => page.evaluate(async ([indirizzo, x, y]) => {
+  const i = new Image();
+  i.src = indirizzo;
+  await i.decode();
+  const c = document.createElement('canvas');
+  c.width = i.naturalWidth; c.height = i.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(i, 0, 0);
+  return [...g.getImageData(x, y, 1, 1).data];
+}, [indirizzo, x, y]);
+/** La casella di un titolo lungo: un <textarea> che si legge intero (niente testo nascosto da scorrere). */
+const intera = (loc) => loc.evaluate((t) => ({ tag: t.tagName, intera: t.scrollHeight <= t.clientHeight + 1, alta: t.clientHeight }));
 /** Le misure scritte dentro un WebP o un JPEG. */
 function misure(b) {
   if (b.slice(0, 4).toString() === 'RIFF') {
@@ -155,6 +173,7 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     const filtri = await page.$$eval('.g-filtro', (x) => x.map((f) => f.textContent));
     controlla(`elenco: filtro «Tutti» e le quattro categorie (${filtri.join(' · ')})`, filtri.length === 5 && /Tutti\s*46/.test(filtri[0]));
     controlla('elenco: le miniature ci sono', await page.$$eval('.c-riga img.g-elenco__foto', (i) => i.length) === 46);
+    controlla('elenco: «Sul sito» scritto accanto a ogni interruttore', await page.$$eval('.c-riga .c-sulsito', (x) => x.length === 46 && x.every((l) => l.textContent.trim() === 'Sul sito' && l.querySelector('.g-interruttore'))));
     controlla('elenco: nessuna striscia di lato', await larghezzaPagina(page));
     await foto(page, 'elenco-computer');
     controlla('seminare non cambia il sito (nessuna versione nuova)', (await sito(page, '/collezione/maglieria/dolcevita-trecce-blu-notte/')).stato === 200);
@@ -197,10 +216,15 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('prodotto: una foto, segnata «Lookbook»', await page.$$eval('.c-foto__voce', (x) => x.length) === 1 && await page.isVisible('.c-foto__prima'));
     const salva = '.g-scheda .g-modulo button[type=submit]';
     // titolo vuoto
-    await campo(page, 'Titolo').locator('input').fill('');
+    await campo(page, 'Titolo').locator('textarea').fill('');
     await page.click(salva);
     controlla('titolo vuoto: «Da riempire.» sotto la casella', /Da riempire/.test(await campo(page, 'Titolo').locator('.g-campo__errore').textContent()));
-    await campo(page, 'Titolo').locator('input').fill('Dolcevita a trecce, blu notte');
+    // (il titolo va a capo e cresce: lungo si legge intero; Invio salva, non va a capo)
+    const titoloLungo = 'Dolcevita a trecce blu notte con pantaloni grigi, un titolo lungo per vedere che si legge tutto fino in fondo';
+    await campo(page, 'Titolo').locator('textarea').fill(titoloLungo);
+    const tl = await intera(campo(page, 'Titolo').locator('textarea'));
+    controlla(`titolo lungo: una casella che va a capo e si legge intera (${tl.alta} px)`, tl.tag === 'TEXTAREA' && tl.intera);
+    await campo(page, 'Titolo').locator('textarea').fill('Dolcevita a trecce, blu notte');
     // prezzo assurdo, e non un numero
     await campo(page, 'Prezzo').locator('input').fill('99999999');
     await page.click(salva);
@@ -235,12 +259,27 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('sito: <title> e descrizione nuovi', Boolean(s) && /<title>Dolcevita a trecce, blu notte · Endero<\/title>/.test(s.html) && /<meta name="description" content="Maglia a trecce, collo alto. Fatta in Italia\./.test(s.html));
     s = await sito(page, '/collezione/maglieria/');
     controlla('sito: nel lookbook il look porta il titolo nuovo', /data-titolo="Dolcevita a trecce, blu notte"/.test(s.html));
+    // Salva senza aver cambiato niente: la frase comune, e nessuna voce nel registro
+    await page.click(salva);
+    controlla('Salva senza cambi: «Niente da salvare»', Boolean(await aspettaAvviso(page, /Niente da salvare/, 5000)));
+    controlla('… nessuna voce nuova nel registro', ((await api('GET', 'registro?cosa=prodotto')).json.voci?.filter((v) => v.rif === id).length || 0) === registroPrima + 1);
 
     // ---------------------------------------------------------------- nascosto e di nuovo sul sito
     await campo(page, 'Sul sito').locator('input').click();
     await page.click(salva);
+    await page.waitForSelector('.g-dialogo');
+    controlla('spegnere «Sul sito» e Salva: chiede conferma e dice che cosa sparisce', /Nascondere «Dolcevita a trecce, blu notte»\?/.test(await page.textContent('.g-dialogo')) && /Esce dal sito/.test(await page.textContent('.g-dialogo')));
+    await page.click('.g-dialogo button[value=no]');
+    await page.waitForTimeout(500);
+    const dopoAnnulla = [(await api('GET', `catalogo/prodotti/${id}`)).json.prodotto?.visibile, await campo(page, 'Sul sito').locator('input').isChecked(),
+      await page.$$eval('.g-avviso:not([data-visto])', (a) => a.map((x) => x.textContent).join(' | '))];
+    controlla('… «Annulla»: resta sul sito, l\'interruttore torna acceso, niente «Salvato»', dopoAnnulla[0] === true && dopoAnnulla[1] && !/Salvato/.test(dopoAnnulla[2]), JSON.stringify(dopoAnnulla));
+    await campo(page, 'Sul sito').locator('input').click();
+    await page.click(salva);
+    await page.waitForSelector('.g-dialogo');
+    await page.click('.g-dialogo button[value=si]');
     await aspettaAvviso(page, /Salvato/);
-    controlla('nascosto: la scheda dice perché non è sul sito', Boolean(await aspetta(async () => /Non è sul sito: nascosto/.test(await page.textContent('.g-testa')), 5000)));
+    controlla('nascosto con la foto: la testa dice «Pronto?» con il tasto per accenderlo', Boolean(await aspetta(async () => /Pronto\?/.test(await page.textContent('.g-testa')) && await page.isVisible('.g-testa button:has-text("Accendi «Sul sito»")'), 5000)));
     s = await aspetta(async () => { const x = await sito(page, `/collezione/maglieria/${id}/`); return x.stato === 404 ? x : null; });
     controlla('nascosto: la sua pagina dà 404', Boolean(s));
     s = await sito(page, '/collezione/maglieria/');
@@ -251,8 +290,9 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await page.waitForSelector('.c-riga');
     const voceNascosta = page.locator('.g-elenco__voce', { hasText: 'Dolcevita a trecce, blu notte' });
     controlla('elenco: il nascosto è spento, con «Nascosto»', /Nascosto/.test(await voceNascosta.textContent()) && /spenta/.test(await voceNascosta.getAttribute('class')));
-    await voceNascosta.locator('.g-interruttore').click();
+    await voceNascosta.locator('.c-sulsito span').click();
     await aspettaAvviso(page, /Sul sito/);
+    controlla('accendere dall\'elenco (toccando la scritta «Sul sito»): subito, senza domande', !(await page.$('.g-dialogo')));
     s = await aspetta(async () => { const x = await sito(page, `/collezione/maglieria/${id}/`); return x.stato === 200 ? x : null; });
     controlla('interruttore dell\'elenco: di nuovo sul sito', Boolean(s));
 
@@ -261,13 +301,15 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await page.waitForSelector('.g-finestra');
     await page.click('.g-finestra button[type=submit]');
     controlla('nuovo prodotto senza titolo: «Da riempire.»', /Da riempire/.test(await page.textContent('.g-finestra .g-campo__errore:not([hidden])')));
-    await page.fill('.g-finestra input[type=text]', 'Camicia di prova a righe');
+    controlla('nuovo prodotto: la finestra dice di accendere «Sul sito» dopo le foto', /accendi «Sul sito»/.test(await page.textContent('.g-finestra .c-frase')));
+    await page.fill('.g-finestra textarea', 'Camicia di prova a righe');
     await page.dblclick('.g-finestra button[type=submit]');
     await page.waitForFunction(() => /#\/prodotti\/camicia-di-prova/.test(location.hash));
     await page.waitForSelector('.c-foto');
     const nuovo = decodeURIComponent(page.url().split('#/prodotti/')[1]);
     controlla(`nuovo prodotto: creato una volta sola (${nuovo})`, nuovo === 'camicia-di-prova-a-righe' && !(await api('GET', 'catalogo')).json.prodotti.some((p) => p.id === 'camicia-di-prova-a-righe-2'));
     controlla('nuovo prodotto: «Non è sul sito: manca la foto»', /manca la foto/.test(await page.textContent('.g-testa')));
+    controlla('nuovo prodotto: nasce spento', (await api('GET', `catalogo/prodotti/${nuovo}`)).json.prodotto?.visibile === false && !(await campo(page, 'Sul sito').locator('input').isChecked()));
     controlla('nuovo prodotto: senza foto la pagina non c\'è', (await sito(page, `/collezione/maglieria/${nuovo}/`)).stato === 404);
 
     // un titolo lungo, fino ai 120 caratteri che il modulo accetta: il prodotto si crea, anche due volte con lo stesso
@@ -325,8 +367,18 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     let dettaglio = (await api('GET', `catalogo/prodotti/${nuovo}`)).json;
     const foto1 = dettaglio.foto[0]?.nome || '';
     controlla(`foto: il nome di una foto caricata (${foto1})`, /^foto-[a-z0-9]{10}$/.test(foto1));
+    await page.waitForTimeout(1500);
+    controlla('con la foto, ancora spento: la sua pagina non c\'è', (await sito(page, `/collezione/maglieria/${nuovo}/`)).stato === 404);
+    controlla('con la foto: la testa dice «Pronto?» e «Accendi «Sul sito»»', Boolean(await aspetta(async () => /Pronto\?/.test(await page.textContent('.g-testa')), 5000)));
+    // (accendere dalla testa non rifà la schermata: ciò che si sta scrivendo nei dati resta)
+    await campo(page, 'Taglie').locator('input').fill('M, L');
+    await page.click('.g-testa button:has-text("Accendi «Sul sito»")');
+    await aspettaAvviso(page, /Sul sito/);
+    controlla('«Accendi «Sul sito»»: la testa dice «Sul sito», l\'interruttore dei dati è acceso', Boolean(await aspetta(async () => await page.isVisible('.g-testa .c-vedi'), 5000)) && await campo(page, 'Sul sito').locator('input').isChecked());
+    controlla('… e i dati scritti e non salvati restano', (await campo(page, 'Taglie').locator('input').inputValue()) === 'M, L');
+    await campo(page, 'Taglie').locator('input').fill('');
     s = await aspetta(async () => { const x = await sito(page, `/collezione/maglieria/${nuovo}/`); return x.stato === 200 ? x : null; });
-    controlla('sito: con la foto il prodotto nuovo ha la sua pagina', Boolean(s) && titoloH1(s.html) === 'Camicia di prova a righe');
+    controlla('sito: acceso, il prodotto nuovo ha la sua pagina', Boolean(s) && titoloH1(s.html) === 'Camicia di prova a righe');
     const src = (s?.html.match(new RegExp(`src="(/foto/collezione/${foto1}-v-\\d+\\.(?:webp|jpg))"`)) || [])[1];
     controlla('sito: la foto è nella pagina, con le tre larghezze', Boolean(src) && new RegExp(`${foto1}-v-1400\\.`).test(s.html) && new RegExp(`${foto1}-v-400\\.`).test(s.html), src);
     const img = src ? await page.request.get(BASE + src.replace(/-v-\d+\./, '-v-400.')) : null;
@@ -340,8 +392,8 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     s = await sito(page, '/sitemap.xml');
     controlla('sito: il prodotto nuovo è nella mappa, con la sua foto', s.html.includes(`/collezione/maglieria/${nuovo}/</loc>`) && s.html.includes(`/foto/collezione/${foto1}-v-`));
 
-    // una seconda foto (in orizzontale: si ritaglia al centro), poi diventa la prima, poi si toglie
-    await page.setInputFiles('.c-foto__scegli input[type=file]', { name: 'orizzontale.jpg', mimeType: 'image/jpeg', buffer: await immagine(page, 1800, 1200, 'image/jpeg', '#7a2d1c') });
+    // una seconda foto (un PNG in orizzontale, con le parti trasparenti: si ritaglia al centro), poi diventa la prima, poi si toglie
+    await page.setInputFiles('.c-foto__scegli input[type=file]', { name: 'scontornata.png', mimeType: 'image/png', buffer: await immagine(page, 1800, 1200, 'image/png', '#7a2d1c', true) });
     await page.waitForSelector('.c-ritaglio');
     await page.waitForTimeout(300);
     await page.click('.g-finestra button:has-text("Usa questa foto")');
@@ -350,6 +402,8 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     dettaglio = (await api('GET', `catalogo/prodotti/${nuovo}`)).json;
     const foto2 = dettaglio.foto[1]?.nome;
     controlla('seconda foto: aggiunta in fondo', dettaglio.foto.length === 2 && foto2 !== foto1);
+    const angolo = await puntoDi(page, (await sito(page, `/foto/collezione/${foto2}-v-400.webp`)).stato === 200 ? `/foto/collezione/${foto2}-v-400.webp` : `/foto/collezione/${foto2}-v-400.jpg`, 3, 3);
+    controlla(`PNG trasparente: dove era vuoto il fondo è chiaro, non nero (${angolo.join(',')})`, angolo.slice(0, 3).every((v) => v > 235));
     await page.click('.c-foto__voce >> nth=1 >> .c-freccia[aria-label$="sposta prima"]');
     await aspettaAvviso(page, /Nuova foto del lookbook/);
     s = await aspetta(async () => { const x = await sito(page, '/collezione/maglieria/'); return lookDi(x.html).at(-1) === foto2 ? x : null; });
@@ -368,6 +422,8 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await page.waitForSelector('.c-riga');
     await foto(page, 'categorie-computer');
     controlla('categorie: le quattro di partenza', await page.$$eval('.c-riga', (x) => x.length) === 4);
+    controlla('categorie: sotto il nome solo quanti prodotti, senza indirizzi', await page.$$eval('.c-riga .g-elenco__sotto', (x) => x.length === 4 && x.every((s) => /^\d+ prodott[oi]$/.test(s.textContent))));
+    controlla('categorie: «Sul sito» scritto accanto agli interruttori', await page.$$eval('.c-riga .c-sulsito', (x) => x.length === 4 && x.every((l) => l.textContent.trim() === 'Sul sito')));
     await page.click('.g-testa__tasti button:has-text("Nuova categoria")');
     await page.fill('.g-finestra input[type=text]', 'Camicie');
     await page.click('.g-finestra button[type=submit]');
@@ -375,6 +431,19 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     const camicie = page.locator('.g-elenco__voce', { hasText: 'Camicie' });
     controlla('categoria nuova: in fondo, «Non si vede» finché è vuota', /nessun prodotto sul sito/.test(await camicie.textContent()));
     controlla('categoria vuota: nessuna pagina', (await sito(page, '/collezione/camicie/')).stato === 404);
+    // togliere una categoria vuota: la domanda dice in parole semplici che non si vede (qui si annulla)
+    await page.click('.c-riga__apri:has-text("Camicie")');
+    await page.waitForSelector('.g-finestra .g-modulo');
+    const tc = await intera(page.locator('.g-finestra .g-campo', { hasText: 'Titolo della pagina' }).locator('textarea'));
+    controlla('categoria: «Titolo della pagina» in una casella che si legge intera', tc.tag === 'TEXTAREA' && tc.intera);
+    await page.click('.g-finestra button[type=submit]');
+    controlla('categoria: Salva senza cambi, «Niente da salvare»', Boolean(await aspettaAvviso(page, /Niente da salvare/, 5000)));
+    await page.click('.g-finestra button:has-text("Togli")');
+    await page.waitForSelector('.g-dialogo');
+    controlla('togliere una categoria vuota: «È vuota: nessuno la vede sul sito.»', /È vuota: nessuno la vede sul sito\./.test(await page.textContent('.g-dialogo')));
+    await page.click('.g-dialogo button[value=no]');
+    await page.waitForTimeout(300);
+    controlla('… «Annulla»: resta', await page.$$eval('.c-riga', (x) => x.length) === 5);
     // il prodotto nuovo passa in Camicie
     await page.goto(`${BASE}/gestione/#/prodotti/${nuovo}`);
     await page.waitForSelector('.g-modulo');
@@ -412,7 +481,18 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('categorie: «su» la sposta prima anche sul sito', Boolean(s), filtriDi(s?.html || '').join(', '));
     // nascosta: niente pagina, niente prodotti, i link della pagina iniziale portano alla collezione
     await page.waitForSelector('.g-elenco__voce:has-text("Giacche e cappotti") .g-interruttore');
+    const giacche = (await api('GET', 'catalogo')).json.prodotti.filter((p) => p.categoria === 'giacche-e-cappotti' && p.sulSito).length;
     await page.locator('.g-elenco__voce', { hasText: 'Giacche e cappotti' }).locator('.g-interruttore').click();
+    await page.waitForSelector('.g-dialogo');
+    const domanda = await page.textContent('.g-dialogo');
+    controlla(`nascondere una categoria: chiede conferma e dice quanti prodotti escono (${giacche})`, /Nascondere «Giacche e cappotti»\?/.test(domanda) && new RegExp(`i suoi ${giacche} prodotti`).test(domanda), domanda);
+    await page.click('.g-dialogo button[value=no]');
+    await page.waitForTimeout(500);
+    controlla('… «Annulla»: resta sul sito, interruttore acceso', (await api('GET', 'catalogo')).json.categorie.find((c) => c.id === 'giacche-e-cappotti')?.visibile === true
+      && await page.locator('.g-elenco__voce', { hasText: 'Giacche e cappotti' }).locator('.g-interruttore').isChecked());
+    await page.locator('.g-elenco__voce', { hasText: 'Giacche e cappotti' }).locator('.g-interruttore').click();
+    await page.waitForSelector('.g-dialogo');
+    await page.click('.g-dialogo button[value=si]');
     await aspettaAvviso(page, /Nascosta/);
     s = await aspetta(async () => { const x = await sito(page, '/collezione/giacche-e-cappotti/'); return x.stato === 404 ? x : null; });
     controlla('categoria nascosta: la sua pagina dà 404', Boolean(s));
@@ -422,7 +502,20 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('categoria nascosta: fuori dal filtro della collezione', !filtriDi((await sito(page, '/collezione/')).html).includes('giacche-e-cappotti'));
     await page.locator('.g-elenco__voce', { hasText: 'Giacche e cappotti' }).locator('.g-interruttore').click();
     await aspettaAvviso(page, /Sul sito/);
-    controlla('categoria di nuovo sul sito', Boolean(await aspetta(async () => (await sito(page, '/collezione/giacche-e-cappotti/')).stato === 200)));
+    controlla('categoria di nuovo sul sito, senza domande', !(await page.$('.g-dialogo')) && Boolean(await aspetta(async () => (await sito(page, '/collezione/giacche-e-cappotti/')).stato === 200)));
+    // dalla finestra della categoria: spegnere «Sul sito» e Salva chiede conferma; «Annulla» non salva
+    await page.click('.c-riga__apri:has-text("Camicie")');
+    await page.waitForSelector('.g-finestra .g-modulo');
+    await page.locator('.g-finestra .g-campo', { hasText: 'Sul sito' }).locator('input').click();
+    await page.click('.g-finestra button[type=submit]');
+    await page.waitForSelector('.g-dialogo');
+    controlla('finestra della categoria: spegnere chiede conferma («il suo prodotto»)', /Esce dal sito con il suo prodotto/.test(await page.textContent('.g-dialogo')));
+    await page.click('.g-dialogo button[value=no]');
+    await page.waitForTimeout(500);
+    controlla('… «Annulla»: niente salvato, finestra aperta, interruttore acceso', (await api('GET', 'catalogo')).json.categorie.find((c) => c.id === 'camicie')?.visibile === true
+      && await page.isVisible('.g-finestra') && await page.locator('.g-finestra .g-campo', { hasText: 'Sul sito' }).locator('input').isChecked());
+    await page.click('.g-finestra .g-x');
+    await page.waitForSelector('.g-finestra', { state: 'detached' });
     // togliere una categoria con dentro un prodotto: si sceglie dove spostarlo
     await page.click('.c-riga__apri:has-text("Camicie")');
     await page.waitForSelector('.g-finestra .g-modulo');
@@ -491,9 +584,12 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     const voce = page.locator('.g-elenco__voce', { hasText: 'Felpa nera con cappuccio e logo Endero' }).first();
     const idFelpa = (await api('GET', 'catalogo')).json.prodotti.find((p) => /Felpa nera con cappuccio/i.test(p.titolo))?.id;
     await voce.locator('.g-interruttore').tap();
+    await page.waitForSelector('.g-dialogo');
+    controlla('telefono: spegnere chiede conferma', /Nascondere «Felpa nera con cappuccio/.test(await page.textContent('.g-dialogo')));
+    await page.locator('.g-dialogo button[value=si]').tap();
     await page.waitForTimeout(1200);
     controlla('telefono: l\'interruttore nasconde il prodotto', (await api('GET', `catalogo/prodotti/${idFelpa}`)).json.prodotto?.visibile === false);
-    await page.locator('.g-elenco__voce', { hasText: 'Felpa nera con cappuccio e logo Endero' }).first().locator('.g-interruttore').tap();
+    await page.locator('.g-elenco__voce', { hasText: 'Felpa nera con cappuccio e logo Endero' }).first().locator('.c-sulsito span').tap();
     await page.waitForTimeout(1200);
     controlla('telefono: … e lo rimette', (await api('GET', `catalogo/prodotti/${idFelpa}`)).json.prodotto?.visibile === true);
     // un prodotto: la foto dal telefono, ritagliata con il dito
@@ -501,12 +597,16 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await page.waitForSelector('.c-foto');
     controlla('telefono: il prodotto si apre', /#\/prodotti\//.test(page.url()));
     // (scendendo fino ai dati, «Salva» resta in vista sopra la barra in basso)
-    await page.locator('.g-campo', { hasText: 'Titolo' }).locator('input').scrollIntoViewIfNeeded();
+    await page.locator('.g-campo', { hasText: 'Titolo' }).locator('textarea').scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     controlla('telefono: «Salva» resta in vista sopra la barra', await page.evaluate(() => {
       const b = document.querySelector('.g-scheda .g-modulo button[type=submit]').getBoundingClientRect(), barra = document.querySelector('.g-barra').getBoundingClientRect();
       return b.top > 0 && b.bottom <= barra.top;
     }));
+    // il titolo lungo sul telefono: va a capo su più righe e si legge intero
+    await page.locator('.g-campo', { hasText: 'Titolo' }).locator('textarea').fill('Felpa nera con cappuccio e logo Endero, un titolo lungo che sul telefono va a capo su più righe');
+    const tt = await intera(page.locator('.g-campo', { hasText: 'Titolo' }).locator('textarea'));
+    controlla(`telefono: il titolo lungo va a capo e si legge intero (${tt.alta} px)`, tt.tag === 'TEXTAREA' && tt.intera && tt.alta > 60);
     await page.evaluate(() => scrollTo(0, 0));
     await page.setInputFiles('.c-foto__scegli input[type=file]', { name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: await immagine(page, 1600, 1200, 'image/jpeg', '#1d3f2a') });
     await page.waitForSelector('.c-ritaglio');

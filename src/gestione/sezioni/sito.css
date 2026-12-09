@@ -237,6 +237,15 @@
   display: none;
 }
 
+/* i titoli lunghi (testi, prodotti, categorie, promo: rigaLunga() in comune.js): una riga che va a capo e cresce,
+   così il testo si rilegge intero anche sul telefono */
+.g-campo textarea.g-riga-lunga {
+  min-height: 46px;
+  overflow: hidden;
+  resize: none;
+  field-sizing: content;
+}
+
 /* ------------------------------------------------------------------ domande frequenti */
 
 .g-domande {

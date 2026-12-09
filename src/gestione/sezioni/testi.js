@@ -8,6 +8,7 @@
 //   #/testi/domande/<pagina>    le domande frequenti di una pagina
 import { h, api, attesa, testa, tasto, scheda, elenco, modulo, finestra, conferma, avviso, errore, metti, vuoto, pillola, ErroreApi, seguiModifiche, salvato } from '../kit.js';
 import { ICONE } from './icone.js';
+import { NIENTE, rigaLunga, adatta } from './comune.js';
 
 const apriPagina = (indirizzo, scritta = 'Apri la pagina ↗') => h('a', { class: 'g-tasto g-tasto--chiaro', href: indirizzo, target: '_blank', rel: 'noopener' }, scritta);
 const SALVATO = 'Salvato. La pagina è già aggiornata.';
@@ -61,9 +62,10 @@ async function testi(dove, id, segnale) {
   const campi = new Map();
   const righe = pagina.testi.map((t) => {
     const cid = `t-${t.id.replace(/[^a-z0-9]+/gi, '-')}`;
+    // (i titoli in una casella che va a capo e cresce: sul telefono si rileggono interi)
     const casella = t.area
       ? h('textarea', { id: cid, rows: 3, maxlength: t.max + 40, spellcheck: 'true' }, t.valore)
-      : h('input', { id: cid, type: 'text', value: t.valore, maxlength: t.max + 40, autocomplete: 'off' });
+      : rigaLunga(h('textarea', { id: cid, maxlength: t.max + 40, autocomplete: 'off', spellcheck: 'true' }, t.valore));
     const conta = h('span', { class: 'g-testi-conta', 'aria-live': 'polite' });
     const err = h('p', { class: 'g-campo__errore', id: `${cid}-errore`, hidden: true });
     const torna = h('button', { type: 'button', class: 'g-link g-testi-torna' }, 'Torna al testo di partenza');
@@ -79,7 +81,7 @@ async function testi(dove, id, segnale) {
       if (frase) casella.setAttribute('aria-invalid', 'true'); else casella.removeAttribute('aria-invalid');
     };
     casella.addEventListener('input', () => { segna(''); misura(); });
-    torna.addEventListener('click', () => { casella.value = t.partenza; segna(''); misura(); casella.focus(); });
+    torna.addEventListener('click', () => { casella.value = t.partenza; segna(''); misura(); adatta(casella); casella.focus(); });
     campi.set(t.id, { t, casella, segna, misura, salvato: t.valore });
     misura();
     return h('div', { class: 'g-campo g-campo--largo g-testi-campo' },
@@ -104,11 +106,11 @@ async function testi(dove, id, segnale) {
       valori[tid] = v;
     }
     if (primo) { primo.focus(); return; }
-    if (!Object.keys(valori).length) { salvato(form); avviso('Niente da salvare: è tutto com\'era.'); return; }
+    if (!Object.keys(valori).length) { salvato(form); avviso(NIENTE); return; }
     salva.disabled = true; salva.textContent = 'Salvo…';
     try {
       await api('sito/testi', { metodo: 'PUT', corpo: { valori } });
-      for (const [tid, v] of Object.entries(valori)) { const x = campi.get(tid); x.salvato = v; x.casella.value = v; x.misura(); }
+      for (const [tid, v] of Object.entries(valori)) { const x = campi.get(tid); x.salvato = v; x.casella.value = v; x.misura(); adatta(x.casella); }
       salvato(form);
       avviso(SALVATO);
     } catch (err) {
@@ -144,7 +146,7 @@ async function domande(dove, id, segnale) {
       const r = await api(`sito/domande/${id}`, { metodo: 'PUT', corpo: { voci: nuove } });
       voci = r.voci; cambiate = r.cambiate ?? cambiate;
       disegna();
-      avviso(r.cambiati ? frase : 'Niente da salvare: è tutto com\'era.');
+      avviso(r.cambiati ? frase : NIENTE);
       return true;
     } finally { occupato = false; lista.removeAttribute('aria-busy'); }
   }
@@ -164,7 +166,7 @@ async function domande(dove, id, segnale) {
   const apri = (i) => {
     const v = i === null ? {} : voci[i];
     const m = modulo([
-      { nome: 'domanda', etichetta: 'Domanda', tipo: 'testo', obbligatorio: true, max: 200, largo: true },
+      { nome: 'domanda', etichetta: 'Domanda', tipo: 'area', righe: 1, obbligatorio: true, max: 200, largo: true },
       { nome: 'risposta', etichetta: 'Risposta', tipo: 'area', obbligatorio: true, max: 1000, righe: 6 },
     ], v, {
       scritta: i === null ? 'Aggiungi' : 'Salva', dopo: SALVATO,
@@ -186,6 +188,7 @@ async function domande(dove, id, segnale) {
         f.chiudi(); disegna();
       },
     });
+    rigaLunga(m.caselle.get('domanda').casella);
     const f = finestra(i === null ? 'Nuova domanda' : 'Cambia la domanda', h('div', {},
       m.el, v.link ? h('p', { class: 'g-campo__aiuto' }, `Sotto la risposta resta il link «${v.link.testo}».`) : null), { larga: true });
     m.caselle.get('domanda').casella.focus();

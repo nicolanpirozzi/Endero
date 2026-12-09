@@ -10,6 +10,7 @@
 // c'è). Al Worker arrivano solo i file pronti.
 import { h, api, attesa, testa, tasto, pillola, vuoto, filtri, cercatore, modulo, finestra, conferma, avviso, errore, interruttore, euro, metti, icona, salvato } from '../kit.js';
 import { ICONE } from './icone.js';
+import { NIENTE, lascia, rigaLunga } from './comune.js';
 
 const LARGHEZZE = [400, 800, 1400];
 const FORMA = 2 / 3;                              // larghezza su altezza, come le foto della collezione
@@ -67,6 +68,16 @@ function riga({ immagine, titolo, sotto, pillole = [], href, onclick, comandi = 
       comandi.filter(Boolean).length ? h('span', { class: 'c-riga__comandi' }, comandi) : null));
 }
 
+/** L'interruttore di una riga con la sua scritta «Sul sito» accanto (toccare la scritta lo cambia). */
+const conScritta = (i) => h('label', { class: 'c-sulsito' }, h('span', { 'aria-hidden': 'true' }, 'Sul sito'), i);
+
+/** Nascondere qualcosa che oggi è sul sito si conferma: `quanti`, i prodotti che escono con una categoria. */
+const nascondere = (nome, quanti = -1) => conferma(`Nascondere «${nome}»?`, {
+  si: 'Nascondi',
+  dettaglio: quanti < 0 ? 'Esce dal sito e dal lookbook finché non lo riaccendi.'
+    : `Esce dal sito con ${quanti === 1 ? 'il suo prodotto' : `i suoi ${quanti} prodotti`}, finché non la riaccendi.`,
+});
+
 /** Un gruppo dell'elenco, con il nome della categoria sopra. */
 const gruppo = (titolo, voci) => h('section', { class: 'g-scheda c-gruppo' }, titolo ? h('h2', { class: 'c-gruppo__titolo' }, titolo) : null, h('ul', { class: 'g-elenco' }, voci));
 
@@ -122,11 +133,13 @@ async function schermataElenco(dove, { segnale, vai }) {
       href: `#/prodotti/${enc(p.id)}`,
       spenta: !p.sulSito,
       comandi: [
-        interruttore(p.visibile, async (si) => {
+        conScritta(interruttore(p.visibile, async (si) => {
+          // (spegnere ciò che è sul sito si conferma; accendere vale subito)
+          if (!si && p.sulSito && !(await nascondere(p.titolo))) throw lascia();
           await api(`catalogo/prodotti/${enc(p.id)}`, { metodo: 'PATCH', corpo: { visibile: si } });
           avviso(si ? 'Sul sito' : 'Nascosto');
           await carica();
-        }, `Sul sito: ${p.titolo}`),
+        }, `Sul sito: ${p.titolo}`)),
         ordinabile && freccia('su', `Sposta su: ${p.titolo}`, () => sposta(fratelli, i, -1), { spento: i === 0, dataset: { su: p.id } }),
         ordinabile && freccia('giu', `Sposta giù: ${p.titolo}`, () => sposta(fratelli, i, 1), { spento: i === fratelli.length - 1, dataset: { giu: p.id } }),
       ],
@@ -149,14 +162,15 @@ function nuovoProdotto(dati, vai) {
   if (!dati) return;
   if (!dati.categorie.length) { avviso('Prima crea una categoria.', 'errore'); vai('prodotti/categorie'); return; }
   const m = modulo([
-    { nome: 'titolo', etichetta: 'Titolo', tipo: 'testo', obbligatorio: true, max: 120, largo: true },
+    { nome: 'titolo', etichetta: 'Titolo', tipo: 'area', righe: 1, obbligatorio: true, max: 120, largo: true },
     { nome: 'categoria', etichetta: 'Categoria', tipo: 'scelta', opzioni: dati.categorie.map((c) => ({ valore: c.id, nome: c.nome })), largo: true },
   ], { categoria: stato.categoria || dati.categorie[0].id }, {
     scritta: 'Crea', dopo: 'Creato',
     salva: async (v) => { const r = await api('catalogo/prodotti', { corpo: v }); f.chiudi(); vai(`prodotti/${r.id}`); },
   });
-  const f = finestra('Nuovo prodotto', h('div', {}, h('p', { class: 'c-frase' }, 'Poi aggiungi le foto: senza foto non va sul sito.'), m.el));
-  m.caselle.get('titolo').casella.focus();
+  // (nasce spento: va sul sito quando lo si accende, dopo le foto)
+  const f = finestra('Nuovo prodotto', h('div', {}, h('p', { class: 'c-frase' }, 'Poi aggiungi le foto e accendi «Sul sito».'), m.el));
+  rigaLunga(m.caselle.get('titolo').casella).focus();
 }
 
 // ------------------------------------------------------------------ un prodotto
@@ -164,7 +178,7 @@ function nuovoProdotto(dati, vai) {
 async function schermataProdotto(dove, id, { segnale, vai }) {
   const corpo = h('div');
   dove.append(corpo);
-  let d = null, occupato = false;
+  let d = null, occupato = false, testata = null, dati = null;
 
   async function carica() {
     try {
@@ -176,15 +190,36 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
     }
   }
   function disegna() {
-    const p = d.prodotto;
-    const sulSito = d.sulSito
-      ? h('a', { class: 'c-vedi', href: d.indirizzo, target: '_blank', rel: 'noopener' }, pillola('Sul sito', 'verde'), h('span', {}, 'Vedi la pagina ↗'))
-      : pillola(d.perche === 'Senza foto' ? 'Non è sul sito: manca la foto' : `Non è sul sito: ${d.perche.toLowerCase()}`, d.perche === 'Nascosto' ? 'grigio' : 'giallo');
+    testata = intestazione();
     metti(corpo,
-      testa(p.titolo, { indietro: 'prodotti', sotto: sulSito }),
+      testata,
       schedaFoto(),
       schedaDati(),
       h('div', { class: 'c-fondo' }, tasto('Togli il prodotto', togli, { tipo: 'chiaro' })));
+  }
+  // la testa: sul sito («Vedi la pagina»), spento con la foto («Pronto?» e il tasto per accenderlo), o perché non c'è
+  function intestazione() {
+    let sotto;
+    if (d.sulSito) sotto = h('a', { class: 'c-vedi', href: d.indirizzo, target: '_blank', rel: 'noopener' }, pillola('Sul sito', 'verde'), h('span', {}, 'Vedi la pagina ↗'));
+    else if (d.perche === 'Nascosto') sotto = h('span', { class: 'c-pronto' }, h('span', {}, 'Pronto?'), tasto('Accendi «Sul sito»', accendi, { tipo: 'piccolo' }));
+    else sotto = pillola(d.perche === 'Senza foto' ? 'Non è sul sito: manca la foto' : `Non è sul sito: ${d.perche.toLowerCase()}`, 'giallo');
+    return testa(d.prodotto.titolo, { indietro: 'prodotti', sotto });
+  }
+  // (accendere dalla testa non rifà la schermata: i dati che si stanno scrivendo restano)
+  async function accendi(e) {
+    const b = e.currentTarget;
+    if (b.disabled) return;
+    b.disabled = true;
+    try {
+      await api(`catalogo/prodotti/${enc(id)}`, { metodo: 'PATCH', corpo: { visibile: true } });
+      avviso('Sul sito');
+      d = await api(`catalogo/prodotti/${enc(id)}`, { segnale });
+      const nuova = intestazione();
+      testata.replaceWith(nuova);
+      testata = nuova;
+      const i = dati?.caselle.get('visibile')?.casella;
+      if (i) i.checked = d.prodotto.visibile;
+    } catch (err) { b.disabled = false; errore(err); }
   }
 
   // ---- foto
@@ -251,7 +286,7 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
   function schedaDati() {
     const p = d.prodotto;
     const m = modulo([
-      { nome: 'titolo', etichetta: 'Titolo', tipo: 'testo', obbligatorio: true, max: 120, largo: true },
+      { nome: 'titolo', etichetta: 'Titolo', tipo: 'area', righe: 1, obbligatorio: true, max: 120, largo: true },
       { nome: 'categoria', etichetta: 'Categoria', tipo: 'scelta', opzioni: d.categorie.map((c) => ({ valore: c.id, nome: c.visibile ? c.nome : `${c.nome} (nascosta)` })) },
       { nome: 'prezzo', etichetta: 'Prezzo', tipo: 'euro', max: 12, aiuto: 'Vuoto: il prezzo non si mostra.' },
       { nome: 'descrizione', etichetta: 'Descrizione', tipo: 'area', max: 2000, righe: 4 },
@@ -261,10 +296,18 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
       { nome: 'grande', etichetta: 'Foto grande nel lookbook', tipo: 'interruttore', aiuto: 'Occupa due colonne.' },
     ], { ...p, taglie: p.taglie.join(', '), colori: p.colori.join(', ') }, {
       salva: async (v) => {
-        await api(`catalogo/prodotti/${enc(id)}`, { metodo: 'PATCH', corpo: v });
+        // (spegnere «Sul sito» si conferma; con «Annulla» non si salva niente e l'interruttore torna acceso)
+        if (d.sulSito && d.prodotto.visibile && !v.visibile && !(await nascondere(d.prodotto.titolo))) {
+          m.caselle.get('visibile').casella.checked = true;
+          throw lascia();
+        }
+        const r = await api(`catalogo/prodotti/${enc(id)}`, { metodo: 'PATCH', corpo: v });
+        if (r?.cambiato === false) { avviso(NIENTE); throw lascia(); }
         await carica();
       },
     });
+    rigaLunga(m.caselle.get('titolo').casella);
+    dati = m;
     return h('section', { class: 'g-scheda' }, h('h2', { class: 'g-scheda__titolo' }, 'Dati'), m.el);
   }
   async function togli() {
@@ -386,6 +429,9 @@ function tela(fonte, sx, sy, sw, sh, w) {
   const c = document.createElement('canvas');
   c.width = w; c.height = Math.round(w / FORMA);
   const g = c.getContext('2d', { alpha: false });
+  // (sotto, il fondo chiaro del sito: senza, le parti trasparenti di un PNG diventano nere)
+  g.fillStyle = '#faf9f7';
+  g.fillRect(0, 0, c.width, c.height);
   g.imageSmoothingEnabled = true;
   g.imageSmoothingQuality = 'high';
   g.drawImage(fonte, sx, sy, sw, sh, 0, 0, c.width, c.height);
@@ -449,21 +495,24 @@ async function schermataCategorie(dove, { segnale }) {
     if (!cat.length) { metti(corpo, vuoto('Nessuna categoria.', tasto('Nuova categoria', nuova, { tipo: 'chiaro' }))); return; }
     metti(corpo, gruppo('', cat.map((c, i) => riga({
       titolo: c.nome,
-      sotto: `${c.prodotti === 1 ? '1 prodotto' : `${c.prodotti} prodotti`} · ${c.indirizzo}`,
+      sotto: c.prodotti === 1 ? '1 prodotto' : `${c.prodotti} prodotti`,
       pillole: [!c.visibile ? pillola('Nascosta', 'grigio') : !c.sulSito ? pillola('Non si vede: nessun prodotto sul sito', 'giallo') : null],
       onclick: () => modifica(c),
       spenta: !c.visibile || !c.sulSito,
       comandi: [
-        interruttore(c.visibile, async (si) => {
+        conScritta(interruttore(c.visibile, async (si) => {
+          if (!si && c.sulSito && !(await nascondere(c.nome, sulSitoIn(c)))) throw lascia();
           await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'PATCH', corpo: { visibile: si } });
           avviso(si ? 'Sul sito' : 'Nascosta');
           await carica();
-        }, `Sul sito: ${c.nome}`),
+        }, `Sul sito: ${c.nome}`)),
         freccia('su', `Sposta su: ${c.nome}`, () => sposta(cat, i, -1), { spento: i === 0, dataset: { su: c.id } }),
         freccia('giu', `Sposta giù: ${c.nome}`, () => sposta(cat, i, 1), { spento: i === cat.length - 1, dataset: { giu: c.id } }),
       ],
     }))));
   }
+  // quanti suoi prodotti sono oggi sul sito (escono con lei, se la si nasconde)
+  const sulSitoIn = (c) => dati.prodotti.filter((p) => p.categoria === c.id && p.sulSito).length;
   async function sposta(cat, i, verso) {
     if (occupato) return;
     occupato = true;
@@ -486,20 +535,30 @@ async function schermataCategorie(dove, { segnale }) {
   function modifica(c) {
     const m = modulo([
       { nome: 'nome', etichetta: 'Nome', tipo: 'testo', obbligatorio: true, max: 40, aiuto: 'Nel filtro della collezione.' },
-      { nome: 'titolo', etichetta: 'Titolo della pagina', tipo: 'testo', max: 80 },
+      { nome: 'titolo', etichetta: 'Titolo della pagina', tipo: 'area', righe: 1, max: 80 },
       { nome: 'descrizione', etichetta: 'Testo della pagina', tipo: 'area', max: 1500, righe: 4 },
       { nome: 'meta', etichetta: 'Descrizione per Google', tipo: 'area', max: 160, righe: 3, aiuto: 'Tra 70 e 160 caratteri. Vuota: la scriviamo noi dal titolo.' },
       { nome: 'visibile', etichetta: 'Sul sito', tipo: 'interruttore' },
     ], c, {
       tastiExtra: [tasto('Togli', () => { f.chiudi(); togli(c); }, { tipo: 'chiaro' })],
-      salva: async (v) => { await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'PATCH', corpo: v }); f.chiudi(); await carica(); },
+      salva: async (v) => {
+        if (c.visibile && !v.visibile && c.sulSito && !(await nascondere(c.nome, sulSitoIn(c)))) {
+          m.caselle.get('visibile').casella.checked = true;
+          throw lascia();
+        }
+        const r = await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'PATCH', corpo: v });
+        if (r?.cambiato === false) { avviso(NIENTE); throw lascia(); }
+        f.chiudi();
+        await carica();
+      },
     });
     const f = finestra(c.nome, h('div', {},
       c.sulSito ? h('a', { class: 'c-vedi', href: c.indirizzo, target: '_blank', rel: 'noopener' }, h('span', {}, 'Vedi la pagina ↗')) : null, m.el), { larga: true });
+    rigaLunga(m.caselle.get('titolo').casella);
   }
   async function togli(c) {
     if (!c.prodotti) {
-      if (!(await conferma(`Togliere la categoria «${c.nome}»?`, { si: 'Togli', dettaglio: 'È vuota: la sua pagina non c\'era già.' }))) return;
+      if (!(await conferma(`Togliere la categoria «${c.nome}»?`, { si: 'Togli', dettaglio: 'È vuota: nessuno la vede sul sito.' }))) return;
       try { await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'DELETE' }); avviso('Categoria tolta'); await carica(); } catch (e) { errore(e); }
       return;
     }

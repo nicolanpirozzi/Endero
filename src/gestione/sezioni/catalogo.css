@@ -58,8 +58,17 @@
   gap: 6px;
 }
 
-.c-riga__comandi .g-interruttore {
+/* l'interruttore con la sua scritta «Sul sito»: toccare la scritta lo cambia */
+.c-sulsito {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
   margin-right: 6px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
 }
 
 .c-pillole {
@@ -152,7 +161,7 @@
     padding-left: 62px;
   }
 
-  .c-riga__comandi .g-interruttore {
+  .c-sulsito {
     margin-right: auto;
   }
 
@@ -184,6 +193,14 @@
 
 .g-finestra .c-vedi {
   margin-bottom: 10px;
+}
+
+/* un prodotto spento che ha la foto: «Pronto?» e il tasto per accenderlo, su una riga */
+.c-pronto {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .c-fondo {

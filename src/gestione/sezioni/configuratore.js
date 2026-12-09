@@ -4,6 +4,7 @@
 // worker/gestione/configuratore.mjs; vale «Subito, appena premi Salva».
 import { h, api, attesa, testa, tasto, elenco, scheda, filtri, cercatore, modulo, finestra, conferma, avviso, errore, interruttore, metti, euroCasella } from '../kit.js';
 import { ICONE } from './icone.js';
+import { NIENTE } from './comune.js';
 
 const SCHEDE = [{ id: 'prezzi', nome: 'Prezzi' }, { id: 'scelte', nome: 'Personalizzazioni e colli' }, { id: 'tessuti', nome: 'Tessuti' }];
 const GRUPPI = { camicia: 'Prezzo della camicia', sconti: 'Sconti per quantità', italia: 'Spedizione in Italia', ue: 'Spedizione nell\'Unione Europea', ordine: 'Ordine' };
@@ -49,10 +50,12 @@ async function prezzi(corpo, segnale) {
   let attuali = r.valori;
   const campi = [];
   let gruppo = '';
+  // i prezzi della camicia sono in euro interi (il Worker non vuole i centesimi): lo dice il primo, sotto la casella
+  const primoEuro = voci.find((v) => v.tipo === 'euro')?.nome;
   for (const v of voci) {
     if (v.gruppo !== gruppo) { gruppo = v.gruppo; campi.push({ tipo: 'sezione', etichetta: GRUPPI[gruppo] || gruppo }); }
     campi.push({ nome: v.nome, etichetta: v.etichetta, tipo: v.tipo === 'euro' ? 'euro' : 'numero', obbligatorio: true, max: 8,
-      aiuto: v.nome.startsWith('gratis_') ? 'Sulle camicie, dopo gli sconti.' : v.nome === 'tutte' ? 'Se le accendi tutte, si paga questo.' : '' });
+      aiuto: v.nome === primoEuro ? 'Euro interi.' : v.nome.startsWith('gratis_') ? 'Sulle camicie, dopo gli sconti.' : v.nome === 'tutte' ? 'Se le accendi tutte, si paga questo.' : '' });
   }
   const m = modulo(campi, attuali, {
     scritta: 'Salva',
@@ -62,13 +65,15 @@ async function prezzi(corpo, segnale) {
       // (gli errori di prima vanno via: un controllo nuovo li rimette dove servono)
       for (const nome of m.caselle.keys()) m.segna(nome, '');
       const prova = await api('configuratore/prezzi', { metodo: 'PUT', corpo: { ...valori, prova: true } });
-      if (!prova.cambi.length) { m.salvato(); avviso('Non hai cambiato niente.'); throw annulla(); }
+      if (!prova.cambi.length) { m.salvato(); avviso(NIENTE); throw annulla(); }
       if (!(await confermaCambi('Salvare questi prezzi?', prova.cambi))) throw annulla();
       const fatto = await api('configuratore/prezzi', { metodo: 'PUT', corpo: valori });
       attuali = fatto.valori;
       for (const v of voci) m.caselle.get(v.nome).casella.value = v.tipo === 'euro' ? euroCasella(attuali[v.nome]) : String(attuali[v.nome]);
     },
   });
+  // (tastiera con le sole cifre: senza la virgola, che qui non serve)
+  for (const v of voci) if (v.tipo === 'euro') m.caselle.get(v.nome).casella.setAttribute('inputmode', 'numeric');
   metti(corpo, scheda('', m.el));
 }
 
@@ -114,7 +119,15 @@ async function tessuti(corpo, segnale) {
   const categorie = new Map(r.categorie.map((c) => [c.id, c.nome]));
   const colori = new Map((r.colori || []).map((c) => [c.id, c.nome]));
   const disegni = new Map((r.disegni || []).map((c) => [c.id, c.nome]));
-  const tutti = r.tessuti.map((t) => ({ ...t, cerca: piano([t.nome, t.id, categorie.get(t.categoria), colori.get(t.colore), disegni.get(t.disegno)].join(' ')) }));
+  // il nome della cartella colori («articolo · codice», solo nel backoffice e solo dove l'archivio riservato c'è) si
+  // vede accanto al nome del sito e si cerca; il codice del sito (t0503) si cerca ma si vede solo se due nomi sono uguali
+  const quanti = new Map();
+  for (const t of r.tessuti) quanti.set(t.nome, (quanti.get(t.nome) || 0) + 1);
+  const tutti = r.tessuti.map((t) => ({
+    ...t,
+    sotto: [categorie.get(t.categoria), t.cartella, quanti.get(t.nome) > 1 ? t.id : ''].filter(Boolean).join(' · '),
+    cerca: piano([t.nome, t.id, t.cartella, categorie.get(t.categoria), colori.get(t.colore), disegni.get(t.disegno)].filter(Boolean).join(' ')),
+  }));
   let categoria = '', stato = '', testo = '';
 
   const barraCategorie = h('div');
@@ -123,7 +136,7 @@ async function tessuti(corpo, segnale) {
   const conta = h('p', { class: 'gc-frase', 'aria-live': 'polite' });
   const lista = h('div');
   metti(corpo, h('div', { class: 'gc-tessuti' },
-    cercatore('Cerca un tessuto (nome, colore, codice)', (t) => { testo = piano(t); disegna(); }),
+    cercatore(r.tessuti.some((t) => t.cartella) ? 'Cerca per nome o cartella colori' : 'Cerca un tessuto', (t) => { testo = piano(t); disegna(); }),
     barraCategorie, barraStato,
     scheda('', h('div', { class: 'gc-tessuti__testa' }, conta, tasti), lista)));
 
@@ -176,7 +189,7 @@ async function tessuti(corpo, segnale) {
     disegnaTasti(voci);
     const ul = elenco(voci.map((t) => ({
       titolo: t.nome,
-      sotto: [categorie.get(t.categoria), t.id].filter(Boolean).join(' · '),
+      sotto: t.sotto,
       immagine: `/camicia/tessuti/${encodeURIComponent(t.id)}.webp`,
       spenta: !t.acceso,
       destra: interruttore(t.acceso, async (si) => {
