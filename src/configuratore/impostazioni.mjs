@@ -183,6 +183,9 @@ export function prezziLetti(x, testi) {
  * Le voci che si spengono o si rinominano: { personalizzazioni: [{ nome, etichetta }], colli: [{ id, nome }],
  * consegne: [{ id, nome, dettaglio, zona }] } (il ritiro non ha zona).
  */
+/** Il nome di una consegna nel backoffice: «Spedizione in Italia, 7 giorni lavorativi» (le spedizioni hanno lo stesso nome). */
+export const nomeConsegna = (c) => (c.zona ? `${c.nome}, ${String(c.dettaglio || '').toLowerCase()}` : c.nome);
+
 export function scelteDi(testi) {
   const campi = testi.scheda.camicia.campi;
   return {

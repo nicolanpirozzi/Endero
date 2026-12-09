@@ -26,7 +26,7 @@ import promoFile from '../../contenuti/it/promo.json';
 import catalogo from '../../contenuti/it/tessuti.json';
 import {
   CHIAVI, prezziDi, vociPrezzi, prezziPiatti, prezziDaModulo, prezziLetti, scelteDi, scelteLette, tessutiLetti,
-  promoDi, promoLetta, TESTI_BARRA, mezzanotteRoma, giornoRoma, NOME_MASSIMO, nomePulito, erroreNome,
+  promoDi, promoLetta, TESTI_BARRA, mezzanotteRoma, giornoRoma, NOME_MASSIMO, nomePulito, erroreNome, nomeConsegna,
 } from '../../src/configuratore/impostazioni.mjs';
 
 const TESSUTI = new Map(catalogo.tessuti.map((t) => [t.id, t]));
@@ -90,9 +90,6 @@ async function prezzi(r) {
 }
 
 // ------------------------------------------------------------------ personalizzazioni, colli e consegne
-
-/** Il nome di una consegna come lo legge il proprietario: «Spedizione in Italia, 7 giorni lavorativi» (il ritiro senza l'indirizzo). */
-const nomeConsegna = (c) => (c.zona ? `${c.nome}, ${String(c.dettaglio || '').toLowerCase()}` : c.nome);
 
 async function scelte(r) {
   const { env, metodo, request } = r;

@@ -447,6 +447,92 @@ console.log('Impostazioni del backoffice (2026-12-08): prezzi, scelte spente, te
   controlla('mezzanotte a Roma: d\'inverno e d\'estate', I.mezzanotteRoma('2027-01-07') === '2027-01-06T23:00:00Z' && I.mezzanotteRoma('2027-07-01') === '2027-06-30T22:00:00Z' && I.mezzanotteRoma('2027-02-30') === '' && I.mezzanotteRoma('ieri') === '');
 }
 
+console.log('Backoffice (2026-12-09): sconti a zero, consegne spente, nomi sul sito');
+{
+  const I = await import(pathToFileURL(join(cartella, 'imp.mjs')).href);
+  const testiFile = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/configuratore.json'), 'utf8'));
+  const promoFile = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/promo.json'), 'utf8'));
+  const { usaImpostazioni, SPEDIZIONI_TUTTE, PAESI_TUTTI, controllaIndirizzo } = R;
+  const giusti = I.prezziPiatti(I.prezziDi(testiFile));
+
+  // ---- uno sconto in mezzo si spegne con lo 0, e non conta nel confronto con quello sopra
+  let m = I.prezziDaModulo({ ...giusti, sconto_1: '0' }, testiFile);
+  controlla('sconto 2 a 0: si salva', m.prezzi?.sconti?.[1]?.sconto === 0, JSON.stringify(m));
+  m = I.prezziDaModulo({ ...giusti, sconto_1: '0', sconto_da_1: '2' }, testiFile);
+  controlla('… e il suo «da quante camicie» non si confronta con quello sopra', !!m.prezzi, JSON.stringify(m));
+  m = I.prezziDaModulo({ ...giusti, sconto_1: '0', sconto_2: '12' }, testiFile);
+  controlla('… lo sconto 3 si confronta con l\'1 (10%), non con il 2 spento', !!m.prezzi, JSON.stringify(m));
+  m = I.prezziDaModulo({ ...giusti, sconto_1: '0', sconto_2: '8' }, testiFile);
+  controlla(`… lo sconto 3 sotto l'1 acceso: «${m.errore}» sotto lo sconto 3`, !m.prezzi && m.campo === 'sconto_2' && /\(10%\)/.test(m.errore), JSON.stringify(m));
+  m = I.prezziDaModulo({ ...giusti, sconto_1: '0', sconto_da_2: '3' }, testiFile);
+  controlla(`… e il «da» dello sconto 3 dopo quello dell'1: «${m.errore}»`, !m.prezzi && m.campo === 'sconto_da_2' && /più di 3/.test(m.errore), JSON.stringify(m));
+  m = I.prezziDaModulo({ ...giusti, sconto_0: '0', sconto_1: '0', sconto_2: '0' }, testiFile);
+  controlla('… tutti a 0 si può: nessuno sconto per quantità', !!m.prezzi && m.prezzi.sconti.every((x) => x.sconto === 0), JSON.stringify(m));
+  usaImpostazioni({ [I.CHIAVI.prezzi]: I.prezziDaModulo({ ...giusti, sconto_1: '0' }, testiFile).prezzi });
+  controlla('con lo sconto 2 spento: 4 camicie −10% (quello di 3), 10 camicie −20%', R.sconto(4, DOPO).percento === 10 && R.sconto(10, DOPO).percento === 20 && R.sconto(2, DOPO).percento === 0);
+  usaImpostazioni({ [I.CHIAVI.prezzi]: I.prezziDaModulo({ ...giusti, sconto_0: '0', sconto_1: '0', sconto_2: '0' }, testiFile).prezzi });
+  controlla('… tutti spenti: nessuno sconto, nemmeno con 50 camicie', R.sconto(50, DOPO).percento === 0);
+  usaImpostazioni({});
+
+  // ---- consegne spente
+  const ue = { spedizione: 'ue_sette', destinatario: 'Marie Essai', indirizzo: 'Rue Inventée 1', cap: '75001', citta: 'Parigi', provincia: '', paese: 'FR' };
+  usaImpostazioni({ [I.CHIAVI.scelte]: { consegne_spente: ['ritiro'] } });
+  let e = errori(BASE);
+  controlla(`ritiro spento: l'ordine con il ritiro si ferma, «${e.spedizione}»`, e.spedizione === I.FRASI.consegna_spenta, JSON.stringify(e));
+  controlla('… la spedizione va', chiavi(errori(ordineCon(SPEDIRE))) === '' && chiavi(errori(ordineCon(ue))) === '', JSON.stringify(errori(ordineCon(SPEDIRE))));
+  let sp = R.TESTI.scheda.spedizione, passo = R.TESTI.scheda.passi.find((p) => p.id === 'spedizione');
+  controlla('… il ritiro non è tra le opzioni, i Paesi ci sono tutti', !sp.opzioni.some((o) => o.id === 'ritiro') && R.PAESI.length === PAESI_TUTTI.length);
+  controlla(`… nessuna frase offre il ritiro: «${JSON.stringify(passo).match(/Ritiro|ritiro/g) || 'nessuna'}»`, !/ritir/i.test(JSON.stringify(passo)) && !/ritiro o spedizione/i.test(JSON.stringify(R.TESTI.scheda.errori)) && !/scegli il ritiro/i.test(JSON.stringify(R.TESTI.scheda.errori)), JSON.stringify(passo));
+  controlla('… ma gli ordini già fatti con il ritiro si leggono (SPEDIZIONI_TUTTE)', SPEDIZIONI_TUTTE.some((o) => o.id === 'ritiro') && !R.SPEDIZIONI.some((o) => o.id === 'ritiro'));
+
+  usaImpostazioni({ [I.CHIAVI.scelte]: { consegne_spente: ['ue_quindici', 'ue_sette'] } });
+  controlla('UE spenta: si sceglie solo l\'Italia', R.PAESI.length === 1 && R.PAESI[0].id === 'IT', R.PAESI.map((p) => p.id).join());
+  e = errori(ordineCon(ue));
+  controlla(`… un ordine per la Francia si ferma: «${e.spedizione || e.paese}»`, !!(e.spedizione || e.paese), JSON.stringify(e));
+  controlla(`… la frase della spedizione gratuita dice solo l'Italia: «${R.TESTI.scheda.spedizione.gratis_nota}»`, /200 €/.test(R.TESTI.scheda.spedizione.gratis_nota) && !/Unione Europea|300/.test(R.TESTI.scheda.spedizione.gratis_nota));
+  controlla('… ritiro e Italia vanno', chiavi(errori(BASE)) === '' && chiavi(errori(ordineCon(SPEDIRE))) === '');
+
+  usaImpostazioni({ [I.CHIAVI.scelte]: { consegne_spente: ['sette', 'cinque'] } });
+  controlla('Italia spenta: l\'Italia non si sceglie, il ritiro e l\'UE sì', !R.PAESI.some((p) => p.id === 'IT') && R.PAESI.length === PAESI_TUTTI.length - 1 && chiavi(errori(BASE)) === '' && chiavi(errori(ordineCon(ue))) === '');
+  e = errori(ordineCon(SPEDIRE));
+  controlla(`… un ordine per Napoli si ferma: «${e.spedizione}»`, e.spedizione === I.FRASI.consegna_spenta, JSON.stringify(e));
+  controlla(`… la frase della spedizione gratuita dice solo l'UE: «${R.TESTI.scheda.spedizione.gratis_nota}»`, /300 €/.test(R.TESTI.scheda.spedizione.gratis_nota) && !/200 €|in Italia/.test(R.TESTI.scheda.spedizione.gratis_nota));
+  controlla('… una camicia ripulita con il ritiro ha un Paese (non si rompe)', !!ordinePulito(BASE, { adesso: DOPO }).spedizione);
+
+  usaImpostazioni({ [I.CHIAVI.scelte]: { consegne_spente: ['sette', 'cinque', 'ue_quindici', 'ue_sette'] } });
+  sp = R.TESTI.scheda.spedizione; passo = R.TESTI.scheda.passi.find((p) => p.id === 'spedizione');
+  controlla(`solo il ritiro: nessun Paese, nessuna frase sulla spedizione gratuita, passo «${passo.nome}»`, !R.PAESI.length && sp.gratis_nota === '' && sp.opzioni.length === 1 && passo.nome === 'Ritiro', JSON.stringify({ nota: sp.gratis_nota, passo: passo.nome }));
+  controlla('… il ritiro va, la spedizione no', chiavi(errori(BASE)) === '' && errori(ordineCon(SPEDIRE)).spedizione === I.FRASI.consegna_spenta);
+  controlla('… una camicia ripulita con il ritiro non si rompe', ordinePulito(BASE, { adesso: DOPO }).spedizione?.modo === 'ritiro');
+
+  usaImpostazioni({ [I.CHIAVI.scelte]: { consegne_spente: ['ritiro', 'sette', 'cinque', 'ue_quindici', 'ue_sette'] } });
+  controlla('tutte spente non si può: restano tutte', R.TESTI.scheda.spedizione.opzioni.length === 5 && chiavi(errori(BASE)) === '');
+  usaImpostazioni({});
+  controlla('… e senza impostazioni tornano tutte, con i Paesi', R.TESTI.scheda.spedizione.opzioni.length === 5 && R.PAESI.length === PAESI_TUTTI.length);
+  e = controllaIndirizzo({ destinatario: '', indirizzo: '', cap: '1', citta: '', provincia: 'XX' }, PAESI_TUTTI.find((p) => p.id === 'IT'));
+  controlla(`controllaIndirizzo (la correzione dal backoffice): ${chiavi(e)}`, chiavi(e) === 'cap,citta,destinatario,indirizzo,provincia', JSON.stringify(e));
+  controlla('… e un indirizzo giusto va', chiavi(controllaIndirizzo({ destinatario: 'Mario Rossi', indirizzo: 'Via Inventata 1', cap: '80100', citta: 'Napoli', provincia: 'NA' }, PAESI_TUTTI.find((p) => p.id === 'IT'))) === '');
+
+  // ---- nomi sul sito
+  const NOMI = { [I.CHIAVI.scelte]: { nomi: { personalizzazioni: { taschino: 'Tasca sul petto' }, colli: { francese: 'Francese classico' } } }, [I.CHIAVI.tessuti]: { nomi: { [T1]: 'Popeline di prova' } } };
+  const x = I.conImpostazioni(testiFile, promoFile, NOMI);
+  const campo = (n) => x.testi.scheda.camicia.campi.find((c) => c.nome === n);
+  controlla('nomi: l\'etichetta della personalizzazione e il nome del collo cambiano nei testi', campo('taschino').etichetta === 'Tasca sul petto' && campo('collo').opzioni.find((o) => o.id === 'francese').nome === 'Francese classico');
+  controlla('… il nome del tessuto arriva a chi scrive le pagine', x.nomiTessuti.get(T1) === 'Popeline di prova' && x.nomiTessuti.size === 1);
+  controlla('… e i file non cambiano', testiFile.scheda.camicia.campi.find((c) => c.nome === 'taschino').etichetta === 'Taschino');
+  usaImpostazioni(NOMI);
+  controlla('… nella pagina il campo si chiama come il nome nuovo, e l\'ordine va come prima', R.TESTI.scheda.camicia.campi.find((c) => c.nome === 'taschino').etichetta === 'Tasca sul petto' && chiavi(errori(ordineCon({ taschino: 'si', taschino_tessuto: T2 }))) === '');
+  usaImpostazioni({});
+  const sl = I.scelteLette({ nomi: { personalizzazioni: { taschino: 'Taschino', inventata: 'X', asola: '<b>' }, colli: { francese: 7, coreano: 'Coreano moderno' } } }, testiFile);
+  controlla('nomi letti: via quelli uguali a quello di partenza, delle voci che non esistono e quelli sbagliati', JSON.stringify(sl.nomi) === JSON.stringify({ personalizzazioni: {}, colli: { coreano: 'Coreano moderno' } }), JSON.stringify(sl.nomi));
+  for (const [nome, v, altri, frase] of [['vuoto', '', [], /Scrivi un nome/], ['con < >', 'Tasca <b>', [], /Non usare i segni/], ['con [[ ]]', '[[Tasca]]', [], /Non usare i segni/],
+    ['troppo lungo', 'x'.repeat(I.NOME_MASSIMO + 1), [], new RegExp(`Al massimo ${I.NOME_MASSIMO}`)], ['uguale a un altro (maiuscole a parte)', 'asola colorata', ['Asola colorata'], /C'è già/]]) {
+    const err = I.erroreNome(I.nomePulito(v), altri);
+    controlla(`nome ${nome}: «${err}»`, frase.test(err || ''), err);
+  }
+  controlla('nome giusto: nessun errore, spazi tolti', I.erroreNome(I.nomePulito('  Tasca   sul petto '), ['Asola colorata']) === '' && I.nomePulito('  Tasca   sul petto ') === 'Tasca sul petto', `«${I.nomePulito('  Tasca   sul petto ')}» ${I.erroreNome(I.nomePulito('  Tasca   sul petto '), [])}`);
+}
+
 rmSync(cartella, { recursive: true, force: true });
 console.log(`\n${passati} controlli passati, ${falliti.length} falliti`);
 if (falliti.length) { console.log(falliti.map((x) => ' - ' + x).join('\n')); process.exit(1); }

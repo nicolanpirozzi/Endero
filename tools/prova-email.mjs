@@ -422,6 +422,50 @@ console.log('Dati dell\'azienda e orari dal backoffice (dati inventati)');
   controlla('senza le tabelle del backoffice: indirizzo dei file, nessun errore', /Viale del Toro 22/.test(r.testo));
 }
 
+console.log('Nomi sul sito dal backoffice (nomi inventati)');
+{
+  // un nome sul sito cambiato nel backoffice (2026-12-09): al cliente solo quello nuovo; a Endero quello nuovo con il
+  // nome di partenza fra parentesi, così il laboratorio riconosce la voce; il nome vero della cartella resta com'è
+  const { datiDelBackoffice, ordinePerEndero, ordinePerCliente } = await import(pathToFileURL(uscita).href);
+  const catalogo = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/tessuti.json'), 'utf8'));
+  const conf = JSON.parse(readFileSync(join(RADICE, 'contenuti/it/configuratore.json'), 'utf8'));
+  const partenza = catalogo.tessuti.find((t) => t.id === 't0501').nome;
+  const taschino = conf.scheda.camicia.campi.find((c) => c.nome === 'taschino').etichetta;
+  const francese = conf.scheda.camicia.campi.find((c) => c.nome === 'collo').opzioni.find((o) => o.id === 'francese').nome;
+  const valori = {
+    'configuratore.scelte': { personalizzazioni_spente: [], colli_spenti: [], consegne_spente: [], nomi: { personalizzazioni: { taschino: 'Tasca sul petto' }, colli: { francese: 'Francese classico' } } },
+    'configuratore.tessuti': { spenti: [], nomi: { t0501: 'Popeline di prova' } },
+  };
+  const db = {
+    prepare: () => ({
+      first: async () => null,
+      bind: () => ({ all: async () => ({ results: Object.entries(valori).map(([chiave, v]) => ({ chiave, valore: JSON.stringify(v) })) }) }),
+    }),
+  };
+  const o = {
+    quantita: 1, tessuto: 't0501', collo: 'francese', taschino: { tessuto: 't0501' }, asola: null, bottone: 'tinta', filato_bottone: '', iniziali: null,
+    interno_collo: null, interno_polso: null, polsino: null,
+    misure: { giro_collo: 41, spalla: 47, spallina: 16.5, torace: 56, pancia: 51, bacino: 54, lunghezza_manica: 61, braccio: 19.25, avambraccio: 15.5, polso: 11, lunghezza_davanti: 69, lunghezza_dietro: 80.5 },
+    cliente: { nome: 'Mario Rossi', telefono: '333 1234567', email: 'mario@esempio.it' }, spedizione: { modo: 'ritiro' },
+    conti: { personalizzazioni: ['taschino'], camicia: 100, quantita: 1, capi: 100, spedizione: 0, gratis: false, totale: 100 },
+  };
+  const dati = { numero: 'E-2026-000050', ordine: o, taglia: { riga: 'Taglia 41', daVerificare: false, motivi: [] }, pagato: new Date('2026-12-09T10:00:00Z'), pagatoCentesimi: 10000, totaleCentesimi: 10000,
+    emailCliente: 'mario@esempio.it', tessutiVeri: { t0501: { articolo: 'Articolo Finto', codice: 'F-1', cartella: 'Cartella Finta', posizione: '2' } } };
+  await datiDelBackoffice({ DB: db });
+  const a = ordinePerEndero(dati), c = ordinePerCliente(dati);
+  controlla('al cliente: il tessuto con il nome nuovo, senza quello di partenza', c.html.includes('Popeline di prova') && !c.html.includes(partenza) && c.testo.includes('Popeline di prova'), c.testo.match(/.*Popeline.*|.*Tessuto.*/g)?.join(' / '));
+  controlla('al cliente: collo e personalizzazione con il nome nuovo', c.testo.includes('Francese classico') && c.testo.includes('Tasca sul petto') && !new RegExp(`\\b${taschino}\\b`).test(c.testo.replace('Tasca sul petto', '')), c.testo.slice(0, 600));
+  controlla(`a Endero: il tessuto «Popeline di prova (${partenza})» e il nome vero della cartella`, a.html.includes(`Popeline di prova (${partenza})`) && /Articolo Finto · F-1/.test(a.html), a.testo.match(/.*Popeline.*/g)?.join(' / '));
+  controlla(`a Endero: «Francese classico (${francese})» e «Tasca sul petto (${taschino})»`, a.testo.includes(`Francese classico (${francese})`) && a.testo.includes(`Tasca sul petto (${taschino})`), a.testo.slice(0, 800));
+  // tornati ai nomi di partenza: le email di prima, senza parentesi
+  valori['configuratore.scelte'] = { personalizzazioni_spente: [], colli_spenti: [], consegne_spente: [], nomi: { personalizzazioni: {}, colli: {} } };
+  valori['configuratore.tessuti'] = { spenti: [], nomi: {} };
+  await datiDelBackoffice({ DB: db });
+  const a2 = ordinePerEndero(dati), c2 = ordinePerCliente(dati);
+  controlla('tornati ai nomi di partenza: niente nomi nuovi né parentesi', !/Popeline di prova|Francese classico|Tasca sul petto/.test(a2.html + c2.html) && c2.html.includes(partenza) && !a2.testo.includes(`${francese} (`), a2.testo.slice(0, 300));
+  await datiDelBackoffice({});
+}
+
 rmSync(cartella, { recursive: true, force: true });
 console.log(`\n${passati} controlli passati, ${falliti.length} falliti`);
 if (falliti.length) { console.log(falliti.map((x) => ' - ' + x).join('\n')); process.exit(1); }

@@ -146,7 +146,7 @@ function riservatoBanco(valore) {
     // ---------------------------------------------------------------- prezzi
     await page.goto(`${BASE}/gestione/#/configuratore`);
     await page.waitForSelector('.g-schermata .g-modulo');
-    controlla('«Camicia su misura»: titolo e tre schede', (await page.textContent('.g-titolo')) === 'Camicia su misura' && (await page.$$('.g-schermata .g-filtro')).length === 3);
+    controlla('«Camicia su misura»: titolo e quattro schede', (await page.textContent('.g-titolo')) === 'Camicia su misura' && (await page.$$('.g-schermata .g-filtro')).length === 4);
     controlla('prezzi: 17 caselle, la partenza dice 80', (await page.$$('.g-schermata .g-modulo input')).length === 17 && (await casella(page, 'Prezzo di partenza').inputValue()) === '80');
     controlla('prezzi: nessuna striscia di lato', await senzaStriscia(page));
     const tastiere = await page.$$eval('.g-schermata .g-modulo input', (i) => i.map((x) => x.getAttribute('inputmode')));

@@ -320,9 +320,13 @@ async function registroInParole() {
   prova('promo', await voce('configuratore', 'promo', pr, { ...pr, sconto: pr.sconto + 1, barra: { ...pr.barra, testo: 'Frase nuova' } }),
     [`Sconto (%): ${pr.sconto}% → ${pr.sconto + 1}%`, `Frase: ${pr.barra.testo} → Frase nuova`], 'Promo e barra');
   const pers = m.testi.scheda.camicia.campi.find((c) => c.personalizzazione);
-  prova('personalizzazione spenta', await voce('configuratore', 'scelte', { personalizzazioni_spente: [], colli_spenti: [] }, { personalizzazioni_spente: [pers.nome], colli_spenti: [] }), [`${pers.etichetta}: accesa → spenta`], 'Personalizzazioni e colli');
+  prova('personalizzazione spenta', await voce('configuratore', 'scelte', { personalizzazioni_spente: [], colli_spenti: [] }, { personalizzazioni_spente: [pers.nome], colli_spenti: [] }), [`${pers.etichetta}: accesa → spenta`], 'Personalizzazioni, colli e consegne');
+  prova('consegna spenta e nome sul sito cambiato', await voce('configuratore', 'scelte', { personalizzazioni_spente: [], colli_spenti: [], consegne_spente: [] },
+    { personalizzazioni_spente: [], colli_spenti: [], consegne_spente: ['ritiro'], nomi: { personalizzazioni: { [pers.nome]: 'Nome nuovo' }, colli: {} } }),
+  [`${pers.etichetta}: nome sul sito: ${pers.etichetta} → Nome nuovo`, 'Consegna: Ritiro in laboratorio: accesa → spenta'], 'Personalizzazioni, colli e consegne');
   const t = m.tessuti.tessuti[0];
   prova('tessuto spento (nome del sito, non il codice)', await voce('configuratore', 'tessuti', { spenti: [] }, { spenti: [t.id] }), [`${t.nome}: acceso → spento`], 'Tessuti');
+  prova('tessuto con il nome sul sito nuovo', await voce('configuratore', 'tessuti', { spenti: [], nomi: {} }, { spenti: [], nomi: { [t.id]: 'Tessuto nuovo' } }), [`${t.nome}: nome sul sito: ${t.nome} → Tessuto nuovo`], 'Tessuti');
   const [idTesto, testoInfo] = [...m.TESTI.entries()].find(([, x]) => x.pagina === 'su-misura');
   prova('testo di una pagina', await voce('sito', 'testi', { [idTesto]: 'Prima' }, { [idTesto]: 'Dopo' }), [`Su misura · ${testoInfo.etichetta}: Prima → Dopo`], 'Testi');
   prova('orari', await voce('sito', 'orari', { lun: [], mar: [{ apre: '09:00', chiude: '18:00' }] }, { lun: [{ apre: '09:00', chiude: '13:00' }, { apre: '15:00', chiude: '19:00' }], mar: [{ apre: '09:00', chiude: '18:00' }] }),

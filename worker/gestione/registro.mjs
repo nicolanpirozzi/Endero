@@ -13,14 +13,14 @@ import { descrivi } from './codici.mjs';
 import { NOMI_AZIENDA } from './azienda.mjs';
 import { PAGINE, TESTI, DOMANDE } from './sito-testi.mjs';
 import { GIORNI, NOMI_GIORNI } from '../../src/parti/orari.mjs';
-import { vociPrezzi, prezziPiatti, scelteDi, giornoRoma, TESTI_BARRA } from '../../src/configuratore/impostazioni.mjs';
+import { vociPrezzi, prezziPiatti, scelteDi, nomeConsegna, giornoRoma, TESTI_BARRA } from '../../src/configuratore/impostazioni.mjs';
 import testiConfiguratore from '../../contenuti/it/configuratore.json';
 import catalogoTessuti from '../../contenuti/it/tessuti.json';
 
 const PAGINA = 50;
 const NOME_PASSO = Object.fromEntries([...PASSI.spedizione, ...PASSI.ritiro]);
 const TESSUTI = new Map(catalogoTessuti.tessuti.map((t) => [t.id, t.nome]));
-const PARTI_CONFIGURATORE = { prezzi: 'Prezzi', scelte: 'Personalizzazioni e colli', tessuti: 'Tessuti', promo: 'Promo e barra' };
+const PARTI_CONFIGURATORE = { prezzi: 'Prezzi', scelte: 'Personalizzazioni, colli e consegne', tessuti: 'Tessuti', promo: 'Promo e barra' };
 const PARTI_SITO = { azienda: 'Azienda', orari: 'Orari', chiusure: 'Chiusure', testi: 'Testi' };
 const MAX_RIGHE = 40;
 
@@ -113,22 +113,43 @@ function righePrezzi(prima, dopo) {
   return confronta(piatti(prima), piatti(dopo), voci.map((v) => [v.nome, v.etichetta, scrivi(v.tipo)]));
 }
 
-/** Personalizzazioni e colli: quelli che si sono accesi o spenti. */
+/** Personalizzazioni, colli e consegne: quelli che si sono accesi o spenti, e i nomi sul sito cambiati. */
 function righeScelte(prima, dopo) {
-  const { personalizzazioni, colli } = scelteDi(testiConfiguratore);
+  const { personalizzazioni, colli, consegne } = scelteDi(testiConfiguratore);
   const out = [];
   const spenti = (o, k) => new Set(Array.isArray(oggetto(o)?.[k]) ? o[k] : []);
-  const [pa, pb, ca, cb] = [spenti(prima, 'personalizzazioni_spente'), spenti(dopo, 'personalizzazioni_spente'), spenti(prima, 'colli_spenti'), spenti(dopo, 'colli_spenti')];
-  for (const p of personalizzazioni) if (pa.has(p.nome) !== pb.has(p.nome)) out.push({ etichetta: p.etichetta, prima: pa.has(p.nome) ? 'spenta' : 'accesa', dopo: pb.has(p.nome) ? 'spenta' : 'accesa' });
-  for (const c of colli) if (ca.has(c.id) !== cb.has(c.id)) out.push({ etichetta: `Collo ${c.nome}`, prima: ca.has(c.id) ? 'spento' : 'acceso', dopo: cb.has(c.id) ? 'spento' : 'acceso' });
+  const nomi = (o, k) => oggetto(oggetto(oggetto(o)?.nomi)?.[k]) || {};
+  const [pa, pb, ca, cb, sa, sb] = [
+    spenti(prima, 'personalizzazioni_spente'), spenti(dopo, 'personalizzazioni_spente'),
+    spenti(prima, 'colli_spenti'), spenti(dopo, 'colli_spenti'), spenti(prima, 'consegne_spente'), spenti(dopo, 'consegne_spente'),
+  ];
+  const [npa, npb, nca, ncb] = [nomi(prima, 'personalizzazioni'), nomi(dopo, 'personalizzazioni'), nomi(prima, 'colli'), nomi(dopo, 'colli')];
+  const nome = (n, k, partenza) => (typeof n[k] === 'string' && n[k] ? n[k] : partenza);
+  for (const p of personalizzazioni) {
+    if (pa.has(p.nome) !== pb.has(p.nome)) out.push({ etichetta: p.etichetta, prima: pa.has(p.nome) ? 'spenta' : 'accesa', dopo: pb.has(p.nome) ? 'spenta' : 'accesa' });
+    const [a, b] = [nome(npa, p.nome, p.etichetta), nome(npb, p.nome, p.etichetta)];
+    if (a !== b) out.push({ etichetta: `${p.etichetta}: nome sul sito`, prima: a, dopo: b });
+  }
+  for (const c of colli) {
+    if (ca.has(c.id) !== cb.has(c.id)) out.push({ etichetta: `Collo ${c.nome}`, prima: ca.has(c.id) ? 'spento' : 'acceso', dopo: cb.has(c.id) ? 'spento' : 'acceso' });
+    const [a, b] = [nome(nca, c.id, c.nome), nome(ncb, c.id, c.nome)];
+    if (a !== b) out.push({ etichetta: `Collo ${c.nome}: nome sul sito`, prima: a, dopo: b });
+  }
+  for (const c of consegne) if (sa.has(c.id) !== sb.has(c.id)) out.push({ etichetta: `Consegna: ${nomeConsegna(c)}`, prima: sa.has(c.id) ? 'spenta' : 'accesa', dopo: sb.has(c.id) ? 'spenta' : 'accesa' });
   return out;
 }
 
-/** Tessuti: quelli accesi o spenti, con il nome del sito. */
+/** Tessuti: quelli accesi o spenti e i nomi sul sito cambiati, con il nome di partenza. */
 function righeTessuti(prima, dopo) {
   const a = new Set(Array.isArray(oggetto(prima)?.spenti) ? prima.spenti : []), b = new Set(Array.isArray(oggetto(dopo)?.spenti) ? dopo.spenti : []);
+  const na = oggetto(oggetto(prima)?.nomi) || {}, nb = oggetto(oggetto(dopo)?.nomi) || {};
+  const nome = (n, id, partenza) => (typeof n[id] === 'string' && n[id] ? n[id] : partenza);
   const out = [];
-  for (const [id, nome] of TESSUTI) if (a.has(id) !== b.has(id)) out.push({ etichetta: nome, prima: a.has(id) ? 'spento' : 'acceso', dopo: b.has(id) ? 'spento' : 'acceso' });
+  for (const [id, partenza] of TESSUTI) {
+    if (a.has(id) !== b.has(id)) out.push({ etichetta: partenza, prima: a.has(id) ? 'spento' : 'acceso', dopo: b.has(id) ? 'spento' : 'acceso' });
+    const [x, y] = [nome(na, id, partenza), nome(nb, id, partenza)];
+    if (x !== y) out.push({ etichetta: `${partenza}: nome sul sito`, prima: x, dopo: y });
+  }
   return out;
 }
 

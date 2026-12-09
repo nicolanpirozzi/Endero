@@ -224,3 +224,39 @@
   font-size: 14px;
 }
 
+
+/* personalizzazioni, colli e tessuti: il nome si tocca per cambiarlo, l'interruttore sta accanto, fuori dal tasto
+   (come gli utenti) */
+.gc-riga {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 22px;
+}
+
+.gc-riga > .g-elenco__tocca {
+  flex: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.gc-riga__cambia {
+  flex: none;
+  color: var(--blu);
+  font-size: 13px;
+  text-decoration: underline;
+  text-decoration-color: var(--blu-tenue);
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .gc-riga {
+    gap: 4px;
+    padding-right: 16px;
+  }
+
+  .gc-riga > .g-elenco__tocca {
+    gap: 10px;
+    padding-right: 8px;
+  }
+}
