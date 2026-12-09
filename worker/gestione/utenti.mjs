@@ -26,17 +26,23 @@ export async function api(r) {
   const email = String(parti[0] || '').toLowerCase();
   const u = email && await env.DB.prepare('SELECT email, nome, attivo FROM gestori WHERE email = ?').bind(email).first();
   if (!u) return nonTrovato();
-  if (email === gestore.email && (metodo === 'DELETE' || metodo === 'PATCH')) {
-    const d = metodo === 'PATCH' ? await corpoJson(r.request) : null;
-    if (metodo === 'DELETE' || d?.attivo === false) return errore('Non puoi toglierti da solo.', 422);
-  }
+  if (email === gestore.email && metodo === 'DELETE') return errore('Non puoi toglierti da solo.', 422);
   if (metodo === 'PATCH') {
+    // (il corpo si legge una volta sola: la seconda lettura dava null, e il nome non si salvava; revisione del 2026-12-09)
     const d = await corpoJson(r.request);
-    const nome = d && 'nome' in d ? testo(d.nome, 60) : u.nome;
-    const attivo = d && 'attivo' in d ? (d.attivo ? 1 : 0) : u.attivo;
+    if (!d) return errore('Richiesta non valida.', 400);
+    // spegnersi da soli no, con qualsiasi valore che vuol dire «spento» (false, 0, null, "")
+    if (email === gestore.email && 'attivo' in d && !d.attivo) return errore('Non puoi toglierti da solo.', 422);
+    const nome = 'nome' in d ? testo(d.nome, 60) : u.nome;
+    const attivo = 'attivo' in d ? (d.attivo ? 1 : 0) : u.attivo;
+    if (nome === u.nome && attivo === u.attivo) return json({ ok: true });
     await env.DB.prepare('UPDATE gestori SET nome = ?, attivo = ? WHERE email = ?').bind(nome, attivo, email).run();
     if (!attivo) await env.DB.prepare('DELETE FROM sessioni WHERE email = ?').bind(email).run();
-    await r.registra({ cosa: 'utenti', rif: email, frase: attivo ? `Riacceso ${email}` : `Spento ${email}`, prima: u, dopo: { email, nome, attivo } });
+    // la frase dice ciò che è cambiato
+    const frasi = [];
+    if (attivo !== u.attivo) frasi.push(attivo ? `Riacceso ${email}` : `Spento ${email}`);
+    if (nome !== u.nome) frasi.push(nome ? `Nome di ${email}: «${u.nome || '—'}» → «${nome}»` : `Tolto il nome di ${email}`);
+    await r.registra({ cosa: 'utenti', rif: email, frase: frasi.join(' · '), prima: u, dopo: { email, nome, attivo } });
     return json({ ok: true });
   }
   if (metodo === 'DELETE') {

@@ -575,6 +575,16 @@ async function proveDomande(page, telefono) {
   controlla('nessuna domanda: rifiutato', r.status() === 422);
   r = await api(page, 'PUT', 'sito/domande/configuratore', { voci: [{ domanda: 'Un link fuori dal sito?', risposta: 'Non si può mettere.', link: { testo: 'Altrove', href: 'https://esempio.it/' } }] });
   controlla('un link fuori dal sito: rifiutato', r.status() === 422);
+  // «//…» il browser lo legge come un altro sito (//localhost/x è https://localhost/x): rifiutato anche lui
+  for (const href of ['//localhost/x', '//3627734734/', '//esempio.it/#domande']) {
+    r = await api(page, 'PUT', 'sito/domande/configuratore', { voci: [{ domanda: 'Un link con due barre?', risposta: 'Non si può mettere.', link: { testo: 'Altrove', href } }] });
+    controlla(`un link «${href}»: rifiutato`, r.status() === 422);
+  }
+  // dopo i salvataggi, con le pagine fatte dal Worker, i vecchi indirizzi portano ancora alle pagine nuove (301)
+  for (const [da, a] of [['/storia', '/chi-siamo/'], ['/cultura-e-artigianato/', '/chi-siamo/'], ['/configuratore', '/camicie-su-misura/configuratore/'], ['/contact-us', '/dove-siamo/']]) {
+    const v = await page.request.get(`${BASE}${da}`, { maxRedirects: 0 });
+    controlla(`dopo un salvataggio ${da} porta ancora a ${a} (301)`, v.status() === 301 && new URL(v.headers().location, BASE).pathname === a, `${v.status()} ${v.headers().location}`);
+  }
   r = await api(page, 'PUT', 'sito/domande/configuratore', { voci: Array.from({ length: 31 }, (_, k) => ({ domanda: `Domanda numero ${k}?`, risposta: 'Risposta di prova.' })) });
   controlla('31 domande: troppe', r.status() === 422);
   // Torna alle domande di partenza

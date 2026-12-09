@@ -270,6 +270,17 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('nuovo prodotto: «Non è sul sito: manca la foto»', /manca la foto/.test(await page.textContent('.g-testa')));
     controlla('nuovo prodotto: senza foto la pagina non c\'è', (await sito(page, `/collezione/maglieria/${nuovo}/`)).stato === 404);
 
+    // un titolo lungo, fino ai 120 caratteri che il modulo accetta: il prodotto si crea, anche due volte con lo stesso
+    // titolo (prima D1 rispondeva «LIKE or GLOB pattern too complex» e la pagina diceva «Qualcosa non è andato»)
+    const lungo = 'Camicia di prova in popeline di cotone a righe sottili con collo francese, polsini doppi e taschino sul lato del cuore';
+    const lungo120 = (lungo + ' xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx').slice(0, 120);
+    const l1 = await api('POST', 'catalogo/prodotti', { data: { titolo: lungo120, categoria: 'maglieria' } });
+    const l2 = await api('POST', 'catalogo/prodotti', { data: { titolo: lungo120, categoria: 'maglieria' } });
+    controlla(`titolo di ${lungo120.length} caratteri: il prodotto si crea, due volte con due indirizzi (${l1.json.id} · ${l2.json.id})`,
+      lungo120.length === 120 && l1.stato === 201 && l2.stato === 201 && Boolean(l1.json.id) && l2.json.id === `${l1.json.id}-2`, `${l1.stato} ${l2.stato}`);
+    for (const x of [l1, l2]) if (x.json.id) await api('DELETE', `catalogo/prodotti/${x.json.id}`, { data: {} });
+    controlla('titolo lungo: tolti tutti e due', !(await api('GET', 'catalogo')).json.prodotti.some((p) => p.id === l1.json.id || p.id === l2.json.id));
+
     // file sbagliati
     await page.setInputFiles('.c-foto__scegli input[type=file]', { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('non sono una foto') });
     controlla('un file di testo: «Questa non è una foto.»', Boolean(await aspettaAvviso(page, /non è una foto/, 4000)) && !(await page.$('.c-ritaglio')));
@@ -320,7 +331,8 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     controlla('sito: la foto è nella pagina, con le tre larghezze', Boolean(src) && new RegExp(`${foto1}-v-1400\\.`).test(s.html) && new RegExp(`${foto1}-v-400\\.`).test(s.html), src);
     const img = src ? await page.request.get(BASE + src.replace(/-v-\d+\./, '-v-400.')) : null;
     const corpo = img ? await img.body() : Buffer.alloc(0);
-    controlla(`sito: la foto si scarica, con il tipo giusto e la cache lunga (${img?.headers()['content-type']})`, img?.status() === 200 && /^image\/(webp|jpeg)$/.test(img.headers()['content-type']) && /immutable/.test(img.headers()['cache-control']));
+    // (nel browser al più un giorno, non un anno: una foto tolta non deve restare in giro; revisione del 2026-12-09)
+    controlla(`sito: la foto si scarica, con il tipo giusto e un giorno di cache (${img?.headers()['content-type']} · ${img?.headers()['cache-control']})`, img?.status() === 200 && /^image\/(webp|jpeg)$/.test(img.headers()['content-type']) && /max-age=86400\b/.test(img.headers()['cache-control']) && !/immutable/.test(img.headers()['cache-control']));
     controlla(`sito: la foto da 400 è 400 × 600 (${misure(corpo)})`, String(misure(corpo)) === '400,600');
     controlla('sito: una foto caricata che non c\'è dà 404', (await sito(page, '/foto/collezione/foto-zzzzzzzzzz-v-400.webp')).stato === 404);
     s = await sito(page, '/collezione/maglieria/');

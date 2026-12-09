@@ -52,19 +52,24 @@ async function entra(page) {
     const page = await contesto.newPage();
     const errori = [];
     page.on('pageerror', (e) => errori.push(String(e)));
-    // (le risposte 401 e 422 sono attese: prima di entrare, e il codice sbagliato)
-    page.on('console', (m) => { if (m.type() === 'error' && !/status of (401|422)/.test(m.text())) errori.push(m.text()); });
+    // (le risposte 401, 422 e 429 sono attese: prima di entrare, il codice sbagliato, un altro codice chiesto troppo presto)
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of (401|422|429)/.test(m.text())) errori.push(m.text()); });
 
     // senza accesso le API rispondono 401, e senza X-Gestione 403
     let r = await page.request.get(`${BASE}/gestione/api/utenti`, { headers: { 'X-Gestione': '1' } });
     controlla('senza accesso: 401', r.status() === 401, String(r.status()));
     r = await page.request.get(`${BASE}/gestione/api/accesso/io`);
     controlla('senza X-Gestione: rifiutato', r.status() === 403, String(r.status()));
-    // un'email che non può entrare riceve la stessa risposta, e nessun codice
+    // un'email che non può entrare riceve la stessa risposta, e nessun codice; anche chiedendone un altro subito
+    // (un'email per formato: la seconda richiesta della stessa email entro un minuto ha il suo «Aspetta un minuto»)
     const prima = leggiCodice();
-    r = await page.request.post(`${BASE}/gestione/api/accesso/codice`, { headers: { 'X-Gestione': '1', Origin: BASE }, data: { email: 'estraneo@esempio.it' } });
+    const estraneo = `estraneo-${formato}@esempio.it`;
+    const chiedi = (e) => page.request.post(`${BASE}/gestione/api/accesso/codice`, { headers: { 'X-Gestione': '1', Origin: BASE }, data: { email: e } });
+    r = await chiedi(estraneo);
     await attendi(300);
     controlla('un\'email sconosciuta: stessa risposta, nessun codice', r.status() === 200 && leggiCodice() === prima, `${r.status()} ${leggiCodice()}`);
+    const subito = await chiedi(estraneo);
+    controlla('un\'email sconosciuta, di nuovo subito: «Aspetta un minuto»', subito.status() === 429 && /Aspetta un minuto/.test((await subito.json()).errore || ''), String(subito.status()));
 
     // codice sbagliato
     await page.goto(`${BASE}/gestione/`, { waitUntil: 'networkidle' });
@@ -73,11 +78,37 @@ async function entra(page) {
     await page.fill('#accesso-email', EMAIL);
     await page.click('button[type=submit]');
     await page.waitForSelector('#accesso-codice', { state: 'visible' });
-    const giusto = await codice(prima);
-    await page.fill('#accesso-codice', giusto === '000000' ? '111111' : '000000');
+    const partito = Date.now();
+    let giusto = await codice(prima);
+    const sbagliato = (c) => (c === '000000' ? '111111' : '000000');
+    const errore = async () => (await page.isVisible('.g-accesso .g-campo__errore')) ? (await page.textContent('.g-accesso .g-campo__errore')) : '';
+    const scrivi = async (c) => { await page.fill('#accesso-codice', c); await page.waitForTimeout(600); return errore(); };
+    let sbaglio = await scrivi(sbagliato(giusto));
+    controlla(`codice sbagliato: «${sbaglio}»`, /^Codice sbagliato, riprova/.test(sbaglio) && !(await page.isVisible('.g-guscio')));
+    controlla('sotto il codice: «Mandami un altro codice» e «Cambia email»', await page.isVisible('button:has-text("Mandami un altro codice")') && await page.isVisible('button:has-text("Cambia email")'));
+    // un altro codice entro il minuto: «Aspetta un minuto…», e il codice di prima vale ancora
+    await page.click('button:has-text("Mandami un altro codice")');
     await page.waitForTimeout(600);
-    const sbaglio = await page.textContent('.g-accesso .g-campo__errore');
-    controlla(`codice sbagliato: «${sbaglio}»`, /codice/i.test(sbaglio || '') && !(await page.isVisible('.g-guscio')));
+    sbaglio = await errore();
+    controlla(`un altro codice subito: «${sbaglio}»`, /^Aspetta un minuto/.test(sbaglio) && leggiCodice() === giusto && await page.isVisible('#accesso-codice'));
+    if (formato === 'computer') {
+      // cinque sbagli: il codice non vale più, e lo dice
+      for (let i = 0; i < 3; i++) await scrivi(sbagliato(giusto));
+      sbaglio = await scrivi(sbagliato(giusto));
+      controlla(`il quinto codice sbagliato: «${sbaglio}»`, /troppe volte: chiedine un altro/.test(sbaglio));
+      sbaglio = await scrivi(giusto);
+      controlla(`dopo cinque sbagli nemmeno quello giusto entra: «${sbaglio}»`, /troppe volte/.test(sbaglio) && !(await page.isVisible('.g-guscio')));
+      // passato il minuto, «Mandami un altro codice» ne manda uno nuovo, alla stessa email
+      await attendi(Math.max(0, partito + 61000 - Date.now()));
+      const vecchio = giusto;
+      await page.click('button:has-text("Mandami un altro codice")');
+      giusto = await codice(vecchio);
+      await page.waitForTimeout(300);
+      const fraseAltro = await page.textContent('.g-accesso__frase');
+      controlla(`un altro codice dopo il minuto: arriva («${fraseAltro}»)`, Boolean(giusto) && giusto !== vecchio && /un altro codice a prova@esempio\.it/.test(fraseAltro) && !(await errore()));
+      sbaglio = await scrivi(vecchio);
+      controlla(`il codice di prima non vale più: «${sbaglio}»`, /^Codice sbagliato, riprova/.test(sbaglio) && !(await page.isVisible('.g-guscio')));
+    }
     await page.fill('#accesso-codice', giusto);
     await page.waitForSelector('.g-guscio', { timeout: 8000 }).catch(() => {});
     controlla('codice giusto: dentro', await page.isVisible('.g-guscio'));
@@ -95,6 +126,25 @@ async function entra(page) {
     await page.waitForSelector('.g-elenco__voce');
     const utenti = await page.$$eval('.g-elenco__voce', (v) => v.map((x) => x.textContent));
     controlla('utenti: le due persone, io con «Tu»', utenti.length >= 2 && utenti.some((x) => /Tu/.test(x)), JSON.stringify(utenti));
+    if (formato === 'computer') {
+      // cambiare il proprio nome: si salva, e il registro dice che cosa è cambiato; spegnersi da soli no, con nessun valore
+      const chiama = (metodo, percorso, data) => page.evaluate(async ([metodo, percorso, data]) => {
+        const r = await fetch(`/gestione/api/${percorso}`, { method: metodo, headers: { 'X-Gestione': '1', 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data), credentials: 'same-origin' });
+        return { stato: r.status, json: await r.json().catch(() => ({})) };
+      }, [metodo, percorso, data]);
+      const mio = () => chiama('GET', 'utenti').then((x) => x.json.utenti.find((u) => u.io));
+      const primaNome = (await mio()).nome;
+      let x = await chiama('PATCH', `utenti/${EMAIL}`, { nome: 'Nome di prova cambiato' });
+      const dopo = await mio();
+      controlla('utenti: il proprio nome si cambia e si salva', x.stato === 200 && dopo.nome === 'Nome di prova cambiato' && dopo.attivo, `${x.stato} ${dopo.nome}`);
+      const reg = (await chiama('GET', 'registro?cosa=utenti')).json.voci || [];
+      controlla(`registro: «${reg[0]?.frase}»`, /^Nome di prova@esempio\.it: «.*» → «Nome di prova cambiato»$/.test(reg[0]?.frase || '') && !/Riacceso/.test(reg[0]?.frase || ''));
+      const spegni = [];
+      for (const v of [false, 0, null, '']) spegni.push((await chiama('PATCH', `utenti/${EMAIL}`, { attivo: v })).stato);
+      controlla(`spegnersi da soli: rifiutato con false, 0, null e "" (${spegni.join(' ')})`, spegni.every((n) => n === 422) && (await mio()).attivo);
+      x = await chiama('PATCH', `utenti/${EMAIL}`, { nome: primaNome });
+      controlla('utenti: il nome di prima rimesso', x.stato === 200 && (await mio()).nome === primaNome);
+    }
     // il registro ha l'accesso appena fatto
     await page.goto(`${BASE}/gestione/#/registro`);
     await page.waitForSelector('.g-elenco__voce');

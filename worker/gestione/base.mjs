@@ -107,15 +107,30 @@ export async function scriviImpostazione(env, chiave, valore, email) {
     .bind(chiave, JSON.stringify(valore), email).run();
 }
 
-/** Un CSV che Excel apre bene: separatore «;», a capo di Windows, il segno BOM in cima per le lettere accentate. */
+/**
+ * Un telefono per il CSV: «+39 333 …» diventa «00 39 333 …». Con il + davanti Excel lo leggerebbe come una formula (e
+ * l'apostrofo che lo impedisce si vedrebbe nella cella); lo spazio dopo lo 00 lo tiene testo, con gli zeri. Solo un
+ * telefono fatto di +, cifre, spazi, trattini, punti, barre e parentesi; il resto non cambia (revisione del 2026-12-09).
+ */
+export function telefonoCsv(v) {
+  const s = String(v ?? '');
+  return /^\s*\+\s*\d[\d\s\-./()]*$/.test(s) ? `00 ${s.trim().slice(1).trim()}` : s;
+}
+
+/**
+ * Un CSV che Excel apre bene: separatore «;», a capo di Windows, il segno BOM in cima per le lettere accentate. La prima
+ * riga è quella dei titoli: le colonne «Telefono» passano da telefonoCsv.
+ */
 export function csv(righe) {
-  const cella = (v) => {
+  const telefoni = new Set((righe[0] || []).map((t, i) => (/^telefono$/i.test(String(t).trim()) ? i : -1)).filter((i) => i >= 0));
+  const cella = (v, i, prima) => {
     let s = v === null || v === undefined ? '' : String(v);
+    if (!prima && telefoni.has(i)) s = telefonoCsv(s);
     // (una cella che comincia con = + - @ Excel la prenderebbe per una formula)
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  return '﻿' + righe.map((r) => r.map(cella).join(';')).join('\r\n') + '\r\n';
+  return '﻿' + righe.map((r, k) => r.map((v, i) => cella(v, i, k === 0)).join(';')).join('\r\n') + '\r\n';
 }
 export function scarica(contenuto, nome, tipo = 'text/csv; charset=utf-8') {
   return new Response(contenuto, { headers: { 'Content-Type': tipo, 'Content-Disposition': `attachment; filename="${nome.replace(/[^\w.-]/g, '_')}"`, 'Cache-Control': 'no-store' } });

@@ -36,11 +36,34 @@ export const DIMENTICA = `DELETE FROM richieste WHERE id IN (
       SELECT 1 FROM richieste n WHERE n.chiave_email = r.chiave_email AND n.creata >= ${LIMITE}))
 )`;
 
-/** Cancella le richieste scadute. Restituisce quante. */
+/** Cancella le richieste scadute (e ciò che il backoffice teneva di loro). Restituisce quante. */
 export async function dimentica(db) {
   const esito = await db.prepare(DIMENTICA).run();
   const quante = esito.meta?.changes ?? 0;
   console.log('richieste cancellate perché più vecchie di', CONSERVAZIONE_MESI, 'mesi dall\'ultima:', quante);
+  await pulisciGestione(db);
+  return quante;
+}
+
+// Il backoffice (worker/gestione/, revisione del 2026-12-09): le note interne su richieste e ordini se ne vanno con la
+// loro richiesta o il loro ordine, e il registro delle modifiche (chi ha cambiato che cosa) si tiene 24 mesi, come le
+// richieste. Nel registro non vanno nomi di clienti né testi delle note (worker/gestione/note.mjs, richieste.mjs).
+export const NOTE_ORFANE = `DELETE FROM note
+  WHERE (tipo = 'richiesta' AND rif NOT IN (SELECT CAST(id AS TEXT) FROM richieste))
+     OR (tipo = 'ordine' AND rif NOT IN (SELECT id FROM ordini))`;
+export const REGISTRO_VECCHIO = `DELETE FROM registro WHERE quando < ${LIMITE}`;
+
+/** Via le note rimaste senza richiesta o senza ordine e le voci del registro di più di 24 mesi. Restituisce quante. */
+export async function pulisciGestione(db) {
+  let quante = 0;
+  for (const sql of [NOTE_ORFANE, REGISTRO_VECCHIO]) {
+    try {
+      quante += (await db.prepare(sql).run()).meta?.changes ?? 0;
+    } catch (errore) {
+      // (un database senza le tabelle del backoffice, come endero.men finché non lo si accende: niente da cancellare)
+      if (!/no such table/i.test(String(errore?.message || errore))) throw errore;
+    }
+  }
   return quante;
 }
 
@@ -74,6 +97,8 @@ export async function pulisciOrdini(db) {
     const esito = await db.prepare(PULISCI_ORDINI).run();
     // (un database senza la tabella delle miniature: si salta)
     await db.prepare(PULISCI_MINIATURE_CAMICIE).run().catch((errore) => { if (!/no such table/i.test(String(errore?.message || errore))) throw errore; });
+    // (e le note interne degli ordini appena cancellati)
+    await pulisciGestione(db);
     const quanti = esito.meta?.changes ?? 0;
     console.log('ordini non pagati o di prova cancellati perché più vecchi di', ORDINI_GIORNI, 'giorni:', quanti);
     return quanti;

@@ -1215,6 +1215,222 @@ console.log('L\'ordine del configuratore');
   server.close();
 }
 
+console.log('Il backoffice: accesso, indirizzi vecchi, foto, pulizia, CSV');
+{
+  // l'accesso (worker/gestione/accesso.mjs; revisioni del 2026-12-09): da solo, con l'ora in mano
+  const accessoJs = join(cartella, 'accesso.mjs');
+  await build({ entryPoints: [join(RADICE, 'worker/gestione/accesso.mjs')], bundle: true, format: 'esm', platform: 'neutral', outfile: accessoJs, logLevel: 'silent', mainFields: ['module', 'main'],
+    plugins: [{ name: 'cloudflare', setup(b) { b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({ path: 'w', namespace: 'cf' })); b.onLoad({ filter: /.*/, namespace: 'cf' }, () => ({ contents: 'export class WorkerEntrypoint {}' })); } }] });
+  const A = await import(pathToFileURL(accessoJs));
+  const { db, d1 } = nuovoDb();
+  db.exec(readFileSync(join(RADICE, 'db/gestione.sql'), 'utf8'));
+  db.prepare("INSERT INTO gestori (email, nome) VALUES ('capo@esempio.it', 'Capo'), ('altra@esempio.it', 'Altra')").run();
+  // la posta finta: segna ogni codice; `posta = false` fa finta che l'email non parta; con `cancello` resta in attesa
+  const mandati = [];
+  let posta = true, cancello = null, partiti = 0;
+  const env = { DB: d1, GESTIONE_SEGRETO: 'segreto-di-prova', POSTA: { codiceGestione: async (e, c) => { mandati.push([e, c]); if (cancello) await cancello.aperto; partiti++; return posta; } } };
+  const attese = [];
+  const ctx = { waitUntil: (p) => attese.push(p) };
+  const finite = () => Promise.all(attese.splice(0));
+  const domanda = (parte, corpo, altro = {}) => new Request(`https://endero.men/gestione/api/accesso/${parte}`, { method: corpo ? 'POST' : 'GET', body: corpo ? JSON.stringify(corpo) : undefined, headers: altro });
+  const chiedi = async (email, ora) => { const r = await A.apiAccesso(domanda('codice', { email }), env, 'codice', ctx, ora); return `${r.status} ${await r.text()}`; };
+  const entra = async (email, codice, ora) => { const r = await A.apiAccesso(domanda('entra', { email, codice }), env, 'entra', ctx, ora); return { stato: r.status, j: await r.json(), cookie: r.headers.get('Set-Cookie') || '' }; };
+  const ultimo = (email) => mandati.filter(([e]) => e === email).at(-1)?.[1];
+  const sbagliato = (c) => String((Number(c) + 1) % 1000000).padStart(6, '0');
+  const registro = () => db.prepare('SELECT frase FROM registro ORDER BY id').all().map((x) => x.frase);
+  const MINUTO = 61 * 1000, GIORNO = 864e5;
+  let ora = Date.parse('2026-12-09T08:00:00Z');
+
+  // la stessa risposta per chi può entrare e per gli altri, e l'email parte dopo la risposta: con la posta ferma, la
+  // risposta arriva lo stesso
+  cancello = {};
+  cancello.aperto = new Promise((f) => { cancello.apri = f; });
+  const capo = await chiedi('capo@esempio.it', ora);
+  const estraneo = await chiedi('estraneo@esempio.it', ora);
+  controlla('accesso: email che può entrare e email sconosciuta, la stessa risposta', capo === estraneo && capo === '200 {"ok":true}', `${capo} | ${estraneo}`);
+  controlla('accesso: la risposta non aspetta l\'email (che parte con ctx.waitUntil)', partiti === 0 && attese.length === 1);
+  cancello.apri();
+  cancello = null;
+  await finite();
+  controlla('… e parte solo a chi può entrare', mandati.length === 1 && mandati[0][0] === 'capo@esempio.it');
+  // entro il minuto: «Aspetta un minuto…», uguale per tutti, e nessun codice nuovo
+  const ancoraC = await chiedi('capo@esempio.it', ora + 20000), ancoraE = await chiedi('estraneo@esempio.it', ora + 20000);
+  await finite();
+  controlla('accesso: un altro codice entro il minuto → «Aspetta un minuto», uguale per tutti', ancoraC === ancoraE && /^429 .*Aspetta un minuto/.test(ancoraC) && mandati.length === 1, `${ancoraC} | ${ancoraE}`);
+  // codice sbagliato: «riprova», uguale per tutti
+  const sbC = await entra('capo@esempio.it', sbagliato(ultimo('capo@esempio.it')), ora + 30000);
+  const sbE = await entra('estraneo@esempio.it', '123456', ora + 30000);
+  controlla('accesso: codice sbagliato → «Codice sbagliato, riprova», uguale per tutti', sbC.stato === 422 && sbC.j.errore === 'Codice sbagliato, riprova.' && JSON.stringify(sbC.j) === JSON.stringify(sbE.j), `${JSON.stringify(sbC.j)} | ${JSON.stringify(sbE.j)}`);
+  // il codice giusto: dentro, con il cookie di 30 giorni
+  const giusto = await entra('capo@esempio.it', ultimo('capo@esempio.it'), ora + 40000);
+  controlla('accesso: codice giusto → dentro, cookie di 30 giorni', giusto.stato === 200 && /Max-Age=2592000/.test(giusto.cookie), JSON.stringify(giusto.j));
+  const usato = await entra('capo@esempio.it', ultimo('capo@esempio.it'), ora + 41000);
+  controlla('… il codice vale una volta sola: poi «scaduto: chiedine un altro»', usato.stato === 422 && /scaduto/.test(usato.j.errore), JSON.stringify(usato.j));
+  // cinque sbagli: «chiedine un altro», e poi neanche quello giusto vale
+  ora += 2 * MINUTO;
+  await chiedi('capo@esempio.it', ora); await finite();
+  const cinque = [];
+  for (let i = 0; i < 5; i++) cinque.push((await entra('capo@esempio.it', sbagliato(ultimo('capo@esempio.it')), ora + 1000 + i)).j.errore);
+  const dopoCinque = await entra('capo@esempio.it', ultimo('capo@esempio.it'), ora + 2000);
+  controlla('accesso: al quinto sbaglio «chiedine un altro», e poi il codice non vale più', cinque.slice(0, 4).every((x) => x === 'Codice sbagliato, riprova.') && /chiedine un altro/.test(cinque[4]) && dopoCinque.stato === 422 && /chiedine un altro/.test(dopoCinque.j.errore), `${cinque.join(' / ')} / ${dopoCinque.j.errore}`);
+  // scaduto dopo 10 minuti
+  ora += 2 * MINUTO;
+  await chiedi('capo@esempio.it', ora); await finite();
+  const tardi = await entra('capo@esempio.it', ultimo('capo@esempio.it'), ora + 11 * 60 * 1000);
+  controlla('accesso: dopo 10 minuti «Il codice è scaduto: chiedine un altro»', tardi.stato === 422 && tardi.j.errore === 'Il codice è scaduto: chiedine un altro.', JSON.stringify(tardi.j));
+  // l'email non parte: il codice non vale (S1)
+  ora += 15 * 60 * 1000;
+  posta = false;
+  const senzaPosta = await chiedi('capo@esempio.it', ora);
+  await finite();
+  posta = true;
+  const nonPartito = await entra('capo@esempio.it', ultimo('capo@esempio.it'), ora + 1000);
+  controlla('accesso: se l\'email non parte, la risposta è la stessa ma il codice non vale', senzaPosta === '200 {"ok":true}' && nonPartito.stato === 422, `${senzaPosta} ${JSON.stringify(nonPartito.j)}`);
+
+  // gli sbagli si contano per email e per giorno, anche fra un codice e l'altro (S1): al più 20, poi fino a domani niente
+  const altra = 'altra@esempio.it';
+  let t = Date.parse('2026-12-10T08:00:00Z');
+  const errori = [];
+  for (let giro = 0; giro < 4; giro++) {
+    await chiedi(altra, t); await finite();
+    for (let i = 0; i < 5; i++) errori.push((await entra(altra, sbagliato(ultimo(altra)), t + 1000 + i)).j.errore);
+    t += MINUTO;
+  }
+  const oggiNo = await chiedi(altra, t);
+  const oggiNoE = await chiedi('estraneo-due@esempio.it', t);
+  controlla('accesso: dopo 20 codici sbagliati in un giorno, «Riprova domani»', errori.at(-1) === 'Troppi codici sbagliati per oggi. Riprova domani.' && /^429 .*Riprova domani/.test(oggiNo), `${errori.at(-1)} | ${oggiNo}`);
+  controlla('… e un\'altra email no (si conta per email)', oggiNoE === '200 {"ok":true}', oggiNoE);
+  controlla('… nel registro una riga per il proprietario', registro().filter((f) => /Troppi codici sbagliati oggi/.test(f)).length === 1, registro().join(' | '));
+  // lo stesso per un'email che non può entrare: la stessa frase, nello stesso momento (da fuori non si distinguono)
+  let te = Date.parse('2026-12-10T09:00:00Z');
+  const erroriE = [];
+  for (let giro = 0; giro < 4; giro++) {
+    await chiedi('estraneo-tre@esempio.it', te); await finite();
+    for (let i = 0; i < 5; i++) erroriE.push((await entra('estraneo-tre@esempio.it', '123456', te + 1000 + i)).j.errore);
+    te += MINUTO;
+  }
+  controlla('… un\'email sconosciuta riceve le stesse frasi negli stessi momenti', JSON.stringify(erroriE) === JSON.stringify(errori), `${erroriE.slice(3, 6).join(' / ')} … ${erroriE.at(-1)}`);
+  controlla('… nessuna riga nel registro per le email sconosciute', !registro().some((f) => /estraneo/.test(f)));
+  // il giorno dopo si entra di nuovo
+  t = Date.parse('2026-12-11T08:00:00Z');
+  await chiedi(altra, t); await finite();
+  const domani = await entra(altra, ultimo(altra), t + 1000);
+  controlla('… il giorno dopo si entra', domani.stato === 200, JSON.stringify(domani.j));
+  // i conti del giorno: la pulizia dei tentativi dei codici sconto non li tocca, quella dell'accesso toglie solo i giorni passati
+  const contiGiorno = () => db.prepare('SELECT COUNT(*) AS n FROM tentativi WHERE finestra >= 1000000000').get().n;
+  const primaPulizia = contiGiorno();
+  await codici.dimenticaTentativi(d1, t);
+  const dopoSconti = contiGiorno();
+  await A.puliziaAccessi(env, t + 1000);
+  const restano = db.prepare("SELECT COUNT(*) AS n FROM tentativi WHERE finestra >= 1000000000").get().n;
+  controlla('accesso: la pulizia dei codici sconto non tocca i conti del giorno; quella dell\'accesso toglie i giorni passati', primaPulizia > 1 && dopoSconti === primaPulizia && restano >= 1 && restano < primaPulizia, `${primaPulizia} → ${dopoSconti} → ${restano}`);
+
+  // al più 30 codici al giorno, a tutti insieme (S2): poi non parte più niente fino a domani, e il registro lo dice
+  {
+    const { db: dbT, d1: d1T } = nuovoDb();
+    dbT.exec(readFileSync(join(RADICE, 'db/gestione.sql'), 'utf8'));
+    dbT.prepare("INSERT INTO gestori (email, nome) VALUES ('capo@esempio.it', 'Capo')").run();
+    const mandatiT = [];
+    const envT = { DB: d1T, GESTIONE_SEGRETO: 'segreto-di-prova', POSTA: { codiceGestione: async (e, c) => { mandatiT.push(c); return true; } } };
+    let tt = Date.parse('2026-12-12T07:00:00Z');
+    const risposte = new Set();
+    for (let i = 0; i < A.CODICI_AL_GIORNO + 2; i++) {
+      const r = await A.apiAccesso(domanda('codice', { email: 'capo@esempio.it' }), envT, 'codice', ctx, tt);
+      risposte.add(`${r.status} ${await r.text()}`);
+      await finite();
+      tt += MINUTO;
+    }
+    const oltre = await A.apiAccesso(domanda('entra', { email: 'capo@esempio.it', codice: '000000' }), envT, 'entra', ctx, tt - MINUTO + 1000);
+    const frasiT = dbT.prepare('SELECT frase FROM registro').all().map((x) => x.frase);
+    controlla(`accesso: al più ${A.CODICI_AL_GIORNO} codici al giorno; oltre la stessa risposta, ma niente email`, mandatiT.length === A.CODICI_AL_GIORNO && risposte.size === 1 && [...risposte][0] === '200 {"ok":true}', `${mandatiT.length} mandati, risposte ${[...risposte].join(' | ')}`);
+    controlla('… una riga sola nel registro', frasiT.filter((f) => /Troppi codici chiesti oggi/.test(f)).length === 1, frasiT.join(' | '));
+    controlla('… e il codice non mandato non vale (come per un\'email sconosciuta: «Codice sbagliato»)', oltre.status === 422 && (await oltre.json()).errore === 'Codice sbagliato, riprova.');
+    await A.apiAccesso(domanda('codice', { email: 'capo@esempio.it' }), envT, 'codice', ctx, Date.parse('2026-12-13T07:00:00Z'));
+    await finite();
+    controlla('… il giorno dopo i codici partono di nuovo', mandatiT.length === A.CODICI_AL_GIORNO + 1);
+  }
+
+  // la sessione dura 30 giorni dall'ultimo uso (uso.md 8), e si rinnova al più una volta al giorno
+  {
+    const t0 = Date.parse('2026-12-20T08:00:00Z');
+    await chiedi('capo@esempio.it', t0); await finite();
+    const dentro = await entra('capo@esempio.it', ultimo('capo@esempio.it'), t0 + 1000);
+    const gettone = dentro.cookie.split(';')[0];
+    const conCookie = (parte) => domanda(parte, null, { Cookie: gettone });
+    const s1 = await A.sessione(conCookie('io'), env, t0 + 12 * 3600 * 1000);
+    const s2 = await A.sessione(conCookie('io'), env, t0 + 29 * GIORNO);
+    const s3 = await A.sessione(conCookie('io'), env, t0 + 29 * GIORNO + 3600 * 1000);
+    const s4 = await A.sessione(conCookie('io'), env, t0 + 58 * GIORNO);
+    controlla('sessione: usata dopo mezza giornata non si riscrive; al 29° giorno si allunga di 30 giorni', s1 && !s1.rinnovata && s2?.rinnovata && s2.scade === t0 + 59 * GIORNO && s3 && !s3.rinnovata, JSON.stringify([s1, s2, s3].map((s) => s && [s.rinnovata, s.scade - t0])));
+    controlla('… e al 58° giorno, usata il 29°, vale ancora (30 giorni dall\'ultimo uso)', !!s4 && s4.rinnovata);
+    const s5 = await A.sessione(conCookie('io'), env, t0 + 58 * GIORNO + 31 * GIORNO);
+    controlla('… lasciata 31 giorni senza usarla, scade', s5 === null);
+    // «io» rimanda il cookie con la scadenza della sessione
+    const t1 = t0 + 100 * GIORNO;
+    await chiedi('capo@esempio.it', t1); await finite();
+    const di = await entra('capo@esempio.it', ultimo('capo@esempio.it'), t1 + 1000);
+    const g2 = di.cookie.split(';')[0];
+    const io = await A.apiAccesso(domanda('io', null, { Cookie: g2 }), env, 'io', ctx, t1 + 2 * GIORNO);
+    controlla('sessione: «io» rimanda il cookie, che dura 30 giorni da ora', io.status === 200 && new RegExp(`${g2}; .*Max-Age=${30 * 86400}`).test(io.headers.get('Set-Cookie') || ''), io.headers.get('Set-Cookie'));
+  }
+
+  // dopo un salvataggio dal backoffice i vecchi indirizzi reindirizzano ancora (S4), e le pagine le fa il Worker
+  {
+    const { db: dbR, d1: d1R } = nuovoDb();
+    dbR.exec(readFileSync(join(RADICE, 'db/gestione.sql'), 'utf8'));
+    dbR.prepare("INSERT INTO impostazioni (chiave, valore) VALUES ('versione', '3')").run();
+    const envR = { DB: { ...d1R, batch: async (l) => Promise.all(l.map((x) => x.all())) }, __STATIC_CONTENT: { get: async () => null } };
+    const vai = (p) => anteprima.default.fetch(new Request(`https://endero.men${p}`, { redirect: 'manual' }), envR, { waitUntil: () => {} });
+    const esiti = [];
+    for (const [da, a] of [['/storia', '/chi-siamo/'], ['/cultura-e-artigianato/', '/chi-siamo/'], ['/configuratore', '/camicie-su-misura/configuratore/'], ['/best-sellers', '/collezione/'], ['/contact-us', '/dove-siamo/']]) {
+      const r = await vai(da);
+      esiti.push(`${da} ${r.status} ${r.headers.get('Location')}`);
+      controlla(`dopo un salvataggio dal backoffice ${da} porta ancora a ${a} (301)`, r.status === 301 && r.headers.get('Location') === `https://endero.men${a}`, esiti.at(-1));
+    }
+    const pagina = await vai('/chi-siamo/');
+    controlla('… e le pagine vere le fa il Worker (200)', pagina.status === 200 && /<h1/.test(await pagina.text()), String(pagina.status));
+  }
+
+  // le foto caricate (S8): cache breve, sia a Cloudflare sia nel browser
+  {
+    let opzioni = null;
+    const envF = { FOTO: { get: async (k, o) => { opzioni = o; return new Uint8Array([0xff, 0xd8, 0xff]).buffer; } }, __STATIC_CONTENT: { get: async () => null } };
+    const r = await anteprima.default.fetch(new Request('https://endero.men/foto/collezione/foto-abcdefghij-v-480.jpg'), envF, { waitUntil: () => {} });
+    const cc = r.headers.get('Cache-Control') || '';
+    const eta = Number(/max-age=(\d+)/.exec(cc)?.[1]);
+    controlla('foto caricate: a Cloudflare al più 5 minuti, nel browser al più un giorno, niente «immutable»', r.status === 200 && opzioni?.cacheTtl <= 300 && eta <= 86400 && !/immutable/.test(cc), `${r.status} ${cc} cacheTtl ${opzioni?.cacheTtl}`);
+  }
+
+  // note e registro (S6): le note se ne vanno con la loro richiesta o il loro ordine, il registro dopo 24 mesi
+  {
+    const { db: dbN, d1: d1N } = nuovoDb();
+    dbN.exec(readFileSync(join(RADICE, 'db/gestione.sql'), 'utf8'));
+    const fa = (mesi) => dbN.prepare(`SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${mesi} months', '-1 day') AS d`).get().d;
+    const vecchia = dbN.prepare("INSERT INTO richieste (nome, telefono, chiave_telefono, creata) VALUES ('Cliente Vecchio', '333 100 0001', '3331000001', ?) RETURNING id").get(fa(30)).id;
+    const nuova = dbN.prepare("INSERT INTO richieste (nome, telefono, chiave_telefono) VALUES ('Cliente Nuovo', '333 100 0002', '3331000002') RETURNING id").get().id;
+    dbN.prepare("INSERT INTO ordini (id, ordine, quantita, camicia_centesimi, totale_centesimi, stato) VALUES ('o-resta', '{}', 1, 8000, 8000, 'pagato')").run();
+    const nota = dbN.prepare("INSERT INTO note (tipo, rif, testo, email) VALUES (?, ?, 'testo della nota', 'capo@esempio.it')");
+    nota.run('richiesta', String(vecchia)); nota.run('richiesta', String(nuova)); nota.run('ordine', 'o-resta'); nota.run('ordine', 'o-andato');
+    dbN.prepare("INSERT INTO registro (email, cosa, frase, quando) VALUES ('capo@esempio.it', 'richiesta', 'vecchia', ?), ('capo@esempio.it', 'richiesta', 'recente', ?)").run(fa(25), fa(1));
+    await conservazione.dimentica(d1N);
+    const note = dbN.prepare('SELECT tipo, rif FROM note ORDER BY id').all().map((x) => `${x.tipo}:${x.rif}`).join(',');
+    const reg = dbN.prepare('SELECT frase FROM registro').all().map((x) => x.frase).join(',');
+    controlla('pulizia della notte: via le note della richiesta cancellata e dell\'ordine che non c\'è più', note === `richiesta:${nuova},ordine:o-resta`, note);
+    controlla('… e le voci del registro di più di 24 mesi', reg === 'recente', reg);
+    dbN.prepare("INSERT INTO note (tipo, rif, testo, email) VALUES ('ordine', 'o-andato-2', 'x', 'capo@esempio.it')").run();
+    await conservazione.pulisciOrdini(d1N);
+    controlla('… anche la pulizia degli ordini toglie le note rimaste sole', !dbN.prepare("SELECT 1 FROM note WHERE rif = 'o-andato-2'").get());
+  }
+
+  // il CSV (S9): i telefoni con il + escono «00 39 …», senza apostrofo; le altre celle pericolose restano protette
+  {
+    const base = await import(pathToFileURL(join(RADICE, 'worker/gestione/base.mjs')));
+    const righe = base.csv([['Nome', 'Telefono', 'Messaggio'], ['+Mario', '+39 333 111 2222', '+10%'], ['=SOMMA(A1)', '=1+1', '@negozio'], ['Anna', '333 1112222', '-']]).slice(1).split('\r\n');
+    controlla('CSV: «+39 333 …» nella colonna Telefono diventa «00 39 333 …», senza apostrofo', righe[1].split(';')[1] === '00 39 333 111 2222', righe[1]);
+    controlla('… un telefono che non è un telefono resta protetto, come le altre celle', righe[2] === "'=SOMMA(A1);'=1+1;'@negozio" && righe[1].startsWith("'+Mario;") && righe[1].endsWith(";'+10%") && righe[3] === "Anna;333 1112222;'-", righe.join(' | '));
+  }
+}
+
 console.log('Testi nuovi da far vedere al proprietario');
 {
   // le frasi nostre del 2026-11-29 nella pagina di prova hanno accanto la loro nota (una voce che comincia per «_», con

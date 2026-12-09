@@ -19,12 +19,16 @@ export async function leggiNote(env, tipo, rif) {
   }
 }
 
-/** Aggiunge una nota (dal corpo della richiesta) e risponde con tutte le note. `frase`: per il registro. */
+/**
+ * Aggiunge una nota (dal corpo della richiesta) e risponde con tutte le note. `frase`: per il registro, senza il nome
+ * del cliente. Il testo della nota nel registro non va: può avere telefono o indirizzo del cliente, e la nota si
+ * cancella con la sua richiesta o il suo ordine (worker/conservazione.mjs), il registro no.
+ */
 export async function aggiungiNota(r, tipo, rif, frase) {
   const d = await corpoJson(r.request);
   const t = testo(d?.testo, NOTA_MASSIMA, { righe: true });
   if (!t) return errore('Scrivi la nota.', 422, 'testo');
   await r.env.DB.prepare('INSERT INTO note (tipo, rif, testo, email) VALUES (?, ?, ?, ?)').bind(tipo, String(rif), t, r.gestore.email).run();
-  await r.registra({ cosa: tipo, rif: String(rif), frase, dopo: { nota: t } });
+  await r.registra({ cosa: tipo, rif: String(rif), frase });
   return json({ ok: true, note: await leggiNote(r.env, tipo, rif) });
 }

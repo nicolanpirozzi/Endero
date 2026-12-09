@@ -225,6 +225,14 @@ a {
   justify-self: center;
 }
 
+/* «Mandami un altro codice» e «Cambia email», sotto la casella del codice: in fila, o uno sotto l'altro se non c'è posto */
+.g-accesso__altri {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 24px;
+}
+
 .g-codice {
   font-size: 26px !important;
   font-variant-numeric: tabular-nums;

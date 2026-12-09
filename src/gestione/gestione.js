@@ -16,20 +16,38 @@ function accesso() {
   const frase = h('p', { class: 'g-accesso__frase', role: 'status' });
   const sbaglio = h('p', { class: 'g-campo__errore', role: 'alert', hidden: true });
   const tasto = h('button', { type: 'submit', class: 'g-tasto g-tasto--largo' }, 'Mandami il codice');
-  const altro = h('button', { type: 'button', class: 'g-link', hidden: true }, 'Cambia email');
+  // sotto la casella del codice: un altro codice alla stessa email, o un'altra email
+  const ancora = h('button', { type: 'button', class: 'g-link' }, 'Mandami un altro codice');
+  const cambia = h('button', { type: 'button', class: 'g-link' }, 'Cambia email');
+  const altro = h('div', { class: 'g-accesso__altri', hidden: true }, ancora, cambia);
   const passoCodice = h('div', { class: 'g-campo', hidden: true }, h('label', { for: 'accesso-codice', class: 'g-campo__etichetta' }, 'Codice'), codice);
   const passoEmail = h('div', { class: 'g-campo' }, h('label', { for: 'accesso-email', class: 'g-campo__etichetta' }, 'Email'), email);
   let fase = 'email';
   const mostraErrore = (t) => { sbaglio.textContent = t; sbaglio.hidden = !t; };
-  const vaiCodice = () => {
+  const vaiCodice = (di = 'un codice') => {
     fase = 'codice';
     passoEmail.hidden = true; passoCodice.hidden = false; altro.hidden = false;
-    frase.textContent = `Ti abbiamo mandato un codice a ${email.value.trim()}. Scrivilo qui.`;
+    frase.textContent = `Ti abbiamo mandato ${di} a ${email.value.trim()}. Scrivilo qui.`;
     tasto.textContent = 'Entra';
     codice.value = '';
     codice.focus();
   };
-  altro.addEventListener('click', () => {
+  // un altro codice: se è passato meno di un minuto dal primo, il Worker lo dice («Aspetta un minuto…»)
+  ancora.addEventListener('click', async () => {
+    if (ancora.disabled || tasto.disabled) return;
+    mostraErrore('');
+    ancora.disabled = true;
+    try {
+      await api('accesso/codice', { corpo: { email: email.value.trim() } });
+      mostraErrore('');
+      vaiCodice('un altro codice');
+    } catch (err) {
+      mostraErrore(err instanceof ErroreApi ? err.frase : 'Qualcosa non ha funzionato. Riprova.');
+    } finally {
+      ancora.disabled = false;
+    }
+  });
+  cambia.addEventListener('click', () => {
     fase = 'email';
     passoEmail.hidden = false; passoCodice.hidden = true; altro.hidden = true;
     frase.textContent = ''; mostraErrore(''); tasto.textContent = 'Mandami il codice';

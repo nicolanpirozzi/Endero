@@ -261,10 +261,11 @@ function controllaVoci(voci) {
     if (risposta.length < 5 || risposta.length > 1000) return { campo: `risposta-${i}`, errore: 'La risposta va da 5 a 1000 caratteri.' };
     if (!senzaTag(domanda) || !senzaTag(risposta)) return { campo: `risposta-${i}`, errore: 'Solo testo: senza < e >.' };
     const voce = { domanda, risposta };
-    // il link sotto la risposta (c'è in alcune domande di partenza): solo verso una pagina del sito
+    // il link sotto la risposta (c'è in alcune domande di partenza): solo verso una pagina del sito (mai «//…», che
+    // il browser legge come un altro sito: //localhost/x è https://localhost/x)
     if (v?.link && typeof v.link === 'object') {
       const href = String(v.link.href || ''), scritta = testo(v.link.testo, 61);
-      if (!/^\/[a-z0-9\-/]*(#[a-z0-9-]+)?$/.test(href) || scritta.length < 2 || scritta.length > 60 || !senzaTag(scritta)) return { campo: `risposta-${i}`, errore: 'Il link sotto la risposta non va bene.' };
+      if (!/^\/(?!\/)[a-z0-9\-/]*(#[a-z0-9-]+)?$/.test(href) || scritta.length < 2 || scritta.length > 60 || !senzaTag(scritta)) return { campo: `risposta-${i}`, errore: 'Il link sotto la risposta non va bene.' };
       voce.link = { testo: scritta, href };
     }
     out.push(voce);

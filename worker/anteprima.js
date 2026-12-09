@@ -116,13 +116,19 @@ export default {
     if (url.pathname.startsWith('/gestione/api/')) return apiGestione(request, env, ctx);
     const inGestione = url.pathname.startsWith('/gestione/');
     if (inGestione && !env.DB) return new Response('Pagina non trovata', { status: 404, headers: { 'X-Robots-Tag': 'noindex, nofollow' } });
-    // le foto caricate dal backoffice, dall'archivio FOTO (worker/gestione/catalogo.mjs): non cambiano mai, cache lunga
+    // le foto caricate dal backoffice, dall'archivio FOTO (worker/gestione/catalogo.mjs): non cambiano mai, ma una foto
+    // tolta non deve restare nei browser per un anno: al più un giorno (revisione del 2026-12-09)
     const foto = await fotoCaricata(request, env);
     if (foto) {
       const r = conIntestazioni(foto, url.pathname);
-      r.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+      r.headers.set('Cache-Control', 'public, max-age=86400');
       return r;
     }
+    // _redirects qui non viene caricato (vedi wrangler.anteprima.toml): gli stessi reindirizzamenti li fa il Worker. Prima
+    // delle pagine fatte dal Worker, che per un indirizzo che non è una pagina danno «non trovata» (revisione del
+    // 2026-12-09: dopo il primo salvataggio dal backoffice /storia dava 404 invece di portare a /chi-siamo/)
+    const altrove = destinazione(request.url);
+    if (altrove) return new Response(null, { status: 301, headers: { Location: altrove, 'X-Robots-Tag': 'noindex, nofollow' } });
     // le pagine rifatte dal Worker dopo un salvataggio del backoffice (worker/pagine.mjs); se no, quelle del build
     if (!inGestione) {
       const fatta = await paginaDinamica(request, env).catch((e) => { console.error('pagina non fatta', String(e?.stack || e)); return null; });
@@ -131,9 +137,6 @@ export default {
         return conIntestazioni(r, url.pathname, fatta.stato);
       }
     }
-    // _redirects qui non viene caricato (vedi wrangler.anteprima.toml): gli stessi reindirizzamenti li fa il Worker
-    const altrove = destinazione(request.url);
-    if (altrove) return new Response(null, { status: 301, headers: { Location: altrove, 'X-Robots-Tag': 'noindex, nofollow' } });
     // all'archivio si chiede sempre il file intero: il pezzo lo ritaglia aPezzi, uguale con e senza cache
     const intera = new Request(request);
     intera.headers.delete('Range');

@@ -5,7 +5,7 @@
 // Contro le richieste partite da altri siti: il cookie è SameSite=Strict, e ogni richiesta alle API deve portare
 // l'intestazione X-Gestione (un altro sito non può aggiungerla senza un permesso che qui non si dà mai).
 import { errore, registra, tocca } from './base.mjs';
-import { apiAccesso, sessione } from './accesso.mjs';
+import { apiAccesso, sessione, cookieSessione } from './accesso.mjs';
 import * as utenti from './utenti.mjs';
 import * as registro from './registro.mjs';
 import * as ordini from './ordini.mjs';
@@ -35,17 +35,20 @@ export function intestazioniGestione(r) {
 export async function apiGestione(request, env, ctx) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith('/gestione/api/')) return null;
+  let rinnovo = '';
   const risposta = await (async () => {
     if (!env.DB) return errore('Qui la gestione non c\'è.', 404);
     if (request.headers.get('X-Gestione') !== '1') return errore('Richiesta non valida.', 403);
     const origine = request.headers.get('Origin');
     if (origine && origine !== url.origin) return errore('Richiesta non valida.', 403);
     const [nome, ...parti] = url.pathname.slice('/gestione/api/'.length).split('/').filter(Boolean).map((x) => decodeURIComponent(x));
-    if (nome === 'accesso') return apiAccesso(request, env, parti[0] || '');
+    if (nome === 'accesso') return apiAccesso(request, env, parti[0] || '', ctx);
     const sezione = SEZIONI[nome];
     if (!sezione?.api) return errore('Non trovato.', 404);
     const io = await sessione(request, env);
     if (!io) return errore('Entra con la tua email.', 401);
+    // (la sessione si è appena allungata a 30 giorni da oggi: anche il cookie)
+    if (io.rinnovata) rinnovo = cookieSessione(request, io);
     return sezione.api({
       request, env, ctx, url, parti, metodo: request.method, gestore: io,
       registra: (voce) => registra(env, io.email, voce),
@@ -55,5 +58,7 @@ export async function apiGestione(request, env, ctx) {
     console.error('gestione', url.pathname, String(e?.stack || e?.message || e));
     return errore('Qualcosa non ha funzionato. Riprova.', 500);
   });
-  return intestazioniGestione(new Response(risposta.body, risposta));
+  const r = new Response(risposta.body, risposta);
+  if (rinnovo && !r.headers.has('Set-Cookie')) r.headers.set('Set-Cookie', rinnovo);
+  return intestazioniGestione(r);
 }

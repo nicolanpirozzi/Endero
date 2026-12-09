@@ -115,10 +115,11 @@ export async function api(r) {
     const gestita = d.gestita ? 1 : 0;
     if (gestita !== riga.gestita) {
       await env.DB.prepare('UPDATE richieste SET gestita = ? WHERE id = ?').bind(gestita, riga.id).run();
-      await r.registra({ cosa: 'richiesta', rif: String(riga.id), frase: `Richiesta di ${riga.nome} (${TIPI[tipoDi(riga.tipo)].toLowerCase()}): ${gestita ? 'gestita' : 'di nuovo da gestire'}`, prima: { gestita: !!riga.gestita }, dopo: { gestita: !!gestita } });
+      // (nel registro il numero della richiesta, non il nome del cliente: il registro resta, la richiesta dopo 24 mesi no)
+      await r.registra({ cosa: 'richiesta', rif: String(riga.id), frase: `Richiesta n. ${riga.id} (${TIPI[tipoDi(riga.tipo)].toLowerCase()}): ${gestita ? 'gestita' : 'di nuovo da gestire'}`, prima: { gestita: !!riga.gestita }, dopo: { gestita: !!gestita } });
     }
     return json({ ok: true, richiesta: scheda({ ...riga, gestita }) });
   }
-  if (metodo === 'POST' && parti[1] === 'note') return aggiungiNota(r, 'richiesta', riga.id, `Nota sulla richiesta di ${riga.nome}`);
+  if (metodo === 'POST' && parti[1] === 'note') return aggiungiNota(r, 'richiesta', riga.id, `Nota sulla richiesta n. ${riga.id}`);
   return errore('Non trovato.', 404);
 }

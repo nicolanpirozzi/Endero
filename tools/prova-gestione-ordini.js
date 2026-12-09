@@ -362,6 +362,11 @@ async function senzaMigrazione() {
     controlla('richiesta: nota aggiunta', true);
     const regR = (await prendi(page, 'registro?cosa=richiesta')).x.voci || [];
     controlla('registro: gestita e di nuovo da gestire, e la nota', regR.some((v) => /gestita$/.test(v.frase)) && regR.some((v) => /di nuovo da gestire/.test(v.frase)) && regR.some((v) => /Nota sulla richiesta/.test(v.frase)), regR.slice(0, 3).map((v) => v.frase).join(' | '));
+    // nel registro il numero della richiesta, mai il nome del cliente né il testo delle note (revisione del 2026-12-09:
+    // il registro resta, richieste e note dopo 24 mesi no)
+    const regO = (await prendi(page, 'registro?cosa=ordine')).x.voci || [];
+    const tuttoReg = JSON.stringify([...regR, ...regO]);
+    controlla('registro: niente nome del cliente né testo delle note', regR.some((v) => new RegExp(`^Richiesta n\\. ${richiesta?.id} `).test(v.frase)) && !tuttoReg.includes(caso.richiesta) && !/aspetta il listino|non<\/b> è HTML/.test(tuttoReg), regR.slice(0, 3).map((v) => v.frase).join(' | '));
 
     // ---------------------------------------------------------------- vendite
     await page.goto(`${BASE}/gestione/#/numeri`);

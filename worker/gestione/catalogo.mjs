@@ -145,7 +145,9 @@ async function nomeNuovo(env, tabella, da) {
   let base = slug(da, 50) || (tabella === 'prodotti' ? 'prodotto' : 'categoria');
   if (!ID.test(base)) base = tabella === 'prodotti' ? 'prodotto' : 'categoria';
   if (RISERVATI.has(base) || FOTO_CARICATA.test(base)) base += '-1';
-  const { results } = await env.DB.prepare(`SELECT id FROM ${tabella} WHERE id = ?1 OR id LIKE ?2`).bind(base, `${base}-%`).all();
+  // (gli id che cominciano con «base-»: fra «base-» e «base.», il carattere dopo il trattino. Non con LIKE: con un
+  // titolo lungo il modello passa i 50 byte che D1 accetta, «LIKE or GLOB pattern too complex»; revisione del 2026-12-09)
+  const { results } = await env.DB.prepare(`SELECT id FROM ${tabella} WHERE id = ?1 OR (id >= ?2 AND id < ?3)`).bind(base, `${base}-`, `${base}.`).all();
   const presi = new Set(results.map((r) => r.id));
   if (!presi.has(base)) return base;
   for (let i = 2; ; i++) if (!presi.has(`${base}-${i}`)) return `${base}-${i}`;
@@ -573,7 +575,8 @@ const INDIRIZZO_FOTO = /^\/foto\/collezione\/(foto-[a-z0-9]{10})-v-(\d{2,4})\.(a
 export async function fotoCaricata(request, env) {
   const m = INDIRIZZO_FOTO.exec(new URL(request.url).pathname);
   if (!m || !env.FOTO || !['GET', 'HEAD'].includes(request.method)) return null;
-  const corpo = await env.FOTO.get(`foto/${m[1]}/${m[2]}.${m[3]}`, { type: 'arrayBuffer', cacheTtl: 86400 }).catch(() => null);
+  // (cache breve: una foto tolta deve sparire presto anche dove Cloudflare l'aveva già servita; revisione del 2026-12-09)
+  const corpo = await env.FOTO.get(`foto/${m[1]}/${m[2]}.${m[3]}`, { type: 'arrayBuffer', cacheTtl: 300 }).catch(() => null);
   if (!corpo) return null;
   return new Response(request.method === 'HEAD' ? null : corpo, { headers: { 'Content-Type': TIPI[m[3]], 'Content-Length': String(corpo.byteLength) } });
 }
