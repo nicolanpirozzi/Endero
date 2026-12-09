@@ -921,19 +921,49 @@ async function proveCodici(page, telefono) {
   await premi(page.locator('dialog.g-dialogo[open]').getByRole('button', { name: 'Togli' }), telefono);
   await page.waitForTimeout(900);
   controlla('Togli: sparito', !(await riga(generato).count()) && !(await apiJson(page, 'GET', 'codici')).codici.some((x) => x.codice === generato));
-  // un codice già usato: niente «Togli»; con l'API si spegne
+  // un codice già usato si toglie anche lui (proprietario, 2026-12-09): la conferma dice in quanti ordini; «Annulla» lo lascia
   await premi(riga('ESEMPIO10').locator('.g-elenco__tocca'), telefono);
   f = finestra(page);
   await f.waitFor();
   const sch = await f.textContent();
-  controlla('ESEMPIO10: «2 ordini pagati · 1 di prova», senza «Togli»', sch.includes('2 ordini pagati') && sch.includes('1 di prova') && !(await f.getByRole('button', { name: 'Togli' }).count()) && sch.includes('si può spegnere, non togliere'), sch.slice(0, 200));
+  controlla('ESEMPIO10: «2 ordini pagati · 1 di prova», con «Togli» e la frase sul nome', sch.includes('2 ordini pagati') && sch.includes('1 di prova') && await f.getByRole('button', { name: 'Togli' }).isVisible()
+    && sch.includes('Per cambiare il nome: crea un codice nuovo e togli questo.') && !sch.includes('non togliere'), sch.slice(0, 300));
   if (!telefono) { await page.waitForTimeout(400); await page.screenshot({ path: join(CARTELLA, 'sito-codice.png') }); }
+  await premi(f.getByRole('button', { name: 'Togli' }), telefono);
+  let dom = page.locator('dialog.g-dialogo[open]');
+  await dom.waitFor();
+  let domanda = (await dom.textContent()).replace(/\s+/g, ' ');
+  controlla(`Togli ESEMPIO10: «${domanda}»`, domanda.includes('Togliere ESEMPIO10?') && domanda.includes('È già stato usato in 3 ordini: quegli ordini restano com\'erano. Non si potrà più usare.'));
+  await premi(dom.getByRole('button', { name: 'Annulla' }), telefono);
+  await dom.waitFor({ state: 'detached' }).catch(() => {});
+  controlla('… «Annulla»: il codice resta, la sua finestra resta aperta', (await apiJson(page, 'GET', 'codici')).codici.some((x) => x.codice === 'ESEMPIO10' && x.attivo) && (await f.count()) === 1);
   await premi(f.getByRole('button', { name: 'Chiudi' }), telefono);
-  let r = await api(page, 'DELETE', 'codici/ESEMPIO10');
-  let j = await r.json();
-  controlla('ESEMPIO10 tolto con l\'API: spento, non tolto', j.spento === true && (await apiJson(page, 'GET', 'codici')).codici.some((x) => x.codice === 'ESEMPIO10' && !x.attivo));
-  r = await api(page, 'PATCH', 'codici/ESEMPIO10', { attivo: true });
-  controlla('… e si riaccende', r.ok());
+  // e si toglie davvero: un codice usato in un ordine pagato (tools/banco/resto.sql), uno sul computer, uno sul telefono
+  const USATO = telefono ? 'SPEDIZIONEGRATIS' : 'SCONTO20', ORDINE_USATO = telefono ? 'E-2026-000011' : 'E-2026-000009';
+  await premi(page.getByRole('tab', { name: /Tutti/ }), telefono);
+  await premi(riga(USATO).locator('.g-elenco__tocca'), telefono);
+  f = finestra(page);
+  await f.waitFor();
+  await premi(f.getByRole('button', { name: 'Togli' }), telefono);
+  dom = page.locator('dialog.g-dialogo[open]');
+  await dom.waitFor();
+  domanda = (await dom.textContent()).replace(/\s+/g, ' ');
+  controlla(`Togli ${USATO}: «${domanda}»`, domanda.includes(`Togliere ${USATO}?`) && domanda.includes('È già stato usato in 1 ordine: quegli ordini restano com\'erano.'));
+  await premi(dom.getByRole('button', { name: 'Togli' }), telefono);
+  await page.waitForTimeout(900);
+  controlla(`${USATO} tolto: sparito dall'elenco e dal database, la finestra chiusa, «Tolto»`, !(await riga(USATO).count()) && !(await apiJson(page, 'GET', 'codici')).codici.some((x) => x.codice === USATO)
+    && !(await page.locator('dialog[open]').count()) && /Tolto/.test(await ultimoAvviso(page)));
+  const ordineUsato = (await apiJson(page, 'GET', `ordini/${ORDINE_USATO}`)).ordine;
+  controlla(`… l'ordine ${ORDINE_USATO} resta com'era, con il suo codice`, ordineUsato?.codice === USATO && ordineUsato?.stato === 'pagato', JSON.stringify(ordineUsato || {}).slice(0, 200));
+  reg = await registro(page, 'codice');
+  controlla(`registro: «${reg[0]}»`, new RegExp(`^Codice tolto: ${USATO} \\(.+\\), già usato in 1 ordine$`).test(reg[0] || ''));
+  // ricreato con lo stesso nome (un uso solo, uno per cliente): riparte da zero, e il sito lo accetta
+  let r = await api(page, 'POST', 'codici', { codice: USATO, tipo: 'percento', valore: 5, usi_massimi: 1, uno_per_cliente: true });
+  const rinato = (await apiJson(page, 'GET', 'codici')).codici.find((x) => x.codice === USATO);
+  controlla(`${USATO} ricreato: nessun uso del vecchio, attivo`, r.ok() && rinato?.usi.contano === 0 && rinato.usi.pagati === 0 && rinato.stato === 'attivo', JSON.stringify(rinato));
+  controlla(`… il configuratore lo accetta (/api/codice), anche se il vecchio era già usato`, await valePerIlSito(page, USATO));
+  await api(page, 'DELETE', `codici/${USATO}`);
+  let j;
   // altri casi dall'API
   r = await api(page, 'POST', 'codici', { codice: 'TROPPOLUNGO-1234567890ABCD', tipo: 'percento', valore: 10 });
   controlla('codice di 26 caratteri: rifiutato', r.status() === 422);

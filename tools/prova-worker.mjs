@@ -983,7 +983,10 @@ console.log('L\'ordine del configuratore');
     controlla('… poi è esaurito', j.ok === false && j.errore === 'esaurito', JSON.stringify(j));
     j = await (await ordina({ codice: 'UNO', email: 'altra@esempio.it' })).json();
     controlla('… anche nell\'ordine', j.ok === false && /disponibile/.test(j.errori.codice || ''), JSON.stringify(j));
+    // (l'ordine portato indietro di due ore, e il codice con lui: gli usi contano solo gli ordini fatti da quando il
+    // codice esiste)
     dbC.prepare("UPDATE ordini SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE codice = 'UNO'").run();
+    dbC.prepare("UPDATE codici SET creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 days') WHERE codice = 'UNO'").run();
     j = await (await prova({ codice: 'UNO' }, { ip: '192.0.2.1' })).json();
     controlla('un ordine mai pagato dopo mezz\'ora libera il codice', j.ok === true, JSON.stringify(j));
     dbC.prepare("UPDATE ordini SET stato = 'pagato' WHERE codice = 'UNO'").run();
@@ -1080,6 +1083,21 @@ console.log('L\'ordine del configuratore');
       controlla('prenotaCodice: due usi su due, il terzo no', await codici.prenotaCodice(envC, a, 'PRESA', 'ka') && await codici.prenotaCodice(envC, b, 'PRESA', 'kb') && !(await codici.prenotaCodice(envC, c, 'PRESA', 'kc')));
       controlla('prenotaCodice: un uso per cliente', await codici.prenotaCodice(envC, c, 'PRESA1', 'kc') && !(await codici.prenotaCodice(envC, await nuovo('c2@esempio.it'), 'PRESA1', 'kc')) && await codici.prenotaCodice(envC, await nuovo('d@esempio.it'), 'PRESA1', 'kd'));
       controlla('prenotaCodice: un codice spento no', !(await codici.prenotaCodice(envC, await nuovo('e@esempio.it'), 'PRESA0', 'ke')));
+      // un codice tolto dal backoffice e ricreato con lo stesso nome riparte da zero (2026-12-09): contano solo gli
+      // ordini fatti da quando il codice esiste, per il numero di usi e per «uno per cliente»
+      const kf = codici.chiaveCliente('f@esempio.it');
+      dbC.prepare("INSERT INTO codici (codice, tipo, valore, usi_massimi, uno_per_cliente, creato) VALUES ('RINATO', 'percento', 5, 1, 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 days'))").run();
+      const vecchio = await nuovo('f@esempio.it');
+      const preso = await codici.prenotaCodice(envC, vecchio, 'RINATO', kf);
+      dbC.prepare("UPDATE ordini SET stato = 'pagato', pagamento = 'pi_finto', creato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 days') WHERE id = ?").run(vecchio);
+      controlla('codice a un uso, usato ieri: esaurito per tutti', preso && (await codici.leggiCodice(envC, 'RINATO')).errore === 'esaurito'
+        && !(await codici.prenotaCodice(envC, await nuovo('g@esempio.it'), 'RINATO', codici.chiaveCliente('g@esempio.it'))));
+      dbC.prepare("DELETE FROM codici WHERE codice = 'RINATO'").run();
+      dbC.prepare("INSERT INTO codici (codice, tipo, valore, usi_massimi, uno_per_cliente) VALUES ('RINATO', 'percento', 5, 1, 1)").run();
+      const rinato = await codici.leggiCodice(envC, 'RINATO', { email: 'f@esempio.it', cliente: true });
+      controlla('tolto e ricreato con lo stesso nome: il vecchio uso non conta (né per il limite, né per «uno per cliente»)', rinato.codice?.codice === 'RINATO'
+        && await codici.prenotaCodice(envC, await nuovo('f@esempio.it'), 'RINATO', kf), JSON.stringify(rinato));
+      controlla('… e il nuovo uso sì: esaurito', (await codici.leggiCodice(envC, 'RINATO')).errore === 'esaurito');
     }
     // il tempo per pagare: con un codice la pagina di Stripe scade dopo 31 minuti (prima del giorno intero di Stripe il
     // codice tornava libero dopo mezz'ora, e la stessa email lo usava due volte: revisione del 2026-12-08)

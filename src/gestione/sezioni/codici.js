@@ -102,7 +102,7 @@ export default {
         },
         tastiExtra: nuovo ? [] : [
           tasto(k.attivo ? 'Spegni' : 'Riaccendi', () => accendi(k, !k.attivo, f.dialogo), { tipo: 'chiaro' }),
-          !usato(k) ? tasto('Togli', () => togli(k), { tipo: 'chiaro' }) : null,
+          tasto('Togli', () => togli(k, f.dialogo), { tipo: 'chiaro' }),
         ],
       });
       // «Quanto» cambia con il tipo: % o €, e sparisce per la spedizione gratuita
@@ -136,7 +136,7 @@ export default {
           ['Usato', `${k.usi.pagati} ${k.usi.pagati === 1 ? 'ordine pagato' : 'ordini pagati'}${k.usi.prenotati ? ` · ${k.usi.prenotati} in pagamento ora` : ''}${k.usi.prova ? ` · ${k.usi.prova} di prova` : ''}`],
           ['Creato', data(k.creato, { ora: false })],
         ]),
-        usato(k) ? h('p', { class: 'g-campo__aiuto' }, 'Già usato: si può spegnere, non togliere.') : null);
+        h('p', { class: 'g-campo__aiuto' }, 'Per cambiare il nome: crea un codice nuovo e togli questo.'));
       const f = finestra(nuovo ? 'Nuovo codice' : k.codice, h('div', {}, testaScheda, m.el), { larga: true });
       if (nuovo) m.caselle.get('codice').casella.focus();
     }
@@ -152,12 +152,17 @@ export default {
         carica();
       } catch (e) { errore(e); }
     }
-    async function togli(k) {
-      if (!(await conferma(`Togliere ${k.codice}?`, { si: 'Togli', dettaglio: 'Non si potrà più usare.' }))) return;
+    // Togli dalla finestra del codice `dialogo`: anche già usato (gli ordini restano com'erano). Con qualcosa di scritto
+    // e non salvato, prima la stessa domanda della X
+    async function togli(k, dialogo) {
+      if (!(await lasciare(dialogo))) return;
+      const n = usato(k) ? k.usi.pagati + k.usi.prova + k.usi.prenotati : 0;
+      const dettaglio = n ? `È già stato usato in ${n === 1 ? '1 ordine' : `${n} ordini`}: quegli ordini restano com'erano. Non si potrà più usare.` : 'Non si potrà più usare.';
+      if (!(await conferma(`Togliere ${k.codice}?`, { si: 'Togli', dettaglio }))) return;
       try {
-        const r = await api(`codici/${encodeURIComponent(k.codice)}`, { metodo: 'DELETE' });
-        document.querySelector('dialog.g-finestra[open]')?.close();
-        avviso(r.spento ? 'Già usato: spento invece che tolto' : 'Tolto');
+        await api(`codici/${encodeURIComponent(k.codice)}`, { metodo: 'DELETE' });
+        if (dialogo?.open) dialogo.close();
+        avviso('Tolto');
         carica();
       } catch (e) { errore(e); }
     }

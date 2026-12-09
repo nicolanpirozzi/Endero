@@ -5,12 +5,18 @@
 //
 //   GET    /gestione/api/codici              → { codici: [{ …, usi: { contano, pagati, prenotati, prova }, stato }], prova, oggi }
 //   POST   /gestione/api/codici              { codice, tipo, valore, scadenza, usi_massimi, spesa_minima, uno_per_cliente, nota }
-//   PATCH  /gestione/api/codici/<codice>     gli stessi campi (anche uno solo, per esempio { attivo: false })
-//   DELETE /gestione/api/codici/<codice>     tolto se mai usato; se usato, spento (e lo dice: { spento: true })
+//   PATCH  /gestione/api/codici/<codice>     gli stessi campi (anche uno solo, per esempio { attivo: false }); il nome no
+//   DELETE /gestione/api/codici/<codice>     lo toglie, anche se già usato (gli ordini restano com'erano)
 //
 // Gli usi si contano come li conta worker/codici.mjs (conta): ordini pagati e ordini da pagare aperti da meno di tre
 // quarti d'ora; quelli del pagamento di prova contano solo finché il sito è in prova (qui si mostrano a parte); con le
-// chiavi vere di Stripe non contano i pagamenti fatti con le sue chiavi di prova (sessione cs_test_).
+// chiavi vere di Stripe non contano i pagamenti fatti con le sue chiavi di prova (sessione cs_test_). E solo gli ordini
+// fatti da quando il codice esiste: un codice tolto e ricreato con lo stesso nome riparte da zero.
+//
+// Un codice si toglie sempre, anche già usato, anche solo in ordini di prova (proprietario, 2026-12-09: «Tutto quello
+// che è presente sul sito può essere… cancellato»; prima un codice usato si spegneva soltanto). Gli ordini tengono il
+// nome del codice e lo sconto avuto nel loro JSON: togliendo il codice non cambiano. Il nome invece non si cambia (il
+// cliente può averlo già ricevuto): per un altro nome si crea un codice nuovo.
 import { json, errore, nonTrovato, corpoJson, testo, intero, centesimi } from './base.mjs';
 import { TIPI_CODICE, pagamentoDiProva } from '../codici.mjs';
 import { normaleCodice, FORMA_CODICE } from '../../src/configuratore/ordine.mjs';
@@ -39,7 +45,9 @@ async function usi(env, codice = '') {
        COALESCE(SUM(CASE WHEN stato = 'pagato' AND pagamento <> 'prova'${vero ? " AND COALESCE(sessione, '') NOT LIKE 'cs\\_test\\_%' ESCAPE '\\'" : ''} THEN 1 ELSE 0 END), 0) AS pagati,
        COALESCE(SUM(CASE WHEN stato = 'pagato' AND pagamento = 'prova' THEN 1 ELSE 0 END), 0) AS prova,
        COALESCE(SUM(CASE WHEN stato = 'da_pagare' AND creato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRENOTATO}') THEN 1 ELSE 0 END), 0) AS prenotati
-     FROM ordini WHERE codice <> '' AND (?1 = '' OR codice = ?1) GROUP BY codice`
+     FROM ordini o WHERE codice <> '' AND (?1 = '' OR codice = ?1)
+       AND creato >= COALESCE((SELECT k.creato FROM codici k WHERE k.codice = o.codice), '')
+     GROUP BY codice`
   ).bind(codice).all();
   const inProva = pagamentoDiProva(env);
   return Object.fromEntries(results.map((u) => {
@@ -167,18 +175,12 @@ export async function api(r) {
     return json({ ok: true, codice: conStato({ ...k, ...v }, (await usi(env, codice))[codice], oggi), cambiati: diff.length });
   }
   if (metodo === 'DELETE') {
+    // (anche già usato: gli ordini restano com'erano, e un codice nuovo con lo stesso nome non ne eredita gli usi)
     const u = (await usi(env, codice))[codice];
-    if (usato(u)) {
-      // già usato: resta (gli ordini lo nominano, e un codice nuovo con lo stesso nome ne erediterebbe gli usi), si spegne
-      if (k.attivo) {
-        await env.DB.prepare("UPDATE codici SET attivo = 0, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE codice = ?").bind(codice).run();
-        await r.registra({ cosa: 'codice', rif: codice, frase: `Codice ${codice}: già usato, spento invece che tolto`, prima: { attivo: 1 }, dopo: { attivo: 0 } });
-      }
-      return json({ ok: true, spento: true });
-    }
+    const n = usato(u) ? u.pagati + u.prova + u.prenotati : 0;
     await env.DB.prepare('DELETE FROM codici WHERE codice = ?').bind(codice).run();
-    await r.registra({ cosa: 'codice', rif: codice, frase: `Codice tolto: ${codice} (${descrivi(k)})`, prima: k });
-    return json({ ok: true, tolto: true });
+    await r.registra({ cosa: 'codice', rif: codice, frase: `Codice tolto: ${codice} (${descrivi(k)})${n ? `, già usato in ${n === 1 ? '1 ordine' : `${n} ordini`}` : ''}`, prima: k });
+    return json({ ok: true, tolto: true, usato: n });
   }
   return errore('Non trovato.', 404);
 }

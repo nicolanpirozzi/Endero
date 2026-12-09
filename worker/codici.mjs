@@ -11,8 +11,11 @@
 // (prenotaCodice): due ordini mandati insieme non lo usano due volte. Gli ordini ancora da pagare dello stesso cliente
 // con lo stesso codice (lasciati tornando indietro dalla pagina di pagamento) si annullano, chiudendo prima la loro
 // pagina di Stripe: così il codice torna suo (liberaVecchi). Gli ordini del pagamento di prova contano come usi solo
-// finché il sito è in prova: con Stripe vero, no. Il conto dei soldi lo fa src/configuratore/ordine.mjs (conti), uguale
-// in pagina e qui: questo modulo dice solo se il codice c'è e vale, e com'è fatto.
+// finché il sito è in prova: con Stripe vero, no. Gli usi contano solo gli ordini fatti da quando il codice esiste
+// (ordini.creato >= codici.creato, tutti e due nello stesso formato ISO): un codice tolto dal backoffice e ricreato con
+// lo stesso nome riparte da zero, senza gli usi del vecchio (proprietario, 2026-12-09: «Tutto… può essere…
+// cancellato»). Il conto dei soldi lo fa src/configuratore/ordine.mjs (conti), uguale in pagina e qui: questo modulo
+// dice solo se il codice c'è e vale, e com'è fatto.
 //
 // POST /api/codice { codice, email } → { ok: true, codice: { codice, tipo, valore, minimo } } oppure { ok: false, errore }
 // (errore: non_valido, scaduto, esaurito, troppi, rete). «Un uso per cliente» si guarda solo con l'ordine, dopo
@@ -72,7 +75,7 @@ export async function leggiCodice(env, valore, { email = '', adesso = Date.now()
   if (!env.DB) return { errore: 'non_valido' };
   try {
     const r = await env.DB.prepare(
-      'SELECT codice, tipo, valore, attivo, scadenza, usi_massimi, spesa_minima, uno_per_cliente FROM codici WHERE codice = ?'
+      'SELECT codice, tipo, valore, attivo, scadenza, usi_massimi, spesa_minima, uno_per_cliente, creato FROM codici WHERE codice = ?'
     ).bind(c).first();
     if (!r || !r.attivo || !TIPI_CODICE.includes(r.tipo)) return { errore: 'non_valido' };
     if (r.scadenza && oggiInItalia(new Date(adesso)) > r.scadenza) return { errore: 'scaduto' };
@@ -84,8 +87,8 @@ export async function leggiCodice(env, valore, { email = '', adesso = Date.now()
       const u = await env.DB.prepare(
         `SELECT COALESCE(SUM(CASE WHEN stato = 'da_pagare' AND chiave_email = ?1 AND ?1 <> '' THEN 0 ELSE 1 END), 0) AS tutti,
                 COALESCE(SUM(CASE WHEN stato = 'pagato' AND chiave_email = ?1 AND ?1 <> '' THEN 1 ELSE 0 END), 0) AS suoi
-           FROM ordini WHERE codice = ?2 AND ${conta('', pagamentoDiProva(env), stripeVero(env))}`
-      ).bind(chi, c).first();
+           FROM ordini WHERE codice = ?2 AND creato >= ?3 AND ${conta('', pagamentoDiProva(env), stripeVero(env))}`
+      ).bind(chi, c, String(r.creato || '')).first();
       if (limite && Number(u?.tutti || 0) >= limite) return { errore: 'esaurito' };
       if (suo && Number(u?.suoi || 0) > 0) return { errore: 'usato' };
     }
@@ -107,9 +110,9 @@ export async function prenotaCodice(env, id, codice, chiave) {
     `UPDATE ordini SET codice = ?1, chiave_email = ?2 WHERE id = ?3 AND EXISTS (
        SELECT 1 FROM codici k WHERE k.codice = ?1 AND k.attivo = 1
          AND (k.usi_massimi IS NULL OR k.usi_massimi <= 0
-           OR (SELECT COUNT(*) FROM ordini u WHERE u.codice = ?1 AND ${conta('u.', prova, vero)}) < k.usi_massimi)
+           OR (SELECT COUNT(*) FROM ordini u WHERE u.codice = ?1 AND u.creato >= k.creato AND ${conta('u.', prova, vero)}) < k.usi_massimi)
          AND (k.uno_per_cliente = 0 OR ?2 = ''
-           OR NOT EXISTS (SELECT 1 FROM ordini u WHERE u.codice = ?1 AND u.chiave_email = ?2 AND ${conta('u.', prova, vero)})))`
+           OR NOT EXISTS (SELECT 1 FROM ordini u WHERE u.codice = ?1 AND u.chiave_email = ?2 AND u.creato >= k.creato AND ${conta('u.', prova, vero)})))`
   ).bind(codice, chiave, id).run();
   return Number(r?.meta?.changes || 0) > 0;
 }
