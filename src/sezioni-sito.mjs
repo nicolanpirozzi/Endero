@@ -209,7 +209,7 @@ export const PAGINE = [
         etichette: { capitolo_invito: 'Link sotto ogni capitolo' },
       }),
       sezione({
-        id: 'richiesta', nome: 'Come funziona e richiesta', parte: 'rivenditori', radici: ['come_funziona', 'modulo'], escludi: ['modulo.campi'],
+        id: 'richiesta', nome: 'Come funziona e richiesta', parte: 'rivenditori', radici: ['come_funziona', 'modulo'], escludi: ['modulo.campi', 'modulo.fatto_titolo'],
 
         nota: 'I nomi dei campi del modulo e le scelte di «Cosa ti interessa» restano come sono.',
       }),
