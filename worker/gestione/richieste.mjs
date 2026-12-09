@@ -8,14 +8,17 @@
 //   PATCH /gestione/api/richieste/<id>  { gestita }        → { richiesta }
 //   POST  /gestione/api/richieste/<id>/note  { testo }     → { note }
 //   PATCH|DELETE /gestione/api/richieste/<id>/note/<n>      → { note }  (cambia o toglie una nota)
-//   PATCH  /gestione/api/richieste/<id>/dati  { campi del suo tipo } → { richiesta }   (corregge i dati)
+//   PATCH  /gestione/api/richieste/<id>/dati  { campi del suo tipo, prima } → { richiesta }   (corregge i dati)
 //   DELETE /gestione/api/richieste/<id>                     → cancella la richiesta, con le sue note
 //
 // Correggere e cancellare (proprietario, 2026-12-09: «delle richieste fatte: alcune erano dei test. Non mi dà la
 // possibilità di cancellarli… Tutto quello che è presente sul sito può essere… aggiornato, modificato e cancellato»): si
 // correggono tutti i campi del modulo del suo tipo, con le stesse regole del modulo pubblico (worker/richiesta.mjs). Il
 // tipo, il giorno in cui è arrivata, la pagina e il Paese da cui si è scritto non si correggono. Un giorno preferito già
-// passato resta buono se non si cambia; uno nuovo deve essere da oggi in poi. Nel registro solo che cosa è cambiato.
+// passato resta buono se non si cambia; uno nuovo deve essere da oggi in poi; lo stesso per una scelta che non c'è più
+// fra quelle del modulo (un rivenditore di prima del 28 novembre con «Marchio», diventato «Brand»). Nel registro solo che
+// cosa è cambiato. Due schede aperte (verifica del 2026-12-09): la correzione porta i valori con cui si è aperta la
+// finestra (`prima`); se nel database non sono più quelli, 409 con `cambiato: true` e la pagina ricarica la scheda.
 //
 // Le righe della scheda sono quelle dell'email che arriva a Endero (worker/email.mjs, righe): anche i dati propri dei
 // rivenditori (città, Paese, interesse…), con le etichette della loro pagina. In fondo, in parole (revisione del
@@ -154,17 +157,32 @@ function esporta(elenco) {
 const CORTI = { nome: 'nome', telefono: 'telefono', email: 'email', giorno: 'giorno preferito', fascia: 'fascia oraria', messaggio: 'messaggio',
   ...Object.fromEntries(CAMPI_RIVENDITORE.map((c) => { const e = senzaFacoltativo(c.etichetta); return [c.nome, e.charAt(0).toLowerCase() + e.slice(1)]; })) };
 
+const CAMBIATA = 'Qualcun altro ha appena cambiato questa richiesta: ricontrolla i dati e riprova.';
+const PAGINA_VECCHIA = 'La pagina è da aggiornare: ricaricala e riprova.';
+/** Un valore del modulo, per confrontarlo: le liste come liste, il resto come testo. */
+const comeTesto = (v, lista) => JSON.stringify(lista ? (Array.isArray(v) ? v : []) : String(v ?? ''));
+
 /** Corregge i dati di una richiesta (dal corpo: i campi del suo tipo). Gli errori vanno sotto le caselle (`errori`). */
 async function correggi(r, riga) {
   const d = await corpoJson(r.request);
   if (!d) return errore('Richiesta non valida.', 400);
   const tipo = tipoDi(riga.tipo);
+  // i valori con cui si è aperta la finestra devono essere ancora quelli: un'altra scheda può averli appena cambiati
+  const visti = d.prima && typeof d.prima === 'object' && !Array.isArray(d.prima) ? d.prima : null;
+  if (!visti) return errore(PAGINA_VECCHIA, 409);
+  const ora = valoriDi(riga);
+  if (Object.keys(ora).some((k) => comeTesto(visti[k], Array.isArray(ora[k])) !== comeTesto(ora[k], Array.isArray(ora[k])))) {
+    return json({ ok: false, errore: CAMBIATA, cambiato: true }, 409);
+  }
   const nuova = comuniPuliti((k) => (k === 'tipo' ? tipo : d[k]));
+  // una fascia già salvata che non è più fra le scelte resta buona se non si cambia
+  if (!nuova.fascia && riga.fascia && d.fascia === riga.fascia) nuova.fascia = riga.fascia;
   // (il Paese conta per il telefono solo dei rivenditori, come nel modulo)
   const errori = sbagliComuni(nuova, { paese: tipo === 'rivenditore' ? pulisci(d.nazione, 60) : '', giornoDiPrima: riga.giorno || '' });
   let dettagli = null;
   if (tipo === 'rivenditore') {
-    dettagli = dettagliRivenditore((k) => d[k], (k) => (Array.isArray(d[k]) ? d[k] : []));
+    // (le scelte già salvate che non sono più fra quelle del modulo restano buone se non si cambiano)
+    dettagli = dettagliRivenditore((k) => d[k], (k) => (Array.isArray(d[k]) ? d[k] : []), { diPrima: leggi(riga.dettagli) });
     Object.assign(errori, sbagliRivenditore(dettagli));
     nuova.giorno = nuova.fascia = '';
   } else if (tipo !== 'presa-misure') {
@@ -185,9 +203,16 @@ async function correggi(r, riga) {
   if (!quali.length) return json({ ok: true, cambiato: false, richiesta: scheda(riga) });
   // i dettagli del rivenditore si riscrivono solo se uno è cambiato
   const nuoviDettagli = dettagli && quali.some((k) => k in dettagli) ? JSON.stringify(dettagli) : riga.dettagli;
-  await r.env.DB.prepare(`UPDATE richieste SET nome = ?, telefono = ?, email = ?, giorno = ?, fascia = ?, messaggio = ?, dettagli = ?,
-    chiave_telefono = ?, chiave_email = ? WHERE id = ?`).bind(nuova.nome, nuova.telefono, nuova.email, nuova.giorno, nuova.fascia, nuova.messaggio,
-    nuoviDettagli, chiaveTelefono(nuova.telefono), chiaveEmail(nuova.email), riga.id).run();
+  // si scrive solo se la richiesta è ancora quella letta qui (due salvataggi nello stesso istante)
+  const fatto = await r.env.DB.prepare(`UPDATE richieste SET nome = ?, telefono = ?, email = ?, giorno = ?, fascia = ?, messaggio = ?, dettagli = ?,
+    chiave_telefono = ?, chiave_email = ? WHERE id = ? AND nome IS ? AND telefono IS ? AND email IS ? AND giorno IS ? AND fascia IS ? AND messaggio IS ?
+    AND dettagli IS ?`).bind(nuova.nome, nuova.telefono, nuova.email, nuova.giorno, nuova.fascia, nuova.messaggio,
+    nuoviDettagli, chiaveTelefono(nuova.telefono), chiaveEmail(nuova.email), riga.id,
+    riga.nome ?? null, riga.telefono ?? null, riga.email ?? null, riga.giorno ?? null, riga.fascia ?? null, riga.messaggio ?? null, riga.dettagli ?? null).run();
+  if (!Number(fatto?.meta?.changes || 0)) {
+    const ancora = await r.env.DB.prepare('SELECT 1 AS c FROM richieste WHERE id = ?').bind(riga.id).first();
+    return ancora ? json({ ok: false, errore: CAMBIATA, cambiato: true }, 409) : nonTrovato();
+  }
   const cosa = quali.map((k) => CORTI[k] || k).join(', ');
   await r.registra({ cosa: 'richiesta', rif: String(riga.id), frase: `Richiesta n. ${riga.id} (${TIPI[tipo].toLowerCase()}): dati corretti (${cosa})`, dopo: { dati: cosa } });
   const nuovaRiga = await r.env.DB.prepare('SELECT * FROM richieste WHERE id = ?').bind(riga.id).first();

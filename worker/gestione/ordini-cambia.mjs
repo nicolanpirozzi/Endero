@@ -2,8 +2,12 @@
 // sito può essere… aggiornato, modificato e cancellato»; si cancellano «Tutti, anche i pagati»; si correggono «Cliente,
 // spedizione e misure»: camicie e prezzo restano quelli pagati). Le usa worker/gestione/ordini.mjs:
 //
-//   DELETE /gestione/api/ordini/<numero o id>                              → { ok, numero }
-//   PATCH  /gestione/api/ordini/<id>/dati  { cliente? | indirizzo? | misure? } → { ok, cambiato, ordine, taglia }
+//   DELETE /gestione/api/ordini/<numero o id>?stato=&avanzamento=          → { ok, numero }
+//   PATCH  /gestione/api/ordini/<id>/dati  { cliente? | indirizzo? | misure?, prima } → { ok, cambiato, ordine, taglia }
+//
+// Due schede aperte sullo stesso ordine (verifica del 2026-12-09): ogni modifica porta come era quella parte quando si
+// è aperta la finestra (`prima`), e la cancellazione lo stato che diceva la conferma. Se nel database non è più così,
+// 409 con `cambiato: true` e niente si scrive: la pagina ricarica la scheda (e per «Cancella» rifà la domanda giusta).
 //
 // Cancellare: l'ordine, le sue miniature e le sue note vanno via insieme (un batch di D1 è una transazione). Il numero
 // E-AAAA-NNNNNN non torna mai: il contatore della tabella è AUTOINCREMENT, e un ordine nuovo prende il numero dopo il più
@@ -18,13 +22,19 @@
 // cambiando una misura si rifà la taglia per il reparto. Nessuna email parte: quelle già partite restano come erano.
 // La colonna `aggiornato` non si tocca (è l'ora della presa delle email: worker/ordine.mjs).
 import { json, errore, nonTrovato, corpoJson } from './base.mjs';
-import { chiudiPagamento, taglia as tagliaPerIlReparto } from '../ordine.mjs';
+import { chiudiPagina, taglia as tagliaPerIlReparto } from '../ordine.mjs';
 import { chiaveCliente } from '../codici.mjs';
 import { controllaOrdine, controllaIndirizzo, MISURE, PAESI_TUTTI as PAESI, SPEDIZIONI_TUTTE as SPEDIZIONI, numero, pulisciCap, provincia } from '../../src/configuratore/ordine.mjs';
 import { senzaInvisibili } from '../../src/controlli.mjs';
 import configuratore from '../../contenuti/it/configuratore.json';
 
 const PRESA_MINUTI = 5;          // la presa delle email di un ordine (PRESA_MINUTI di worker/ordine.mjs)
+// le frasi delle due schede aperte (la pagina ricarica la scheda da sola: si dice che cosa fare dopo)
+export const CAMBIATO = 'Qualcun altro ha appena cambiato quest\'ordine: ricontrolla i dati e riprova.';
+export const CAMBIATO_STATO = 'Quest\'ordine è appena cambiato: ricontrollalo prima di cancellarlo.';
+export const APPENA_PAGATO = 'Il cliente ha appena pagato quest\'ordine: fra un minuto lo vedi tra i pagati.';
+// una pagina di prima di queste regole (rimasta aperta mentre il Worker cambiava): non dice che cosa ha visto
+export const PAGINA_VECCHIA = 'La pagina è da aggiornare: ricaricala e riprova.';
 const APRE_MINUTI = 5;           // un ordine da pagare senza pagina di pagamento: la sta aprendo adesso
 const STRIPE_ORE = 25;           // una pagina di pagamento di Stripe dura al più 24 ore: dopo è chiusa da sé
 export const EMAIL_IN_CORSO = 'Le email di questo ordine stanno partendo: riprova fra un minuto.';
@@ -32,6 +42,10 @@ export const EMAIL_IN_CORSO = 'Le email di questo ordine stanno partendo: riprov
 const leggi = (x) => { try { return x ? JSON.parse(x) : null; } catch { return null; } };
 const oggetto = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const pulito = (v, max) => (typeof v === 'string' || typeof v === 'number' ? senzaInvisibili(String(v)).replace(/\s+/g, ' ').trim().slice(0, max) : '');
+/** I valori di una finestra «Modifica» (`visti`) sono quelli di adesso (`ora`, da modifica())? */
+const stessiValori = (visti, ora) => !!ora && Object.keys(ora).every((k) => String(visti[k] ?? '') === String(ora[k] ?? ''));
+/** 409: un'altra scheda ha appena cambiato l'ordine (la pagina ricarica la sua). */
+const cambiato = (frase, extra = {}) => json({ ok: false, errore: frase, cambiato: true, ...extra }, 409);
 /** Un ordine di prova: pagato con il pagamento di prova, o con le chiavi di prova di Stripe (cs_test_…). */
 export const diProva = (riga) => riga.pagamento === 'prova' || /^cs_test_/.test(String(riga.sessione || ''));
 
@@ -77,8 +91,9 @@ export function modifica(o) {
         provincia: ind.provincia || '', paese: ind.paese || 'IT', note: ind.note || '' } : null,
       misure: oggetto(o?.misure) ? Object.fromEntries(MISURE.map((m) => [m.nome, cifra(o.misure[m.nome])])) : null,
     },
-    // i Paesi dove può andare la spedizione già pagata
-    paesi: ind ? PAESI.filter((p) => p.zona === zona).map((p) => ({ valore: p.id, nome: p.nome })) : [],
+    // i Paesi dove può andare la spedizione già pagata, con la tastiera del loro CAP sul telefono: con le lettere dove il
+    // CAP ne ha (Paesi Bassi, Irlanda, Malta, Lettonia, Lituania), come nel configuratore (tastieraCap)
+    paesi: ind ? PAESI.filter((p) => p.zona === zona).map((p) => ({ valore: p.id, nome: p.nome, tastiera: /[A-Z]/.test(p.cap || '') ? 'text' : 'numeric' })) : [],
   };
 }
 
@@ -94,6 +109,16 @@ export async function correggiOrdine(r, riga, { scheda }) {
   if (!d || !(oggetto(d.cliente) || oggetto(d.indirizzo) || oggetto(d.misure))) return errore('Richiesta non valida.', 400);
   const grezzo = oggetto(leggi(riga.ordine));
   if (!grezzo) return errore('Il dettaglio di quest\'ordine non si legge: non si può correggere.', 422);
+  if (oggetto(d.indirizzo) && !oggetto(grezzo.spedizione?.indirizzo)) return errore('Quest\'ordine non ha un indirizzo: si ritira in laboratorio.', 422);
+  if (oggetto(d.misure) && !oggetto(grezzo.misure)) return errore('Quest\'ordine non ha misure.', 422);
+  // la parte che si corregge deve essere ancora come quando si è aperta la finestra: se un'altra scheda l'ha cambiata
+  // nel frattempo, salvare rimetterebbe in silenzio i valori vecchi nelle caselle che non si sono toccate
+  const adesso = modifica(grezzo).valori;
+  for (const parte of ['cliente', 'indirizzo', 'misure'].filter((k) => oggetto(d[k]))) {
+    const visti = oggetto(oggetto(d.prima)?.[parte]);
+    if (!visti) return errore(PAGINA_VECCHIA, 409);
+    if (!stessiValori(visti, adesso[parte])) return cambiato(CAMBIATO);
+  }
   // si cambia solo ciò che si corregge: il resto del JSON resta com'era
   const nuovo = JSON.parse(riga.ordine);
   const errori = {};
@@ -118,8 +143,7 @@ export async function correggiOrdine(r, riga, { scheda }) {
   }
 
   if (oggetto(d.indirizzo)) {
-    const vecchio = oggetto(grezzo.spedizione?.indirizzo);
-    if (!vecchio) return errore('Quest\'ordine non ha un indirizzo: si ritira in laboratorio.', 422);
+    const vecchio = grezzo.spedizione.indirizzo;
     const x = d.indirizzo;
     const v = { destinatario: pulito(x.destinatario, massimo(INDIRIZZO, 'destinatario', 120)), indirizzo: pulito(x.indirizzo, massimo(INDIRIZZO, 'indirizzo')),
       cap: pulito(x.cap, massimo(INDIRIZZO, 'cap', 10)), citta: pulito(x.citta, massimo(INDIRIZZO, 'citta', 80)), provincia: pulito(x.provincia, massimo(INDIRIZZO, 'provincia', 30)),
@@ -150,8 +174,7 @@ export async function correggiOrdine(r, riga, { scheda }) {
   }
 
   if (oggetto(d.misure)) {
-    const vecchie = oggetto(grezzo.misure);
-    if (!vecchie) return errore('Quest\'ordine non ha misure.', 422);
+    const vecchie = grezzo.misure;
     const scritte = Object.fromEntries(MISURE.map((m) => [m.nome, m.nome in d.misure ? pulito(d.misure[m.nome], 10) : cifra(vecchie[m.nome])]));
     const e = controllaOrdine(scritte, { passo: 'misure' });
     Object.assign(errori, e);
@@ -183,11 +206,15 @@ export async function correggiOrdine(r, riga, { scheda }) {
     }
   }
 
-  // si salva solo se nessuno l'ha cambiato nel frattempo (due schede aperte sullo stesso ordine)
+  // si salva solo se nessuno l'ha cambiato fra la lettura e la scrittura (due salvataggi nello stesso istante)
   const scrivi = async (conChiave) => {
     const campi = ['ordine = ?'], valori = [JSON.stringify(nuovo)];
     if (email !== null) {
-      campi.push('email = ?', "email_pagamento = CASE WHEN email_pagamento <> '' THEN ? ELSE email_pagamento END");
+      // l'email a cui partono conferma, «Spedito» e «Pronta» (email_pagamento, worker/ordine.mjs comeEmail): quella nuova
+      // se c'era già, e anche su un ordine non ancora pagato, così il pagamento che arriva dopo non rimette quella con cui
+      // si era aperta la pagina di Stripe (il webhook la scrive solo se è vuota). Su un ordine pagato senza (il pagamento
+      // di prova) resta vuota: vale l'email del cliente
+      campi.push('email = ?', "email_pagamento = CASE WHEN stato <> 'pagato' OR COALESCE(email_pagamento, '') <> '' THEN ? ELSE email_pagamento END");
       valori.push(email, email);
       if (conChiave) { campi.push('chiave_email = ?'); valori.push(chiaveCliente(email)); }
     }
@@ -202,7 +229,7 @@ export async function correggiOrdine(r, riga, { scheda }) {
   }
   if (!Number(fatto?.meta?.changes || 0)) {
     const ancora = await env.DB.prepare('SELECT 1 AS c FROM ordini WHERE id = ?').bind(riga.id).first();
-    return ancora ? errore('Qualcun altro ha appena cambiato quest\'ordine: chiudi e riapri la scheda.', 409) : nonTrovato();
+    return ancora ? cambiato(CAMBIATO) : nonTrovato();
   }
 
   // nel registro solo che cosa è cambiato, mai i valori (sono dati del cliente, e il registro resta dopo l'ordine)
@@ -266,19 +293,36 @@ export function vocePulita(v, numeri) {
 
 const NOMI_STATO = { pagato: 'pagato', da_pagare: 'da pagare', annullato: 'annullato' };
 
-/** Cancella un ordine (in ogni stato), con le sue miniature e le sue note. */
+/** A che punto è un ordine, come lo dice la conferma di «Cancella l'ordine»: lo stato e (per i pagati) l'avanzamento. */
+const punto = (riga) => ({ stato: String(riga.stato || ''), avanzamento: String(riga.avanzamento || '') || 'nuovo' });
+
+/**
+ * Cancella un ordine (in ogni stato), con le sue miniature e le sue note. Nell'indirizzo lo stato e l'avanzamento che
+ * diceva la conferma (?stato=&avanzamento=): se nel frattempo l'ordine è cambiato (pagato dal cliente, spedito da
+ * un'altra scheda), non si cancella e la pagina rifà la domanda con le frasi giuste. Il controllo è anche nella DELETE
+ * stessa, così vale fino all'ultimo istante.
+ */
 export async function cancellaOrdine(r, riga) {
   const { env } = r;
   const adesso = Date.now();
+  const q = r.url?.searchParams;
+  const visto = { stato: q?.get('stato') || '', avanzamento: q?.get('avanzamento') || '' };
+  if (!visto.stato || !visto.avanzamento) return errore(PAGINA_VECCHIA, 409);
+  const diverso = (x) => { const p = punto(x); return p.stato !== visto.stato || p.avanzamento !== visto.avanzamento; };
+  if (diverso(riga)) return cambiato(CAMBIATO_STATO, punto(riga));
   if (emailInCorso(riga, adesso)) return errore(EMAIL_IN_CORSO, 409);
   if (riga.stato === 'da_pagare') {
     const sessione = String(riga.sessione || '');
     const eta = adesso - Date.parse(riga.creato);
     // la pagina di pagamento si sta aprendo adesso: fra poco il cliente potrebbe pagare
     if (!sessione && !(eta > APRE_MINUTI * 60e3)) return errore('Il cliente sta aprendo il pagamento proprio adesso: riprova fra qualche minuto.', 409);
-    // la pagina di Stripe si chiude prima (dopo 24 ore è chiusa da sé): se non si chiude, il cliente potrebbe ancora pagare
-    if (/^cs_/.test(sessione) && !(eta > STRIPE_ORE * 3600e3) && !(await chiudiPagamento(env, sessione))) {
-      return errore('La pagina di pagamento di quest\'ordine è ancora aperta e non si è chiusa: riprova fra qualche minuto.', 409);
+    // la pagina di Stripe si chiude prima (dopo 24 ore è chiusa da sé): se non si chiude, il cliente potrebbe ancora
+    // pagare; se Stripe non la chiude perché il cliente l'ha appena pagata, lo si dice (l'avviso del pagamento arriva fra
+    // poco e l'ordine diventa pagato: «riprova fra qualche minuto» avrebbe portato a cancellarlo)
+    if (/^cs_/.test(sessione) && !(eta > STRIPE_ORE * 3600e3)) {
+      const pagina = await chiudiPagina(env, sessione);
+      if (pagina === 'pagata') return errore(APPENA_PAGATO, 409);
+      if (pagina !== 'chiusa') return errore('La pagina di pagamento di quest\'ordine è ancora aperta e non si è chiusa: riprova fra qualche minuto.', 409);
     }
   }
 
@@ -293,9 +337,10 @@ export async function cancellaOrdine(r, riga) {
   }
   const pulite = voci.map((v) => ({ id: v.id, ...vocePulita(v, numeri) })).filter((v) => v.cambiata);
 
-  // tutto insieme: se l'ordine non si cancella (le email sono partite nel frattempo), non si tocca nient'altro
+  // tutto insieme: se l'ordine non si cancella (le email partono, è cambiato nel frattempo), non si tocca nient'altro
   const via = 'NOT EXISTS (SELECT 1 FROM ordini WHERE id = ?)';
-  const ordine = env.DB.prepare(`DELETE FROM ordini WHERE id = ? AND NOT (email_inviate = 2 AND aggiornato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRESA_MINUTI} minutes')) RETURNING n`).bind(riga.id);
+  const ordine = env.DB.prepare(`DELETE FROM ordini WHERE id = ? AND stato = ? AND COALESCE(NULLIF(avanzamento, ''), 'nuovo') = ?
+    AND NOT (email_inviate = 2 AND aggiornato > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${PRESA_MINUTI} minutes')) RETURNING n`).bind(riga.id, visto.stato, visto.avanzamento);
   const resto = [
     env.DB.prepare(`DELETE FROM note WHERE tipo = 'ordine' AND rif = ? AND ${via}`).bind(riga.id, riga.id),
     ...pulite.map((v) => env.DB.prepare(`UPDATE registro SET frase = ?, prima = ?, dopo = ? WHERE id = ? AND ${via}`).bind(v.frase, v.prima, v.dopo, v.id, riga.id)),
@@ -310,8 +355,9 @@ export async function cancellaOrdine(r, riga) {
     esiti = await env.DB.batch([ordine, ...resto]);
   }
   if (!(esiti[0]?.results || []).length) {
-    const ancora = await env.DB.prepare('SELECT 1 AS c FROM ordini WHERE id = ?').bind(riga.id).first();
-    return ancora ? errore(EMAIL_IN_CORSO, 409) : nonTrovato();
+    const ancora = await env.DB.prepare('SELECT * FROM ordini WHERE id = ?').bind(riga.id).first();
+    if (!ancora) return nonTrovato();
+    return diverso(ancora) ? cambiato(CAMBIATO_STATO, punto(ancora)) : errore(EMAIL_IN_CORSO, 409);
   }
   const prova = diProva(riga);
   await r.registra({

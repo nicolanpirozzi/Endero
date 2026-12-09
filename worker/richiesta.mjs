@@ -74,14 +74,21 @@ export function sbagliComuni(r, { paese = '', giornoDiPrima = null } = {}) {
 
 /**
  * I campi propri di un rivenditore: solo quelli previsti, con le loro lunghezze e scelte. `leggi(nome)` dà un valore,
- * `tutti(nome)` l'elenco delle scelte (le caselle «Cosa ti interessa»).
+ * `tutti(nome)` l'elenco delle scelte (le caselle «Cosa ti interessa»). `diPrima`: i dettagli già salvati (una correzione
+ * dal backoffice): una scelta che non c'è più fra quelle del modulo resta buona se era già scelta («Marchio», diventato
+ * «Brand» il 28 novembre); una nuova deve essere fra quelle di oggi.
  */
-export function dettagliRivenditore(leggi, tutti) {
+export function dettagliRivenditore(leggi, tutti, { diPrima = {} } = {}) {
   const d = {};
   for (const c of CAMPI_RIVENDITORE) {
-    if (c.tipo === 'scelta-multipla') d[c.nome] = [...new Set(tutti(c.nome).filter((v) => c.opzioni.includes(v)))];
-    else if (c.tipo === 'scelta-singola') d[c.nome] = c.opzioni.includes(leggi(c.nome)) ? leggi(c.nome) : '';
-    else d[c.nome] = pulisci(leggi(c.nome), c.max || 160, c.tipo === 'area');
+    const prima = diPrima?.[c.nome];
+    if (c.tipo === 'scelta-multipla') {
+      const gia = Array.isArray(prima) ? prima : [];
+      d[c.nome] = [...new Set(tutti(c.nome).filter((v) => typeof v === 'string' && (c.opzioni.includes(v) || gia.includes(v))))];
+    } else if (c.tipo === 'scelta-singola') {
+      const v = leggi(c.nome);
+      d[c.nome] = typeof v === 'string' && (c.opzioni.includes(v) || (v !== '' && v === prima)) ? v : '';
+    } else d[c.nome] = pulisci(leggi(c.nome), c.max || 160, c.tipo === 'area');
   }
   return d;
 }

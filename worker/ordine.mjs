@@ -343,24 +343,29 @@ export function sessioneStripe(ordine, { id, numero, origine, scade = 0 }) {
 }
 
 /**
- * Chiude una pagina di pagamento di Stripe ancora aperta: vero se ora non si può più pagare. La usa anche il backoffice
- * prima di cancellare un ordine da pagare (worker/gestione/ordini-cambia.mjs).
+ * Chiude una pagina di pagamento di Stripe ancora aperta. Risponde 'chiusa' (ora non si può più pagare), 'pagata' (Stripe
+ * non la chiude perché il cliente l'ha appena completata: l'avviso del pagamento arriva fra poco) o 'aperta' (non si è
+ * chiusa: Stripe non risponde, manca la chiave). La usa il backoffice prima di cancellare un ordine da pagare
+ * (worker/gestione/ordini-cambia.mjs).
  */
-export async function chiudiPagamento(env, sessione) {
-  if (!env.STRIPE_SECRET_KEY || !/^cs_[A-Za-z0-9_]+$/.test(String(sessione))) return false;
+export async function chiudiPagina(env, sessione) {
+  if (!env.STRIPE_SECRET_KEY || !/^cs_[A-Za-z0-9_]+$/.test(String(sessione))) return 'aperta';
   try {
     const r = await fetch(`${stripeBase(env)}/v1/checkout/sessions/${sessione}/expire`, { method: 'POST', headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` } });
     const dati = await r.json().catch(() => ({}));
-    if (r.ok && dati.status === 'expired') return true;
+    if (r.ok && dati.status === 'expired') return 'chiusa';
     // già scaduta da sé (il tempo per pagare un ordine con un codice è finito): Stripe rifiuta di chiuderla, e la si
-    // guarda (prima l'ordine vecchio restava a tenersi il codice: verifica del 2026-12-08)
+    // guarda (prima l'ordine vecchio restava a tenersi il codice: verifica del 2026-12-08); o già completata dal cliente
     const g = await fetch(`${stripeBase(env)}/v1/checkout/sessions/${sessione}`, { headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` } });
     const s = await g.json().catch(() => ({}));
-    return g.ok && s.status === 'expired';
+    if (g.ok && s.status === 'expired') return 'chiusa';
+    return g.ok && s.status === 'complete' ? 'pagata' : 'aperta';
   } catch {
-    return false;
+    return 'aperta';
   }
 }
+/** Chiude una pagina di pagamento di Stripe ancora aperta: vero se ora non si può più pagare (chiudiPagina). */
+export const chiudiPagamento = async (env, sessione) => (await chiudiPagina(env, sessione)) === 'chiusa';
 
 /** Apre la pagina di pagamento. Restituisce { id, url } o lancia un errore. */
 async function apriPagamento(env, corpo, id) {
@@ -663,10 +668,12 @@ export async function stripe(request, env, ctx) {
   const pagatoCentesimi = Number.isInteger(s.amount_total) ? s.amount_total : null;
   // da pagare → pagato, una volta sola: un evento ripetuto non trova più nulla da cambiare. Anche un ordine annullato
   // (non dovrebbe succedere: si annulla solo chiudendo prima la sua pagina di Stripe): il cliente ha pagato, e l'ordine
-  // deve arrivare a Endero
+  // deve arrivare a Endero. L'email della pagina di Stripe (email_pagamento) si scrive solo se non c'è già: una corretta
+  // dal backoffice prima del pagamento (worker/gestione/ordini-cambia.mjs) vale più di quella con cui si era aperta la
+  // pagina (verifica del 2026-12-09: conferma e «Spedito» partivano all'indirizzo sbagliato)
   await env.DB.prepare(
     `UPDATE ordini SET stato = 'pagato', pagato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-       pagamento = ?, pagato_centesimi = ?, email_pagamento = ?
+       pagamento = ?, pagato_centesimi = ?, email_pagamento = CASE WHEN COALESCE(email_pagamento, '') <> '' THEN email_pagamento ELSE ? END
      WHERE id = ? AND stato IN ('da_pagare', 'annullato')`
   ).bind(String(s.payment_intent || s.id || '').slice(0, 255), pagatoCentesimi, testo(s.customer_details?.email, 160), id).run();
   const riga = await env.DB.prepare('SELECT * FROM ordini WHERE id = ?').bind(id).first();

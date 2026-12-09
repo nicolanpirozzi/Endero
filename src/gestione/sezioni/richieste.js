@@ -8,10 +8,29 @@ import { ICONE } from './icone.js';
 import { tastiContatto, tastoEsporta, noteInterne, ricordo, titoloConModifica, finestraModifica, tastoCancella } from './pezzi-ordini.js';
 
 /**
+ * Le caselle del Worker con, fra le scelte, anche i valori già salvati che non ci sono più (un rivenditore di prima del
+ * 28 novembre con «Marchio», diventato «Brand»): restano scelti, e salvando non spariscono da sé (il Worker li tiene
+ * buoni finché non si cambiano).
+ */
+function conValoriDiPrima(campi, valori) {
+  return campi.map((c) => {
+    if (c.tipo === 'scelta') {
+      const adesso = String(valori[c.nome] ?? '');
+      return adesso && !c.opzioni.includes(adesso) ? { ...c, opzioni: [...c.opzioni, adesso] } : c;
+    }
+    if (c.tipo === 'scelte') {
+      const vecchi = (Array.isArray(valori[c.nome]) ? valori[c.nome] : []).filter((v) => typeof v === 'string' && !c.opzioni.includes(v));
+      return vecchi.length ? { ...c, opzioni: [...c.opzioni, ...vecchi] } : c;
+    }
+    return c;
+  });
+}
+
+/**
  * Le caselle del Worker (testo, telefono, email, data, area, scelta, scelte) per modulo(): «scelte» (cosa interessa al
  * rivenditore) diventa un titolo e un interruttore per opzione, `<nome>__<i>`; i valori tornano una lista.
  */
-function caselleDi(campi, valori) {
+function caselleDi(campi) {
   const caselle = [];
   for (const c of campi) {
     const base = { nome: c.nome, etichetta: c.etichetta, max: c.max, obbligatorio: !!c.obbligatorio };
@@ -19,10 +38,7 @@ function caselleDi(campi, valori) {
       caselle.push({ tipo: 'sezione', etichetta: c.etichetta });
       c.opzioni.forEach((o, i) => caselle.push({ nome: `${c.nome}__${i}`, etichetta: o, tipo: 'interruttore', largo: true }));
     } else if (c.tipo === 'scelta') {
-      // un valore di prima che non è più fra le scelte resta scelto (salvando non sparisce da sé)
-      const adesso = String(valori[c.nome] ?? '');
-      const opzioni = adesso && !c.opzioni.includes(adesso) ? [...c.opzioni, adesso] : c.opzioni;
-      caselle.push({ ...base, tipo: 'scelta', largo: true, opzioni: opzioni.map((o) => ({ valore: o, nome: o || '—' })) });
+      caselle.push({ ...base, tipo: 'scelta', largo: true, opzioni: c.opzioni.map((o) => ({ valore: o, nome: o || '—' })) });
     }
     else if (c.tipo === 'telefono') caselle.push({ ...base, tipo: 'testo', inputmode: 'tel' });
     else if (c.tipo === 'area') caselle.push({ ...base, tipo: 'area', largo: true });
@@ -139,17 +155,38 @@ async function mostraRichiesta(dove, id, { segnale }) {
     metti(zonaContatti, tastiContatto(x) || h('p', { class: 'go-email' }, 'Nessun contatto da usare.'));
     metti(zonaDati, titoloConModifica('Dati', x.modifica ? modifica : null), h('div', { class: 'go-a-capo' }, dati(x.righe)));
   };
+  /**
+   * La richiesta di nuovo dal Worker, al suo posto: un'altra scheda l'ha appena cambiata (verifica del 2026-12-09). Ciò
+   * che si sta scrivendo nelle note resta.
+   */
+  async function ricarica() {
+    try {
+      const y = await api(`richieste/${encodeURIComponent(x.id)}`);
+      x = y.richiesta;
+      disegna();
+      disegnaDati();
+      elencoNote.aggiorna(y.note || []);
+    } catch (e) {
+      if (!(e instanceof ErroreApi && e.stato === 404)) { errore(e); return; }
+      avviso('La richiesta era già stata cancellata.');
+      salvato(dove);
+      vai('richieste');
+    }
+  }
   function modifica() {
-    const { campi, valori } = x.modifica;
+    const { valori } = x.modifica;
+    const campi = conValoriDiPrima(x.modifica.campi, valori);
     const scelte = campi.filter((c) => c.tipo === 'scelte').map((c) => c.nome);
-    finestraModifica('Dati della richiesta', caselleDi(campi, valori), valoriPerCaselle(campi, valori), async (v) => {
-      const y = await api(`richieste/${encodeURIComponent(x.id)}/dati`, { metodo: 'PATCH', corpo: valoriDalModulo(campi, v) });
+    // con i dati corretti va com'erano quando si è aperta la finestra: se un'altra scheda li ha cambiati nel frattempo,
+    // il Worker non salva (409) e la scheda si ricarica
+    finestraModifica('Dati della richiesta', caselleDi(campi), valoriPerCaselle(campi, valori), async (v) => {
+      const y = await api(`richieste/${encodeURIComponent(x.id)}/dati`, { metodo: 'PATCH', corpo: { ...valoriDalModulo(campi, v), prima: valori } });
       if (y.cambiato === false) return '';
       x = y.richiesta;
       disegna();
       disegnaDati();
       return 'Salvato';
-    }, { nomeDi: (k) => (scelte.includes(k) ? `${k}__0` : k) });
+    }, { nomeDi: (k) => (scelte.includes(k) ? `${k}__0` : k), dopoConflitto: ricarica });
   }
   async function cancella() {
     if (!(await conferma(x.nome ? `Cancellare la richiesta di ${x.nome}?` : 'Cancellare questa richiesta?',
@@ -165,6 +202,7 @@ async function mostraRichiesta(dove, id, { segnale }) {
     salvato(dove);
     vai('richieste');
   }
+  const elencoNote = noteInterne(`richieste/${x.id}/note`, r.note, { segnaposto: 'Scrivi una nota per chi segue la richiesta…' });
   disegna();
   disegnaDati();
   dove.append(zonaTesta, h('div', { class: 'go-richiesta' },
@@ -172,6 +210,6 @@ async function mostraRichiesta(dove, id, { segnale }) {
       scheda('Rispondi', zonaStato, zonaContatti),
       zonaDati),
     h('div', { class: 'go-ordine__colonna' },
-      scheda('Note interne', noteInterne(`richieste/${x.id}/note`, r.note, { segnaposto: 'Scrivi una nota per chi segue la richiesta…' })))),
+      scheda('Note interne', elencoNote))),
   tastoCancella('Cancella la richiesta', cancella));
 }

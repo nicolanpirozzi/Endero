@@ -282,16 +282,42 @@ async function mostraOrdine(dove, chiave, { segnale }) {
   };
   const disegnaConsegna = () => metti(zonaConsegna, titoloConModifica(o.ritiro ? 'Ritiro' : 'Spedizione', mod()?.valori.indirizzo ? modificaIndirizzo : null),
     h('div', { class: 'go-a-capo' }, dati(o.consegna)));
-  const importi = scheda('Importi',
+  const zonaImporti = h('section', { class: 'g-scheda' });
+  const disegnaImporti = () => metti(zonaImporti, h('h2', { class: 'g-scheda__titolo' }, 'Importi'),
     h('div', { class: 'go-importi' }, dati([...o.importi, ['Pagamento', o.pagamento]])),
     o.diverso ? h('p', { class: 'go-avviso-stato' }, `Incassato ${euro(o.pagatoCentesimi)}, totale ${euro(o.totale)}: controlla su Stripe.`) : null);
-  const note = scheda('Note interne', noteInterne(`ordini/${o.id}/note`, r.note));
+  const elencoNote = noteInterne(`ordini/${o.id}/note`, r.note);
+  const note = scheda('Note interne', elencoNote);
 
   /** Dopo una correzione: la scheda nuova in tutte le parti che possono essere cambiate. */
-  const ridisegna = () => { disegnaTesta(); disegnaStato(); disegnaCliente(); disegnaTaglia(); disegnaMisure(); disegnaConsegna(); };
-  /** Salva una parte corretta ({ cliente } o { indirizzo } o { misure }) e dice com'è andata ('' se non è cambiato niente). */
-  async function correggi(parte) {
-    const x = await api(`ordini/${encodeURIComponent(o.id)}/dati`, { metodo: 'PATCH', corpo: parte });
+  const ridisegna = () => { disegnaTesta(); disegnaStato(); disegnaCliente(); disegnaTaglia(); disegnaMisure(); disegnaConsegna(); disegnaImporti(); };
+  /**
+   * La scheda di nuovo dal Worker, al suo posto: un'altra scheda (o il cliente che paga) ha appena cambiato l'ordine
+   * (verifica del 2026-12-09). Ciò che si sta scrivendo nelle note resta. Falso se l'ordine non c'è più (si torna
+   * all'elenco) o non si è riletto.
+   */
+  async function ricarica() {
+    try {
+      const y = await api(`ordini/${encodeURIComponent(o.id)}`);
+      o = y.ordine;
+      ridisegna();
+      elencoNote.aggiorna(y.note || []);
+      return true;
+    } catch (e) {
+      if (!(e instanceof ErroreApi && e.stato === 404)) { errore(e); return false; }
+      avviso('L\'ordine era già stato cancellato.');
+      salvato(dove);
+      vai('ordini');
+      return false;
+    }
+  }
+  /**
+   * Salva una parte corretta ({ cliente } o { indirizzo } o { misure }) e dice com'è andata ('' se non è cambiato
+   * niente). Con la parte va com'era quando si è aperta la finestra (`prima`): se un'altra scheda l'ha cambiata nel
+   * frattempo, il Worker non salva (409) e la scheda si ricarica (finestraModifica, dopoConflitto).
+   */
+  async function correggi(parte, prima) {
+    const x = await api(`ordini/${encodeURIComponent(o.id)}/dati`, { metodo: 'PATCH', corpo: { ...parte, prima } });
     if (x.cambiato === false) return '';
     o = x.ordine;
     ridisegna();
@@ -301,7 +327,7 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     const { campi, valori } = mod();
     finestraModifica('Cliente', campi.cliente.map((c) => ({ nome: c.nome, etichetta: c.etichetta, max: c.max, obbligatorio: true, largo: true,
       tipo: c.tipo === 'email' ? 'email' : 'testo', inputmode: c.tipo === 'telefono' ? 'tel' : '' })), valori.cliente,
-    (v) => correggi({ cliente: v }), { frase: EMAIL_PARTITE });
+    (v) => correggi({ cliente: v }, { cliente: valori.cliente }), { frase: EMAIL_PARTITE, dopoConflitto: ricarica });
   }
   function modificaIndirizzo() {
     const { campi, valori, paesi } = mod();
@@ -311,29 +337,59 @@ async function mostraOrdine(dove, chiave, { segnale }) {
       : { nome: c.nome, etichetta: c.facoltativo ? `${c.etichetta} (facoltativo)` : c.etichetta, max: c.max, aiuto: c.aiuto || '',
         largo: ['destinatario', 'indirizzo', 'note'].includes(c.nome), obbligatorio: !c.facoltativo && c.nome !== 'provincia', tipo: 'testo',
         inputmode: c.tastiera === 'numeric' ? 'numeric' : '' }));
-    finestraModifica('Indirizzo di spedizione', caselle, valori.indirizzo, (v) => correggi({ indirizzo: { ...v, paese: v.paese || valori.indirizzo.paese } }),
-      { frase: `${EMAIL_PARTITE} Il modo di spedire resta quello pagato.` });
+    const { modulo: m } = finestraModifica('Indirizzo di spedizione', caselle, valori.indirizzo,
+      (v) => correggi({ indirizzo: { ...v, paese: v.paese || valori.indirizzo.paese } }, { indirizzo: valori.indirizzo }),
+      { frase: `${EMAIL_PARTITE} Il modo di spedire resta quello pagato.`, dopoConflitto: ricarica });
+    // la tastiera del CAP segue il Paese, come nel configuratore (tastieraCap): con le lettere dove il CAP ne ha (Paesi
+    // Bassi, Irlanda, Malta, Lettonia, Lituania), altrimenti solo cifre (verifica del 2026-12-09)
+    const cap = m.caselle.get('cap')?.casella, scelta = m.caselle.get('paese')?.casella;
+    const tastiera = () => {
+      if (!cap?.hasAttribute('inputmode')) return;
+      const lettere = paesi.find((x) => x.valore === (scelta?.value || valori.indirizzo.paese))?.tastiera === 'text';
+      cap.setAttribute('inputmode', lettere ? 'text' : 'numeric');
+      cap.setAttribute('autocapitalize', lettere ? 'characters' : 'off');
+    };
+    scelta?.addEventListener('change', tastiera);
+    tastiera();
   }
   function modificaMisure() {
     const { campi, valori } = mod();
     finestraModifica('Misure della camicia', campi.misure.map((c) => ({ nome: c.nome, etichetta: `${c.etichetta} (cm)`, tipo: 'testo', max: 6, obbligatorio: true,
       aiuto: `Da ${cm(c.min)} a ${cm(c.max)}`, inputmode: 'decimal' })), valori.misure,
-    (v) => correggi({ misure: v }), { frase: `${EMAIL_PARTITE} La camicia stesa, in centimetri: la taglia per il reparto si ricalcola.` });
+    (v) => correggi({ misure: v }, { misure: valori.misure }),
+    { frase: `${EMAIL_PARTITE} La camicia stesa, in centimetri: la taglia per il reparto si ricalcola.`, dopoConflitto: ricarica });
   }
 
-  /** «Cancella l'ordine»: una conferma che dice che cosa succede sul sito, poi l'elenco. */
-  async function cancella() {
+  /** Com'è adesso l'ordine, in parole, per la domanda rifatta dopo un cambio: «pagato», ««Spedito»», «da pagare». */
+  const comeOra = () => (o.stato === 'da_pagare' ? 'da pagare' : o.stato === 'annullato' ? 'annullato'
+    : o.avanzamento === 'nuovo' ? 'pagato' : `«${o.passi.find((p) => p.id === o.avanzamento)?.nome || o.avanzamento}»`);
+  /**
+   * «Cancella l'ordine»: una conferma che dice che cosa succede sul sito, poi l'elenco. Con la cancellazione va lo stato
+   * che la conferma ha detto: se nel frattempo l'ordine è cambiato (il cliente l'ha pagato, un'altra scheda l'ha
+   * spedito), il Worker non cancella (409), la scheda si ricarica e la domanda si rifà con le frasi giuste (verifica del
+   * 2026-12-09: un ordine appena pagato si cancellava con la conferma di uno «da pagare»).
+   */
+  async function cancella({ cambiato = false } = {}) {
     const frasi = [];
     if (o.stato === 'pagato' && !o.prova) frasi.push('Gli ordini pagati vanno tenuti 10 anni per legge: cancellalo solo se è un errore o una prova. Non si conterà più nelle Vendite e non viene rimborsato.');
     else frasi.push(o.prova ? 'È un ordine di prova: sparisce dagli Ordini, con le sue note.' : 'Sparisce dagli Ordini, con le sue note.');
     if (o.pagabile) frasi.push('Il cliente non potrà più pagarlo.');
     if (o.codiceUsato && o.codice) frasi.push(`Il codice ${o.codice} torna libero.`);
     frasi.push('Non si può annullare.');
-    if (!(await conferma(o.numero ? `Cancellare l'ordine ${o.numero}?` : 'Cancellare quest\'ordine?', { si: 'Cancella', dettaglio: frasi.join(' ') }))) return;
+    const quale = o.numero ? `l'ordine ${o.numero}` : 'quest\'ordine';
+    const domanda = cambiato ? `${quale.charAt(0).toUpperCase()}${quale.slice(1)} è appena cambiato: ora è ${comeOra()}. Cancellarlo lo stesso?` : `Cancellare ${quale}?`;
+    if (!(await conferma(domanda, { si: 'Cancella', dettaglio: frasi.join(' ') }))) return;
     try {
-      await api(`ordini/${encodeURIComponent(o.id)}`, { metodo: 'DELETE' });
+      await api(`ordini/${encodeURIComponent(o.id)}?${new URLSearchParams({ stato: o.stato, avanzamento: o.avanzamento })}`, { metodo: 'DELETE' });
       avviso('Ordine cancellato');
     } catch (e) {
+      if (e instanceof ErroreApi && e.stato === 409) {
+        // l'ordine è cambiato: la scheda di adesso e, se c'è ancora, la domanda con le frasi giuste
+        if (e.dati.cambiato) { if (await ricarica()) await cancella({ cambiato: true }); return; }
+        errore(e);
+        await ricarica();
+        return;
+      }
       if (!(e instanceof ErroreApi && e.stato === 404)) { errore(e); return; }
       avviso('L\'ordine era già stato cancellato.');
     }
@@ -346,11 +402,12 @@ async function mostraOrdine(dove, chiave, { segnale }) {
   disegnaTaglia();
   disegnaMisure();
   disegnaConsegna();
+  disegnaImporti();
 
   // sul computer due colonne (a destra stato, cliente e il resto); sul telefono una, nell'ordine in cui si lavora
   const conOrdine = (el, n) => { el.style.order = String(n); return el; };
   dove.append(zonaTesta, h('div', { class: 'go-ordine' },
     h('div', { class: 'go-ordine__colonna go-ordine__colonna--lavoro' }, conOrdine(zonaTaglia, 3), camicie.map((c) => conOrdine(c, 4)), conOrdine(zonaMisure, 5)),
-    h('div', { class: 'go-ordine__colonna go-ordine__colonna--lato' }, conOrdine(zonaStato, 1), conOrdine(zonaCliente, 2), conOrdine(zonaConsegna, 6), conOrdine(importi, 7), conOrdine(note, 8))),
-  tastoCancella('Cancella l\'ordine', cancella));
+    h('div', { class: 'go-ordine__colonna go-ordine__colonna--lato' }, conOrdine(zonaStato, 1), conOrdine(zonaCliente, 2), conOrdine(zonaConsegna, 6), conOrdine(zonaImporti, 7), conOrdine(note, 8))),
+  tastoCancella('Cancella l\'ordine', () => cancella()));
 }

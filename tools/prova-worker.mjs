@@ -514,6 +514,19 @@ console.log('L\'ordine del configuratore');
   const primaX = email.length;
   r = await avvisa(sconosciuto);
   controlla('pagamento per un ordine che non esiste: 200, nessuna email', r.status === 200 && email.length === primaX);
+  {
+    // l'email corretta dal backoffice mentre la pagina di Stripe era aperta (worker/gestione/ordini-cambia.mjs la scrive
+    // anche in email_pagamento): il pagamento, che porta l'email con cui la pagina si era aperta, non la rimette, e la
+    // conferma parte all'indirizzo corretto (verifica del 2026-12-09)
+    r = await manda(env, { ...ORDINE });
+    const corretto = db.prepare("SELECT * FROM ordini WHERE stato = 'da_pagare' ORDER BY n DESC").get();
+    db.prepare("UPDATE ordini SET email = 'corretta.backoffice@esempio.it', email_pagamento = 'corretta.backoffice@esempio.it' WHERE id = ?").run(corretto.id);
+    const primaC = email.length;
+    r = await avvisa(evento(corretto, { email: 'sbagliata.pagina@esempio.it' }));
+    const dopoC = db.prepare('SELECT stato, email_pagamento FROM ordini WHERE id = ?').get(corretto.id);
+    controlla('email corretta prima del pagamento: pagato, l\'email per le conferme resta quella corretta, e la conferma parte lì', r.status === 200 && dopoC.stato === 'pagato'
+      && dopoC.email_pagamento === 'corretta.backoffice@esempio.it' && email.length === primaC + 2 && JSON.stringify(email.at(-1).to) === '["corretta.backoffice@esempio.it"]', `${r.status} ${JSON.stringify(dopoC)} ${JSON.stringify(email.at(-1)?.to)}`);
+  }
 
   // il pagamento di prova (proprietario, 2026-11-27: «crea solo una demo… ora mi va bene fare un test fake»): senza
   // la chiave di Stripe e con PAGAMENTO_PROVA = "1" l'ordine si salva e si «paga» su una pagina nostra, segnata PROVA

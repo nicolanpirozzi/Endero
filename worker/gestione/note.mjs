@@ -2,13 +2,19 @@
 // Le scrive chi gestisce, le legge solo chi gestisce: il cliente non le vede mai (non vanno in nessuna email né pagina
 // del sito). Tabella `note` (db/gestione.sql). Le usano worker/gestione/ordini.mjs e richieste.mjs:
 //   POST   /gestione/api/<ordini|richieste>/<id>/note       { testo } → { note }
-//   PATCH  /gestione/api/<ordini|richieste>/<id>/note/<n>   { testo } → { note }
-//   DELETE /gestione/api/<ordini|richieste>/<id>/note/<n>             → { note }
+//   PATCH  /gestione/api/<ordini|richieste>/<id>/note/<n>   { testo, prima } → { note }
+//   DELETE /gestione/api/<ordini|richieste>/<id>/note/<n>   { prima? }       → { note }
+// `prima`: il testo che la pagina mostrava. Se un'altra scheda l'ha appena cambiato, 409 con `cambiato: true` e niente
+// si scrive (verifica del 2026-12-09: la seconda scheda rimetteva il suo testo sopra quello nuovo, senza avviso).
+// Togliendo, `prima` c'è nelle pagine di oggi; senza (una pagina di prima) la nota si toglie come prima.
 // Una nota la cambia o la toglie chiunque sia entrato, anche se l'ha scritta un altro (proprietario, 2026-12-09: «Tutto
 // quello che è presente sul sito può essere… aggiornato, modificato e cancellato»): sotto resta chi l'ha scritta.
 import { json, errore, nonTrovato, corpoJson, testo } from './base.mjs';
 
 export const NOTA_MASSIMA = 2000;   // caratteri
+export const NOTA_CAMBIATA = 'Qualcun altro ha appena cambiato questa nota: rileggila e riprova.';
+const PAGINA_VECCHIA = 'La pagina è da aggiornare: ricaricala e riprova.';
+const cambiata = () => json({ ok: false, errore: NOTA_CAMBIATA, cambiato: true }, 409);
 
 /** Le note di un ordine o di una richiesta, dalla più vecchia: [{ id, testo, email, nome, quando }]. */
 export async function leggiNote(env, tipo, rif) {
@@ -46,19 +52,28 @@ export async function cambiaNota(r, tipo, rif, n, frase, { rifRegistro = rif } =
   const id = Number(n);
   if (!Number.isInteger(id) || id <= 0) return nonTrovato();
   const db = r.env.DB;
+  const d = await corpoJson(r.request);
+  // il testo che la pagina mostrava (con la DELETE può mancare: una pagina di prima)
+  const visto = typeof d?.prima === 'string' ? d.prima : null;
+  const ancora = async () => !!(await db.prepare('SELECT 1 AS c FROM note WHERE id = ? AND tipo = ? AND rif = ?').bind(id, tipo, String(rif)).first());
   if (r.metodo === 'DELETE') {
-    const via = await db.prepare('DELETE FROM note WHERE id = ? AND tipo = ? AND rif = ?').bind(id, tipo, String(rif)).run();
-    if (!Number(via?.meta?.changes || 0)) return nonTrovato();
+    const via = visto === null
+      ? await db.prepare('DELETE FROM note WHERE id = ? AND tipo = ? AND rif = ?').bind(id, tipo, String(rif)).run()
+      : await db.prepare('DELETE FROM note WHERE id = ? AND tipo = ? AND rif = ? AND testo = ?').bind(id, tipo, String(rif), visto).run();
+    if (!Number(via?.meta?.changes || 0)) return visto !== null && (await ancora()) ? cambiata() : nonTrovato();
   } else {
-    const d = await corpoJson(r.request);
     if (!d) return errore('Richiesta non valida.', 400);
     const t = testo(d.testo, NOTA_MASSIMA, { righe: true });
     if (!t) return errore('Scrivi la nota.', 422, 'testo');
+    if (visto === null) return errore(PAGINA_VECCHIA, 409);
     const prima = await db.prepare('SELECT testo FROM note WHERE id = ? AND tipo = ? AND rif = ?').bind(id, tipo, String(rif)).first();
     if (!prima) return nonTrovato();
+    if (prima.testo !== visto) return cambiata();
     // (lo stesso testo: niente da salvare, e niente nel registro)
     if (prima.testo === t) return json({ ok: true, cambiato: false, note: await leggiNote(r.env, tipo, rif) });
-    await db.prepare('UPDATE note SET testo = ? WHERE id = ? AND tipo = ? AND rif = ?').bind(t, id, tipo, String(rif)).run();
+    // (e solo se è ancora quello letto qui: due salvataggi nello stesso istante)
+    const fatto = await db.prepare('UPDATE note SET testo = ? WHERE id = ? AND tipo = ? AND rif = ? AND testo = ?').bind(t, id, tipo, String(rif), visto).run();
+    if (!Number(fatto?.meta?.changes || 0)) return (await ancora()) ? cambiata() : nonTrovato();
   }
   await r.registra({ cosa: tipo, rif: String(rifRegistro), frase });
   return json({ ok: true, note: await leggiNote(r.env, tipo, rif) });
