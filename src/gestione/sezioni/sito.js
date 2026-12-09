@@ -1,7 +1,7 @@
 // Backoffice, «Azienda e orari» (proprietario, 2026-12-08): i dati della società e i contatti (piè di pagina, Dove
 // siamo, pagine legali, dati per Google), gli orari della sede e le chiusure (Dove siamo e Google). API:
 // worker/gestione/sito.mjs; come arrivano alle pagine: worker/gestione/applica-sito.mjs.
-import { h, api, attesa, testa, tasto, scheda, modulo, finestra, conferma, avviso, errore, metti, ErroreApi } from '../kit.js';
+import { h, api, attesa, testa, tasto, scheda, modulo, finestra, conferma, avviso, errore, metti, ErroreApi, seguiModifiche, salvato } from '../kit.js';
 import { GIORNI, NOMI_GIORNI, scriviOrari, scriviChiusura } from '../../parti/orari.mjs';
 import { ICONE } from './icone.js';
 
@@ -65,7 +65,7 @@ function azienda(dove, valori) {
       // (i numeri come testo: la partita IVA comincia anche con 0)
       const v = Object.fromEntries([...m.caselle].map(([k, { casella }]) => [k, casella.value.trim()]));
       const { cambi } = await api('sito/azienda', { metodo: 'PUT', corpo: { ...v, prova: true } });
-      if (!cambi.length) { avviso('Niente da salvare: è tutto com\'era.'); throw lasciaStare(); }
+      if (!cambi.length) { m.salvato(); avviso('Niente da salvare: è tutto com\'era.'); throw lasciaStare(); }
       if (!(await confermaCambi('Controlla prima di salvare', cambi))) throw lasciaStare();
       const r = await api('sito/azienda', { metodo: 'PUT', corpo: v });
       // i valori come li ha scritti il sito (P.IVA senza spazi, provincia in maiuscolo…)
@@ -153,6 +153,7 @@ function orari(dove, iniziale) {
     h('div', { class: 'g-orari' }, [...righe.values()].map((r) => r.el)),
     anteprima,
     h('div', { class: 'g-modulo__tasti' }, salva));
+  seguiModifiche(form);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (salva.disabled) return;
@@ -163,6 +164,7 @@ function orari(dove, iniziale) {
     salva.disabled = true; salva.textContent = 'Salvo…';
     try {
       const r = await api('sito/orari', { metodo: 'PUT', corpo: { settimana: s } });
+      salvato(form);
       avviso(r.cambiati ? 'Salvato. Le pagine sono già aggiornate.' : 'Niente da salvare: è tutto com\'era.');
     } catch (err) {
       if (err instanceof ErroreApi && righe.has(err.campo)) { sbaglio(err.campo, err.frase); righe.get(err.campo).primo().focus(); } else errore(err);

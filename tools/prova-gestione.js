@@ -1,5 +1,6 @@
 // Prova il backoffice nel browser, sul banco (tools/gestione-banco.mjs) o sul sito di prova: l'accesso con il codice,
-// le sezioni, computer e telefono. Per il banco: in un altro terminale `node tools/gestione-banco.mjs 8790 --nuovo`.
+// le sezioni, computer e telefono; il kit (modifiche non salvate, finestre e Indietro, errori, aree da toccare).
+// Per il banco: in un altro terminale `node tools/gestione-banco.mjs 8790 --nuovo`.
 //
 //   node tools/prova-gestione.js [indirizzo]          (di partenza http://127.0.0.1:8790)
 //
@@ -41,6 +42,363 @@ async function entra(page) {
   await page.fill('#accesso-codice', c);
   await page.waitForSelector('.g-guscio', { timeout: 8000 }).catch(() => {});
   return c;
+}
+
+// ------------------------------------------------------------------ il kit: modifiche, finestre, errori, dito
+// Con i gesti veri (tocchi sul telefono, clic sul computer) su computer, iPhone 14 e Android (Galaxy S8). Si entra una
+// volta sola e la sessione passa agli altri formati: i codici chiesti restano pochi (il Worker ne conta 20 in 10 minuti).
+
+// la tastiera del telefono: come su iPhone accorcia solo visualViewport (window.__tastiera(alto) la apre, null la chiude)
+function tastieraFinta() {
+  const vero = window.visualViewport;
+  if (!vero) return;
+  const finta = new EventTarget();
+  let alto = null;
+  Object.defineProperties(finta, {
+    height: { get: () => (alto == null ? vero.height : alto) }, width: { get: () => vero.width },
+    offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, pageTop: { get: () => scrollY }, pageLeft: { get: () => 0 }, scale: { get: () => 1 },
+  });
+  Object.defineProperty(window, 'visualViewport', { get: () => finta, configurable: true });
+  window.__tastiera = (x) => { alto = x; finta.dispatchEvent(new Event('resize')); };
+}
+
+// le cose da toccare sotto i 44 px: si tocca a 21,5 px dal centro (sopra, sotto e, se è stretta, ai lati)
+function areeStrette(selettore) {
+  const barra = document.querySelector('.g-barra')?.getBoundingClientRect().top || innerHeight;
+  // (oltre il bordo dello schermo il dito non arriva: lì non si conta)
+  const prende = (el, x, y) => { if (y < 0 || y >= innerHeight) return true; const t = document.elementFromPoint(x, y); return !!t && (t === el || el.contains(t)); };
+  const strette = [];
+  let viste = 0;
+  for (const el of document.querySelectorAll(selettore)) {
+    const b = el.getBoundingClientRect();
+    if (!b.width || b.top < 24 || b.bottom + (el.closest('dialog, .g-barra') ? 0 : 24) > (el.closest('dialog, .g-barra') ? innerHeight : barra)) continue;
+    // (in una fila che scorre di lato, solo quelle che si vedono per intero)
+    const fila = el.closest('.g-filtri')?.getBoundingClientRect();
+    if (b.left < 0 || b.right > innerWidth || (fila && (b.left < fila.left || b.right > fila.right))) continue;
+    viste++;
+    const x = b.left + b.width / 2, y = b.top + b.height / 2;
+    const ok = prende(el, x, y - 21.5) && prende(el, x, y + 21.5) && (b.width >= 44 || (prende(el, x - 21.5, y) && prende(el, x + 21.5, y)));
+    if (!ok) strette.push(`${el.className} «${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 18)}» ${Math.round(b.width)}×${Math.round(b.height)}`);
+  }
+  return { viste, strette };
+}
+
+async function provaKit(browser) {
+  const DOMANDA = 'Hai modifiche non salvate. Uscire senza salvare?';
+  let sessione = null;
+  for (const [formato, opzioni] of [['computer', { viewport: { width: 1366, height: 800 } }], ['iPhone 14', { ...devices['iPhone 14'] }], ['Android', { ...devices['Galaxy S8'] }]]) {
+    console.log(`\nkit · ${formato}`);
+    const telefono = formato !== 'computer';
+    const contesto = await browser.newContext({ ...opzioni, ...(sessione ? { storageState: sessione } : {}) });
+    contesto.setDefaultTimeout(6000);
+    await contesto.addInitScript(tastieraFinta);
+    const page = await contesto.newPage();
+    const errori = [];
+    page.on('pageerror', (e) => errori.push(String(e)));
+    // (401: la sessione tolta apposta; e le richieste interrotte apposta con page.route)
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of 401|net::ERR_FAILED|Failed to fetch/.test(m.text())) errori.push(m.text()); });
+    const tocca = (l) => (telefono ? l.tap() : l.click());
+    const hash = () => page.evaluate(() => location.hash);
+    // Indietro del browser (o del telefono); le voci delle finestre sono nella stessa pagina
+    const indietro = () => page.goBack({ timeout: 2500 }).catch(() => {});
+    const domanda = page.locator('dialog.g-dialogo[open]');
+    const finestra = page.locator('dialog.g-finestra[open]');
+    const rispondi = async (scritta) => { if (!(await domanda.count())) return; await tocca(domanda.getByRole('button', { name: scritta, exact: true })); await domanda.waitFor({ state: 'detached' }); await attendi(250); };
+    const chiede = async () => { await domanda.waitFor({ state: 'visible', timeout: 2500 }).catch(() => {}); return (await domanda.count()) ? (await domanda.textContent()).includes(DOMANDA) : false; };
+    const fuori = () => page.mouse.click(8, 8).then(() => {}); // (il computer: un clic sullo sfondo, in alto a sinistra)
+    const toccaFuori = () => (telefono ? page.touchscreen.tap(opzioni.viewport.width / 2, 12) : fuori());
+    if (!sessione) { await entra(page); sessione = await contesto.storageState(); } else await page.goto(`${BASE}/gestione/`, { waitUntil: 'networkidle' });
+    controlla(`${formato}: dentro`, await page.isVisible('.g-guscio'));
+    // un testo della pagina iniziale, da cambiare di una lettera (e poi rimettere com'era)
+    const testo = page.locator('.g-testi-campo textarea, .g-testi-campo input').first();
+    await page.goto(`${BASE}/gestione/#/testi/home`);
+    await testo.waitFor();
+    const primaTesto = await testo.inputValue();
+    const nuovoTesto = primaTesto.slice(0, -1) + (primaTesto.endsWith('.') ? '!' : '.');
+    // ogni parte va avanti anche se quella prima si è fermata a metà (finestre e domande rimaste aperte si chiudono)
+    const parte = async (nome, prove) => {
+      try { await prove(); } catch (e) { controlla(`${formato}: ${nome}: la prova arriva in fondo`, false, String(e?.message || e).split('\n')[0]); }
+      if (page.isClosed()) return;
+      for (let i = 0; i < 4 && (await page.locator('dialog[open]').count()); i++) {
+        if (await domanda.count()) await rispondi('Esci').catch(() => {}); else await page.keyboard.press('Escape');
+        await page.waitForTimeout(200);
+      }
+    };
+
+    await parte('modifiche non salvate', async () => {
+      // 3 · un modulo toccato e non salvato: filtro, menu, Indietro del browser chiedono prima di lasciarlo
+      await page.goto(`${BASE}/gestione/#/ordini`);
+      await page.waitForTimeout(400);
+      await page.goto(`${BASE}/gestione/#/configuratore/prezzi`);
+      const casella = page.locator('.g-modulo input:not([type=checkbox])').first();
+      await casella.waitFor();
+      const primaPrezzo = await casella.inputValue();
+      const nuovoPrezzo = primaPrezzo === '130' ? '131' : '130';
+      await tocca(casella);
+      await casella.fill(nuovoPrezzo);
+      await tocca(page.locator('.g-filtro', { hasText: 'Tessuti' }));
+      controlla(`${formato}: un filtro con il modulo toccato chiede «${DOMANDA}»`, await chiede());
+      await rispondi('Resta');
+      controlla(`${formato}: «Resta» lascia la scheda e ciò che è scritto`, (await hash()) === '#/configuratore/prezzi' && (await casella.inputValue()) === nuovoPrezzo, `${await hash()} ${await casella.inputValue()}`);
+      await tocca(page.locator(telefono ? '.g-barra a.g-barra__voce:not([data-sezione="configuratore"])' : '.g-menu a[href="#/ordini"]').first());
+      controlla(`${formato}: ${telefono ? 'la barra in basso' : 'il menu'} chiede prima`, await chiede());
+      await rispondi('Resta');
+      controlla(`${formato}: … e «Resta» non cambia sezione`, (await hash()) === '#/configuratore/prezzi' && (await casella.inputValue()) === nuovoPrezzo);
+      await indietro();
+      controlla(`${formato}: Indietro del browser chiede prima`, await chiede());
+      await rispondi('Resta');
+      await page.waitForTimeout(300);
+      controlla(`${formato}: … «Resta» rimette l'indirizzo e lascia ciò che è scritto`, (await hash()) === '#/configuratore/prezzi' && (await casella.inputValue()) === nuovoPrezzo, `${await hash()} ${await casella.inputValue()}`);
+      await tocca(page.locator('.g-filtro', { hasText: 'Tessuti' }));
+      await chiede();
+      await rispondi('Esci');
+      await page.waitForTimeout(300);
+      controlla(`${formato}: «Esci» cambia scheda senza salvare`, (await hash()) === '#/configuratore/tessuti');
+      await page.goto(`${BASE}/gestione/#/configuratore/prezzi`);
+      await casella.waitFor();
+      controlla(`${formato}: … e il prezzo è quello di prima`, (await casella.inputValue()) === primaPrezzo, await casella.inputValue());
+      // toccato e rimesso com'era: «Salva» dice che non c'è niente da salvare, e poi non chiede più
+      await casella.fill(nuovoPrezzo);
+      await casella.fill(primaPrezzo);
+      await tocca(page.locator('.g-modulo button[type=submit]').first());
+      await page.waitForTimeout(500);
+      await tocca(page.locator('.g-filtro', { hasText: 'Tessuti' }));
+      controlla(`${formato}: dopo «Salva» niente domanda`, !(await chiede()) && (await hash()) === '#/configuratore/tessuti');
+      // «‹ Indietro» di una schermata con un modulo toccato
+      await page.goto(`${BASE}/gestione/#/testi/home`);
+      await testo.waitFor();
+      await tocca(testo);
+      await testo.fill(nuovoTesto);
+      await tocca(page.locator('.g-indietro'));
+      controlla(`${formato}: «‹ Indietro» chiede prima`, await chiede());
+      await rispondi('Esci');
+      await page.waitForTimeout(300);
+      controlla(`${formato}: … «Esci» torna all'elenco dei testi`, (await hash()) === '#/testi');
+
+    });
+    await parte('finestre', async () => {
+      // 11 · le finestre e il tasto Indietro
+      await page.goto(`${BASE}/gestione/#/codici`);
+      const nuovo = page.getByRole('button', { name: 'Nuovo codice' });
+      await nuovo.waitFor();
+      await tocca(nuovo);
+      await finestra.waitFor();
+      await page.waitForTimeout(300);
+      controlla(`${formato}: la finestra ha la sua voce nella cronologia`, await page.evaluate(() => history.state?.gLivello === 1));
+      // 17 · il tasto in fondo alla finestra si vede subito, senza scorrere
+      const inVista = () => page.evaluate(() => {
+        const t = document.querySelector('dialog.g-finestra[open] button[type=submit]'), b = t.getBoundingClientRect(), vv = window.visualViewport;
+        const sopra = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return { ok: b.top >= 0 && b.bottom <= vv.height + 1 && !!sopra && t.contains(sopra), fondo: Math.round(b.bottom), alto: Math.round(vv.height) };
+      });
+      let v = await inVista();
+      controlla(`${formato}: «Crea il codice» in vista appena si apre la finestra`, v.ok, JSON.stringify(v));
+      await indietro();
+      await page.waitForTimeout(400);
+      controlla(`${formato}: Indietro chiude la finestra e resta sulla sezione`, !(await finestra.count()) && (await hash()) === '#/codici' && !(await domanda.count()));
+      await tocca(nuovo);
+      await finestra.waitFor();
+      const campoCodice = finestra.locator('input').first();
+      await tocca(campoCodice);
+      if (telefono) {
+        await page.evaluate(() => window.__tastiera(innerHeight - 320));
+        await page.waitForTimeout(500);
+        await page.keyboard.type('NATALE-AMICI');
+        v = await inVista();
+        controlla(`${formato}: con la tastiera aperta «Crea il codice» resta in vista sopra di lei`, v.ok, JSON.stringify(v));
+        const campo = await page.evaluate(() => { const b = document.activeElement.getBoundingClientRect(); return b.top >= 0 && b.bottom <= window.visualViewport.height; });
+        controlla(`${formato}: … e il campo dove si scrive anche`, campo);
+        await page.evaluate(() => window.__tastiera(null));
+        await page.waitForTimeout(300);
+      } else await page.keyboard.type('NATALE-AMICI');
+      await indietro();
+      controlla(`${formato}: Indietro con qualcosa scritto nella finestra chiede prima`, await chiede());
+      await rispondi('Resta');
+      controlla(`${formato}: … «Resta»: la finestra resta, con ciò che è scritto`, (await finestra.count()) === 1 && (await campoCodice.inputValue()) === 'NATALE-AMICI' && await page.evaluate(() => history.state?.gLivello === 1));
+      await toccaFuori();
+      controlla(`${formato}: un tocco fuori con qualcosa scritto chiede prima`, await chiede());
+      await rispondi('Resta');
+      controlla(`${formato}: … «Resta»: la finestra resta`, (await finestra.count()) === 1 && (await campoCodice.inputValue()) === 'NATALE-AMICI');
+      await indietro();
+      await chiede();
+      await rispondi('Esci');
+      await page.waitForTimeout(300);
+      controlla(`${formato}: … «Esci»: la finestra si chiude, la sezione resta`, !(await finestra.count()) && (await hash()) === '#/codici' && await page.evaluate(() => !history.state?.gLivello));
+      await tocca(nuovo);
+      await finestra.waitFor();
+      await page.waitForTimeout(250);
+      await toccaFuori();
+      await page.waitForTimeout(400);
+      controlla(`${formato}: un tocco fuori senza niente scritto chiude e basta`, !(await finestra.count()) && !(await domanda.count()));
+      // cambiando schermata non resta nessuna finestra aperta (e Indietro dopo torna alla sezione di prima)
+      await tocca(nuovo);
+      await finestra.waitFor();
+      if (telefono) {
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(300);
+        await tocca(page.locator('.g-barra__voce[aria-haspopup]'));
+        await page.locator('dialog.g-altro[open]').waitFor();
+        await tocca(page.locator('.g-altro__voce[href="#/ordini"]'));
+      } else await page.goto(`${BASE}/gestione/#/ordini`);
+      await page.waitForTimeout(500);
+      controlla(`${formato}: cambiando schermata nessuna finestra resta aperta`, !(await page.locator('dialog[open]').count()) && (await hash()) === '#/ordini');
+      await indietro();
+      await page.waitForTimeout(500);
+      controlla(`${formato}: … e Indietro torna alla sezione di prima`, (await hash()) === '#/codici' && !(await page.locator('dialog[open]').count()), await hash());
+
+    });
+    if (telefono) await parte('doppio tocco', async () => {
+      // 11 · un doppio tocco su «Salva»: il primo salva e chiude la finestra, il secondo cade nello stesso punto, dove
+      // sotto c'è la barra in fondo. Non deve aprire niente (una voce della barra cambierebbe schermata)
+      await page.goto(`${BASE}/gestione/#/codici`);
+      const tutti = page.locator('.g-filtro', { hasText: 'Tutti' });
+      await tutti.waitFor();
+      await tocca(tutti);
+      const voce = page.locator('.g-elenco__voce').first();
+      await voce.waitFor();
+      await tocca(voce);
+      await finestra.waitFor();
+      await page.waitForTimeout(400);
+      // il punto: sul tasto «Salva» e, sotto la finestra, su una voce della barra
+      const punto = await page.evaluate(() => {
+        const t = document.querySelector('dialog.g-finestra[open] button[type=submit]').getBoundingClientRect();
+        const y = t.top + t.height / 2;
+        for (const v of document.querySelectorAll('.g-barra__voce')) {
+          const b = v.getBoundingClientRect(), da = Math.max(b.left, t.left), a = Math.min(b.right, t.right);
+          if (b.top <= y && b.bottom >= y && a - da > 12) return { x: (da + a) / 2, y, voce: v.textContent };
+        }
+        return null;
+      });
+      controlla(`${formato}: «Salva» della finestra sta sopra una voce della barra`, !!punto, JSON.stringify(punto));
+      if (!punto) return;
+      await page.touchscreen.tap(punto.x, punto.y);
+      await finestra.waitFor({ state: 'detached' });
+      await page.touchscreen.tap(punto.x, punto.y);
+      await page.waitForTimeout(500);
+      controlla(`${formato}: doppio tocco su «Salva»: il secondo tocco non apre «${punto.voce}» sotto la finestra`, (await hash()) === '#/codici' && !(await page.locator('dialog[open]').count()), `${await hash()} · ${await page.locator('dialog[open]').count()} finestre`);
+      // (e solo subito dopo: un tocco voluto, un attimo più tardi, va)
+      await page.waitForTimeout(400);
+      await page.touchscreen.tap(punto.x, punto.y);
+      await page.waitForTimeout(500);
+      controlla(`${formato}: … un tocco un attimo dopo apre «${punto.voce}»`, (await hash()) !== '#/codici' || (await page.locator('dialog[open]').count()) === 1, await hash());
+    });
+    await parte('filtri', async () => {
+      // 15 · i filtri che continuano di lato sfumano da quel lato
+      await page.goto(`${BASE}/gestione/#/ordini`);
+      await page.locator('.g-filtri').waitFor();
+      await page.waitForTimeout(300);
+      const sfuma = () => page.evaluate(() => { const f = document.querySelector('.g-filtri'), s = getComputedStyle(f); return { oltre: f.scrollWidth > f.clientWidth + 2, destra: f.classList.contains('g-filtri--destra'), sinistra: f.classList.contains('g-filtri--sinistra'), maschera: (s.maskImage || s.webkitMaskImage || 'none') !== 'none' }; });
+      let s = await sfuma();
+      if (s.oltre) {
+        controlla(`${formato}: i filtri che continuano a destra sfumano a destra`, s.destra && !s.sinistra && s.maschera, JSON.stringify(s));
+        await page.evaluate(() => { const f = document.querySelector('.g-filtri'); f.scrollLeft = f.scrollWidth; });
+        await page.waitForTimeout(300);
+        s = await sfuma();
+        controlla(`${formato}: … in fondo sfumano solo a sinistra`, !s.destra && s.sinistra && s.maschera, JSON.stringify(s));
+      } else controlla(`${formato}: i filtri stanno tutti in vista e non sfumano`, !s.destra && !s.sinistra && !s.maschera, JSON.stringify(s));
+
+    });
+    await parte('aree da toccare', async () => {
+      // 14 · sul telefono ogni cosa da toccare prende il dito su 44 px
+      if (telefono) {
+        const strette = [];
+        let viste = 0;
+        for (const [schermata, sel] of [['ordini', '.g-filtro, .g-tasto--piccolo, .g-barra__voce'], ['prodotti/categorie', '.c-freccia, .g-interruttore, .g-indietro, .g-tasto--piccolo'], ['configuratore/tessuti', '.g-interruttore, .g-filtro'], ['testi/home', '.g-indietro']]) {
+          await page.goto(`${BASE}/gestione/#/${schermata}`);
+          await page.waitForTimeout(700);
+          const r = await page.evaluate(areeStrette, sel);
+          viste += r.viste; strette.push(...r.strette);
+        }
+        await tocca(page.locator('.g-barra__voce[aria-haspopup]'));
+        await page.locator('dialog.g-altro[open]').waitFor();
+        const r = await page.evaluate(areeStrette, '.g-altro__voce');
+        viste += r.viste; strette.push(...r.strette);
+        await page.keyboard.press('Escape');
+        controlla(`${formato}: ogni cosa da toccare prende il dito su 44 px (${viste} provate: Indietro, Esci, interruttori, frecce, filtri)`, viste > 20 && !strette.length, strette.join(' · '));
+      }
+
+    });
+    await parte('numeri', async () => {
+      // 19 · euro e numeri con il punto delle migliaia
+      await page.goto(`${BASE}/gestione/#/numeri`);
+      await page.locator('.g-corpo .g-scheda').first().waitFor();
+      await page.waitForTimeout(400);
+      const cifre = await page.evaluate(() => { const t = document.querySelector('.g-corpo').innerText; return { senza: t.match(/(?<![\d.,])\d{4,}(?:,\d\d)?\s?€/g) || [], con: t.match(/\d\.\d{3}(?:,\d\d)?\s?€/g) || [] }; });
+      controlla(`${formato}: vendite, gli euro dalle migliaia hanno il punto (${cifre.con.slice(0, 2).join(', ') || 'nessuno sopra 999'})`, !cifre.senza.length, cifre.senza.join(' '));
+
+    });
+    await parte('caricamento', async () => {
+      // 9 · una sezione che non si carica: «Non si è caricato.» e «Riprova»; gli avvisi rossi non restano
+      await page.route('**/gestione/api/richieste**', (r) => r.abort());
+      await page.goto(`${BASE}/gestione/#/richieste`);
+      const nonCaricato = page.locator('.g-non-caricato');
+      await nonCaricato.waitFor({ timeout: 4000 }).catch(() => {});
+      controlla(`${formato}: senza rete «Non si è caricato.» con «Riprova»`, (await nonCaricato.count()) === 1 && /Non si è caricato\./.test(await nonCaricato.textContent()) && await nonCaricato.getByRole('button', { name: 'Riprova' }).isVisible());
+      await page.unroute('**/gestione/api/richieste**');
+      await tocca(nonCaricato.getByRole('button', { name: 'Riprova' }));
+      await page.locator('.g-elenco__voce').first().waitFor({ timeout: 4000 }).catch(() => {});
+      controlla(`${formato}: … «Riprova» la carica`, !(await nonCaricato.count()) && (await page.locator('.g-elenco__voce').count()) > 0);
+      await page.goto(`${BASE}/gestione/#/testi/home`);
+      await testo.waitFor();
+      await testo.fill(nuovoTesto);
+      await page.route('**/gestione/api/sito/testi', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
+      await tocca(page.locator('.g-modulo button[type=submit]'));
+      await page.locator('.g-avviso--errore').first().waitFor({ timeout: 3000 }).catch(() => {});
+      const rosso = await page.locator('.g-avviso--errore').count(), quando = Date.now();
+      await page.unroute('**/gestione/api/sito/testi');
+      await page.waitForTimeout(600);
+      await tocca(page.locator('.g-indietro'));
+      await chiede();
+      await rispondi('Esci');
+      await page.waitForTimeout(300);
+      // (entro i 5 secondi in cui l'avviso resterebbe da solo)
+      const dopo = Date.now() - quando;
+      controlla(`${formato}: l'avviso rosso di un salvataggio andato male non resta sulla schermata dopo`, rosso > 0 && dopo < 4500 && (await hash()) === '#/testi' && !(await page.locator('.g-avviso--errore').count()), `${rosso} ${dopo} ms`);
+
+    });
+    await parte('sessione finita', async () => {
+      // 8 · la sessione finisce mentre si salva: ciò che è scritto non si perde
+      await page.goto(`${BASE}/gestione/#/testi/home`);
+      await testo.waitFor();
+      await tocca(testo);
+      await testo.fill(nuovoTesto);
+      await contesto.clearCookies();
+      const prima = leggiCodice();
+      await tocca(page.locator('.g-modulo button[type=submit]'));
+      const rientra = page.locator('dialog.g-finestra[open] #rientra-codice');
+      await rientra.waitFor({ timeout: 4000 }).catch(() => {});
+      controlla(`${formato}: sessione finita mentre si salva: si entra di nuovo in una finestra, sopra la schermata`, (await rientra.count()) === 1 && !(await page.isVisible('#accesso-email')));
+      const c = await codice(prima);
+      await tocca(finestra.getByRole('button', { name: 'Chiudi' }));
+      await page.locator('.g-avviso--errore', { hasText: 'Non salvato: entra di nuovo e premi Salva.' }).waitFor({ timeout: 3000 }).catch(() => {});
+      controlla(`${formato}: chiusa la finestra: «Non salvato: entra di nuovo e premi Salva.», e ciò che è scritto resta`,
+        (await page.locator('.g-avviso--errore', { hasText: 'Non salvato: entra di nuovo e premi Salva.' }).count()) > 0 && (await testo.inputValue()) === nuovoTesto && (await hash()) === '#/testi/home');
+      await tocca(page.locator('.g-modulo button[type=submit]'));
+      await rientra.waitFor({ timeout: 4000 }).catch(() => {});
+      await tocca(rientra);
+      await page.keyboard.type(c || '000000');
+      await page.locator('.g-avviso--ok', { hasText: 'Salvato' }).waitFor({ timeout: 6000 }).catch(() => {});
+      controlla(`${formato}: … con il codice si entra e il salvataggio riparte da solo`, !(await finestra.count()) && (await page.locator('.g-avviso--ok', { hasText: 'Salvato' }).count()) > 0);
+      await page.reload({ waitUntil: 'networkidle' });
+      await testo.waitFor();
+      controlla(`${formato}: … ricaricando c'è il testo nuovo`, (await testo.inputValue()) === nuovoTesto);
+      await testo.fill(primaTesto);
+      await tocca(page.locator('.g-modulo button[type=submit]'));
+      await page.locator('.g-avviso--ok', { hasText: 'Salvato' }).waitFor({ timeout: 4000 }).catch(() => {});
+
+    });
+    await parte('chiudere la scheda', async () => {
+      // 3 · ricaricare o chiudere la scheda con un modulo toccato: la domanda del browser
+      await testo.fill(nuovoTesto);
+      let chiesto = '';
+      page.once('dialog', (d) => { chiesto = d.type(); d.accept(); });
+      await page.close({ runBeforeUnload: true });
+      await attendi(800);
+      controlla(`${formato}: chiudendo la scheda con un modulo toccato il browser chiede prima`, chiesto === 'beforeunload', chiesto);
+    });
+    controlla(`${formato}: nessun errore nella console`, !errori.length, errori.join(' | ').slice(0, 300));
+    await contesto.close();
+  }
 }
 
 (async () => {
@@ -173,6 +531,7 @@ async function entra(page) {
     controlla('nessun errore nella console', !errori.length, errori.join(' | ').slice(0, 300));
     await contesto.close();
   }
+  await provaKit(browser);
   await browser.close();
   console.log(`\n${passati} controlli passati, ${falliti} falliti`);
   process.exit(falliti ? 1 : 0);

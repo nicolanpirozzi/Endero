@@ -8,7 +8,7 @@
 // Le foto si ritagliano e si comprimono qui, nel browser (canvas): in verticale come le altre della collezione (2:3),
 // in tre larghezze come le foto di oggi, in AVIF dove il browser lo sa fare e sempre in WebP (o JPEG, dove il WebP non
 // c'è). Al Worker arrivano solo i file pronti.
-import { h, api, attesa, testa, tasto, pillola, vuoto, filtri, cercatore, modulo, finestra, conferma, avviso, errore, interruttore, euro, metti, icona } from '../kit.js';
+import { h, api, attesa, testa, tasto, pillola, vuoto, filtri, cercatore, modulo, finestra, conferma, avviso, errore, interruttore, euro, metti, icona, salvato } from '../kit.js';
 import { ICONE } from './icone.js';
 
 const LARGHEZZE = [400, 800, 1400];
@@ -272,6 +272,7 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
     try {
       await api(`catalogo/prodotti/${enc(id)}`, { metodo: 'DELETE' });
       avviso('Prodotto tolto');
+      salvato(corpo);
       vai('prodotti');
     } catch (e) { errore(e); }
   }

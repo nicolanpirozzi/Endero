@@ -120,6 +120,19 @@
   }
 }
 
+/* sul telefono il dito prende 44 px, anche se il tondo ne misura 40 */
+@media (pointer: coarse) {
+  .c-freccia {
+    position: relative;
+  }
+
+  .c-freccia::before {
+    content: "";
+    position: absolute;
+    inset: -2px;
+  }
+}
+
 @media (max-width: 640px) {
   /* sul telefono i comandi vanno sotto, a tutta riga: l'interruttore a sinistra, le frecce a destra */
   .c-riga {

@@ -6,7 +6,7 @@
 //   #/testi                     le pagine e le domande frequenti
 //   #/testi/<pagina>            i testi di una pagina
 //   #/testi/domande/<pagina>    le domande frequenti di una pagina
-import { h, api, attesa, testa, tasto, scheda, elenco, modulo, finestra, conferma, avviso, errore, metti, vuoto, pillola, ErroreApi } from '../kit.js';
+import { h, api, attesa, testa, tasto, scheda, elenco, modulo, finestra, conferma, avviso, errore, metti, vuoto, pillola, ErroreApi, seguiModifiche, salvato } from '../kit.js';
 import { ICONE } from './icone.js';
 
 const apriPagina = (indirizzo, scritta = 'Apri la pagina ↗') => h('a', { class: 'g-tasto g-tasto--chiaro', href: indirizzo, target: '_blank', rel: 'noopener' }, scritta);
@@ -89,7 +89,7 @@ async function testi(dove, id, segnale) {
       err, torna);
   });
   const salva = h('button', { type: 'submit', class: 'g-tasto' }, 'Salva');
-  const form = h('form', { class: 'g-modulo', novalidate: true }, h('div', { class: 'g-modulo__campi' }, righe), h('div', { class: 'g-modulo__tasti' }, salva));
+  const form = seguiModifiche(h('form', { class: 'g-modulo', novalidate: true }, h('div', { class: 'g-modulo__campi' }, righe), h('div', { class: 'g-modulo__tasti' }, salva)));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (salva.disabled) return;
@@ -104,11 +104,12 @@ async function testi(dove, id, segnale) {
       valori[tid] = v;
     }
     if (primo) { primo.focus(); return; }
-    if (!Object.keys(valori).length) { avviso('Niente da salvare: è tutto com\'era.'); return; }
+    if (!Object.keys(valori).length) { salvato(form); avviso('Niente da salvare: è tutto com\'era.'); return; }
     salva.disabled = true; salva.textContent = 'Salvo…';
     try {
       await api('sito/testi', { metodo: 'PUT', corpo: { valori } });
       for (const [tid, v] of Object.entries(valori)) { const x = campi.get(tid); x.salvato = v; x.casella.value = v; x.misura(); }
+      salvato(form);
       avviso(SALVATO);
     } catch (err) {
       const x = err instanceof ErroreApi && campi.get(err.campo);

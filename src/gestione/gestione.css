@@ -369,6 +369,47 @@ a {
   opacity: 0.5;
 }
 
+/*
+ * Sul telefono ogni cosa da toccare prende il dito su almeno 44 px: dove il tasto è più piccolo, l'area cresce
+ * con un ::before trasparente e l'aspetto resta quello di prima.
+ */
+@media (pointer: coarse) {
+  .g-tasto--piccolo,
+  .g-indietro,
+  .g-filtro {
+    position: relative;
+  }
+
+  .g-tasto--piccolo::before,
+  .g-indietro::before,
+  .g-filtro::before,
+  .g-interruttore::before {
+    content: "";
+    position: absolute;
+  }
+
+  .g-tasto--piccolo::before {
+    inset: -4px 0;
+  }
+
+  .g-indietro::before {
+    inset: -4px -8px;
+  }
+
+  .g-filtro::before {
+    inset: -2px 0;
+  }
+
+  .g-interruttore::before {
+    inset: -8px -2px;
+  }
+
+  .g-menu__sito,
+  .g-menu__piede .g-link {
+    min-height: 44px;
+  }
+}
+
 /* ------------------------------------------------------------------ moduli */
 
 .g-modulo {
@@ -745,6 +786,29 @@ a {
   margin: 0 0 14px;
 }
 
+/* una sezione che non si è caricata: la frase e «Riprova», nel corpo (kit.js, nonCaricato) */
+.g-non-caricato {
+  border-radius: var(--raggio);
+  background: var(--bianco);
+  box-shadow: 0 0 0 1px var(--blu-filo);
+  color: var(--blu);
+}
+
+/* entrare di nuovo senza perdere ciò che si è scritto (kit.js, rientra) */
+.g-rientra {
+  display: grid;
+  gap: 14px;
+}
+
+.g-rientra p {
+  margin: 0;
+}
+
+.g-rientra .g-link {
+  justify-self: center;
+  min-height: 44px;
+}
+
 .g-pillola {
   display: inline-flex;
   align-items: center;
@@ -904,6 +968,22 @@ button.g-elenco__tocca:active {
   display: none;
 }
 
+/* altro da vedere a destra (o a sinistra): la fila sfuma da quel lato (le classi le mette filtri() in kit.js) */
+.g-filtri--destra {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+.g-filtri--sinistra {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent);
+}
+
+.g-filtri--destra.g-filtri--sinistra {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
+}
+
 .g-filtro {
   display: inline-flex;
   flex: none;
@@ -1052,9 +1132,11 @@ button.g-elenco__tocca:active {
   .g-finestra {
     width: 100%;
     max-width: 100%;
-    max-height: 92dvh;
-    margin: auto 0 0;
+    /* con la tastiera aperta (--tastiera, --visibile: kit.js) la finestra si alza e si accorcia sopra di lei */
+    max-height: min(92dvh, calc(var(--visibile, 100dvh) - 12px));
+    margin: auto 0 var(--tastiera, 0px);
     border-radius: 22px 22px 0 0;
+    scroll-padding-bottom: 84px;
   }
 
   .g-finestra__corpo {
@@ -1065,8 +1147,19 @@ button.g-elenco__tocca:active {
     padding: 16px 16px 12px;
   }
 
+  /* i tasti di un modulo restano attaccati al fondo della finestra mentre si scorre */
   .g-finestra .g-modulo__tasti {
-    position: static;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0 -16px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bianco);
+    box-shadow: 0 -1px 0 var(--blu-filo);
+  }
+
+  .g-finestra .g-modulo__tasti .g-tasto:last-child {
+    flex: 1;
   }
 }
 

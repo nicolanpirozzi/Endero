@@ -2,7 +2,7 @@
 // «Spedito», con il numero di spedizione, o a «Pronta da ritirare»). API in worker/gestione/ordini.mjs.
 //   #/ordini            l'elenco: i più nuovi in cima, filtri, ricerca, esporta in Excel
 //   #/ordini/<numero>   la scheda: a che punto è, il cliente, la taglia, le camicie, le misure, la consegna, gli importi, le note
-import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, conferma, finestra, avviso, errore, data, euro, metti, ErroreApi } from '../kit.js';
+import { h, api, attesa, testa, tasto, scheda, vuoto, dati, elenco, filtri, cercatore, conferma, finestra, avviso, errore, data, euro, metti, ErroreApi, seguiModifiche } from '../kit.js';
 import { ICONE } from './icone.js';
 import { provaPillola, tastiContatto, tastoEsporta, noteInterne, pillolaStato, ricordo } from './pezzi-ordini.js';
 
@@ -78,6 +78,7 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     r = await attesa(dove, api(`ordini/${encodeURIComponent(chiave)}`, { segnale }));
   } catch (e) {
     if (e?.name === 'AbortError') return;
+    if (e?.mostrato) { dove.prepend(testa('Ordine', { indietro: 'ordini' })); return; }
     dove.append(testa('Ordine', { indietro: 'ordini' }), vuoto(e instanceof ErroreApi && e.stato === 404 ? 'Questo ordine non c\'è.' : 'L\'ordine non si è aperto. Riprova.'));
     if (!(e instanceof ErroreApi && e.stato === 404)) errore(e);
     return;
@@ -173,6 +174,7 @@ async function mostraOrdine(dove, chiave, { segnale }) {
         h('div', { class: 'g-campo g-campo--largo' }, h('label', { class: 'g-campo__etichetta', for: numero.id }, 'Numero di spedizione'), numero, sbaglio)),
       h('p', { class: 'go-email' }, frase),
       h('div', { class: 'g-modulo__tasti' }, invia));
+    seguiModifiche(m);
     m.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (invia.disabled) return;

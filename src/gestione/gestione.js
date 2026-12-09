@@ -1,6 +1,7 @@
 // La pagina del backoffice (/gestione/): l'accesso con l'email e il codice di 6 cifre, poi le sezioni. L'indirizzo
 // dice dove si è (#/ordini/12): il tasto Indietro del browser torna alla schermata di prima, e un link si può mandare.
-import { h, metti, api, quandoEsce, ErroreApi, errore, icona, attesa } from './kit.js';
+// Con qualcosa di scritto e non salvato, prima di cambiare schermata si chiede (kit.js, lasciare()).
+import { h, metti, api, quandoEsce, quandoRiprova, ErroreApi, errore, icona, attesa, apri, vai, lasciare, rimetti, chiudiFinestre, togliErrori } from './kit.js';
 import { SEZIONI } from './sezioni/index.js';
 
 const radice = document.getElementById('gestione');
@@ -128,27 +129,32 @@ function guscio() {
   mostra();
 }
 
+// (le voci sono link: vai() chiude il foglio prima di cambiare schermata, e Indietro lo chiude senza cambiarla)
 function apriAltro() {
   const d = h('dialog', { class: 'g-altro', 'aria-label': 'Tutte le sezioni' },
     h('div', { class: 'g-altro__dentro' },
-      SEZIONI.map((s) => h('a', { class: 'g-altro__voce', href: `#/${s.id}`, onclick: () => d.close() }, icona(s.icona), h('span', {}, s.nome))),
+      SEZIONI.map((s) => h('a', { class: 'g-altro__voce', href: `#/${s.id}` }, icona(s.icona), h('span', {}, s.nome))),
       h('a', { class: 'g-altro__voce', href: '/', target: '_blank', rel: 'noopener' }, h('span', {}, 'Vedi il sito ↗')),
-      h('button', { type: 'button', class: 'g-altro__voce', onclick: () => { d.close(); esci(); } }, h('span', {}, `Esci (${io?.nome || io?.email || ''})`))));
-  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
-  d.addEventListener('close', () => d.remove());
-  document.body.append(d);
-  d.showModal();
+      h('button', { type: 'button', class: 'g-altro__voce', onclick: () => esci() }, h('span', {}, `Esci (${io?.nome || io?.email || ''})`))));
+  apri(d);
 }
 
 async function esci() {
+  if (!(await lasciare())) return;
+  chiudiFinestre();
   try { await api('accesso/esci', { corpo: {} }); } catch { /* si esce comunque */ }
   location.hash = '';
   accesso();
 }
 
-/** La schermata dell'indirizzo (#/sezione/parti…). */
+let mostrato = null;   // l'indirizzo della schermata in vista
+
+/** La schermata dell'indirizzo (#/sezione/parti…). Le finestre e gli avvisi d'errore rimasti se ne vanno. */
 async function mostra() {
   if (!io || !corpo) return;
+  mostrato = location.hash;
+  chiudiFinestre();
+  togliErrori();
   const [id = '', ...parti] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((x) => decodeURIComponent(x));
   const s = SEZIONI.find((x) => x.id === id) || SEZIONI[0];
   for (const a of document.querySelectorAll('[data-sezione]')) { if (a.dataset.sezione === s.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
@@ -160,13 +166,20 @@ async function mostra() {
   corpo.scrollTop = 0;
   scrollTo(0, 0);
   try {
-    await s.mostra(dove, { parti, segnale: controllo.signal, io, vai: (x) => { location.hash = `#/${x}`; } });
+    await s.mostra(dove, { parti, segnale: controllo.signal, io, vai });
   } catch (e) {
     if (e?.name !== 'AbortError') { errore(e); }
   }
 }
-addEventListener('hashchange', mostra);
-quandoEsce(() => { if (io) accesso(); });
+// Indietro o Avanti del browser (i link passano da vai(), che ha già chiesto): con qualcosa di non salvato prima si
+// chiede, e «Resta» rimette l'indirizzo della schermata in vista
+addEventListener('hashchange', async () => {
+  if (!io || !corpo || location.hash === mostrato) return;
+  if (!(await lasciare())) { rimetti(mostrato); return; }
+  mostra();
+});
+quandoEsce(() => { if (io) accesso(); }, () => io?.email || '');
+quandoRiprova(() => mostra());
 
 // ------------------------------------------------------------------ avvio: già dentro?
 (async () => {
