@@ -12,6 +12,7 @@ import { TIPI as TIPI_RICHIESTA } from './richieste.mjs';
 import { descrivi } from './codici.mjs';
 import { NOMI_AZIENDA } from './azienda.mjs';
 import { PAGINE, TESTI, DOMANDE } from './sito-testi.mjs';
+import { RIQUADRI, NASCONDIBILI } from '../../src/sezioni-sito.mjs';
 import { GIORNI, NOMI_GIORNI } from '../../src/parti/orari.mjs';
 import { vociPrezzi, prezziPiatti, scelteDi, giornoRoma, TESTI_BARRA } from '../../src/configuratore/impostazioni.mjs';
 import testiConfiguratore from '../../contenuti/it/configuratore.json';
@@ -23,6 +24,7 @@ const TESSUTI = new Map(catalogoTessuti.tessuti.map((t) => [t.id, t.nome]));
 const PARTI_CONFIGURATORE = { prezzi: 'Prezzi', scelte: 'Personalizzazioni e colli', tessuti: 'Tessuti', promo: 'Promo e barra' };
 const PARTI_SITO = { azienda: 'Azienda', orari: 'Orari', chiusure: 'Chiusure', testi: 'Testi' };
 const MAX_RIGHE = 40;
+const CAMPI_SEZIONI = [['sul_sito', 'Sul sito', (v) => sn(v)], ['apertura', 'In cima alla pagina iniziale'], ['foto', 'Foto'], ['alt', 'Cosa si vede nella foto'], ['alto', 'Parte alta in vista', (v) => sn(v)]];
 
 // ------------------------------------------------------------------ i valori in parole
 
@@ -198,6 +200,8 @@ async function righe(env, v) {
     if (rif === 'chiusure') return confronta(prima, dopo, CAMPI_CHIUSURA);
     if (rif === 'testi') return righeTesti(prima, dopo);
     if (String(rif).startsWith('domande:')) return righeDomande(prima, dopo);
+    // le foto delle sezioni, le sezioni nascoste, la scelta in cima alla pagina iniziale (worker/gestione/sezioni.mjs)
+    if (/^(foto|sezione):/.test(String(rif)) || rif === 'apertura') return confronta(prima, dopo, CAMPI_SEZIONI);
   }
   return [];
 }
@@ -222,6 +226,9 @@ async function riferimento(env, v) {
   if (cosa === 'configuratore') return PARTI_CONFIGURATORE[r] || '';
   if (cosa === 'sito') {
     if (r.startsWith('domande:')) { const p = DOMANDE.find((x) => x.id === r.slice(8)); return p ? `Domande frequenti · ${p.nome}` : ''; }
+    if (r.startsWith('foto:')) { const q = RIQUADRI.get(r.slice(5)); return q ? `${q.nomePagina} · ${q.nomeSezione} · ${q.nome}` : ''; }
+    if (r.startsWith('sezione:')) { const q = NASCONDIBILI.get(r.slice(8)); return q ? `${q.nomePagina} · ${q.nomeSezione}` : ''; }
+    if (r === 'apertura') return 'Pagina iniziale · In cima';
     return PARTI_SITO[r] || '';
   }
   return '';

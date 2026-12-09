@@ -15,9 +15,10 @@ import * as codici from './codici.mjs';
 import * as catalogo from './catalogo.mjs';
 import * as configuratore from './configuratore.mjs';
 import * as sito from './sito.mjs';
+import * as sezioni from './sezioni.mjs';
 
 /** Le sezioni delle API: /gestione/api/<nome>/… va a `api(r)` del suo modulo. */
-export const SEZIONI = { utenti, registro, ordini, richieste, numeri, codici, catalogo, configuratore, sito };
+export const SEZIONI = { utenti, registro, ordini, richieste, numeri, codici, catalogo, configuratore, sito, sezioni };
 
 /** Le intestazioni della pagina e delle API del backoffice. */
 export function intestazioniGestione(r) {

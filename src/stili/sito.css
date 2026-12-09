@@ -2992,16 +2992,6 @@ body[data-barra] .selettore {
   pointer-events: none;
 }
 
-/* «Una foto al posto del video» (backoffice): la foto è ritagliata per lo schermo, quindi sta al centro; la parte
-   alta in vista se lo chiede */
-.eroe--fondo-foto .eroe__fondo img {
-  object-position: 50% 50%;
-}
-
-.eroe--fondo-foto .foto[data-fuoco="alto"] img {
-  object-position: 50% 20%;
-}
-
 .pillola--grigia {
   background: rgba(15, 40, 94, 0.08);
   color: var(--blu);

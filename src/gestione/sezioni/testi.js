@@ -14,6 +14,7 @@
 import { h, api, attesa, testa, tasto, scheda, elenco, modulo, finestra, conferma, avviso, errore, metti, vuoto, pillola, ErroreApi, seguiModifiche, salvato } from '../kit.js';
 import { ICONE } from './icone.js';
 import { NIENTE, rigaLunga, adatta } from './comune.js';
+import { arricchisci } from './sezioni-foto.js';
 
 const apriPagina = (indirizzo, scritta = 'Apri la pagina ↗') => h('a', { class: 'g-tasto g-tasto--chiaro', href: indirizzo, target: '_blank', rel: 'noopener' }, scritta);
 const SALVATO = 'Salvato. La pagina è già aggiornata.';
@@ -100,6 +101,8 @@ async function pagina(dove, id, segnale, verso = '') {
     p.avviso ? h('p', { class: 'g-testi-avviso' }, p.avviso) : null,
     p.google.length ? h('section', { class: 'g-scheda g-sezione', dataset: { sezione: 'google' } }, h('h2', { class: 'g-scheda__titolo' }, titoloGoogle), google) : null,
     sezioni);
+  // l'interruttore «Mostra sul sito» e le foto (sezioni-foto.js): prima di andare alla sezione chiesta, che scende
+  await arricchisci(corpo, p, segnale);
   if (verso) corpo.querySelector(`[data-sezione="${CSS.escape(verso)}"]`)?.scrollIntoView({ block: 'start' });
 }
 

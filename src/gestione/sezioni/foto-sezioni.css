@@ -1,0 +1,288 @@
+/* «Pagine del sito»: «Mostra sul sito», le foto dei riquadri e la scelta in cima alla pagina iniziale
+   (src/gestione/sezioni/sezioni-foto.js); il ritaglio in due passi con la forma del riquadro (ritaglio.js). */
+
+/* ------------------------------------------------------------------ mostra sul sito */
+
+.g-mostra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 10px;
+  flex-shrink: 0;
+}
+
+.g-mostra__riga {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--blu);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* una sezione nascosta resta qui, più tenue: si vede che sul sito non c'è, e si rimette con un tocco */
+.g-sezione--nascosta {
+  background: var(--carta);
+  box-shadow: 0 0 0 1px var(--blu-filo), inset 0 0 0 1px var(--blu-velo);
+}
+
+.g-sezione--nascosta > :not(.g-sezione__testa) {
+  opacity: 0.62;
+}
+
+.g-sezione--nascosta .g-scheda__titolo {
+  color: var(--blu-tenue);
+}
+
+/* ------------------------------------------------------------------ le foto di una sezione */
+
+.g-foto-sezione {
+  display: grid;
+  gap: 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--blu-filo);
+}
+
+.g-foto-riquadro {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--blu-filo);
+}
+
+.g-foto-riquadro:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+/* la miniatura nella forma del riquadro: non più larga di 128 px, non più alta di 180 */
+.g-foto-riquadro__cornice {
+  justify-self: center;
+  width: min(128px, calc(180px * var(--forma, 1)));
+  aspect-ratio: var(--forma, 1);
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--blu-velo);
+  box-shadow: 0 0 0 1px var(--blu-filo);
+}
+
+.g-foto-riquadro__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.g-foto-riquadro__vuota {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 8px;
+  color: var(--blu-tenue);
+  font-size: 12px;
+  text-align: center;
+}
+
+.g-foto-riquadro__testo {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.g-foto-riquadro__nome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.g-foto-riquadro__nota,
+.g-foto-riquadro__alt {
+  margin: 0;
+  color: var(--blu-tenue);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.g-foto-riquadro__alt span {
+  font-weight: 600;
+}
+
+.g-foto-riquadro__alto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.g-foto-riquadro__alto small {
+  display: block;
+  color: var(--blu-tenue);
+  font-size: 12px;
+}
+
+.g-foto-riquadro__tasti {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* il campo del file c'è (lo apre «Cambia foto»), ma non si vede */
+.g-foto-riquadro__file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 559px) {
+  .g-foto-riquadro {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .g-foto-riquadro__cornice {
+    width: min(96px, calc(140px * var(--forma, 1)));
+  }
+
+  /* sul telefono i tasti stanno sotto, uno per riga, larghi quanto la scheda */
+  .g-foto-riquadro__tasti {
+    grid-column: 1 / -1;
+    flex-direction: column;
+  }
+
+  .g-foto-riquadro__tasti .g-tasto {
+    width: 100%;
+  }
+
+  .g-mostra__riga {
+    font-size: 13px;
+  }
+}
+
+/* ------------------------------------------------------------------ in cima alla pagina iniziale */
+
+.g-apertura {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 0;
+  border: 0;
+  border-bottom: 1px solid var(--blu-filo);
+}
+
+.g-apertura__titolo {
+  float: left;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.g-apertura__nota {
+  margin: 4px 0 0;
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+.g-scelta {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--blu-filo);
+  cursor: pointer;
+  transition: box-shadow 160ms ease-out, background-color 160ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.g-scelta input {
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+  accent-color: var(--blu);
+  cursor: inherit;
+}
+
+.g-scelta:has(input:checked) {
+  background: var(--blu-velo);
+  box-shadow: 0 0 0 1.5px var(--blu);
+}
+
+.g-scelta:has(input:focus-visible) {
+  outline: 2px solid var(--blu);
+  outline-offset: 2px;
+}
+
+.g-scelta--spenta {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.g-scelta__testo {
+  display: grid;
+  gap: 2px;
+}
+
+.g-scelta__nome {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.g-scelta__riga {
+  color: var(--blu-tenue);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ il ritaglio con la forma del riquadro */
+
+/* (la cornice di prodotti.js è due per tre: qui prende la forma del passo, `--forma`, e resta dentro lo schermo) */
+.c-ritaglio {
+  width: min(100%, 300px, calc((100dvh - 360px) * var(--forma, 2 / 3)));
+  aspect-ratio: var(--forma, 2 / 3);
+}
+
+.c-ritaglio--larga {
+  width: min(100%, 560px, calc((100dvh - 360px) * var(--forma, 2 / 3)));
+}
+
+.c-ritaglio__passo {
+  justify-self: stretch;
+  margin: 0 0 6px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.c-ritaglio__nota {
+  width: min(100%, 560px);
+  margin: 10px 0 0;
+  color: var(--giallo);
+  font-size: 13px;
+  text-align: center;
+}
+
+.c-ritaglio__ultimo {
+  justify-self: stretch;
+}

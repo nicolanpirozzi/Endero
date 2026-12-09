@@ -62,8 +62,9 @@ function eroe(e, sito) {
   const conVideo = fondo.includes('data-video-eroe');
   // il tasto per fermare il video: nascosto finché il video non parte (senza script, o con il movimento ridotto, non serve)
   const tasto = conVideo ? `\n    <button type="button" class="eroe__ferma" data-video-ferma data-ferma="${esc(f.ferma)}" data-riparti="${esc(f.riparti)}" aria-label="${esc(f.ferma)}" aria-pressed="false" hidden><span class="eroe__ferma-pausa" aria-hidden="true"></span></button>` : '';
-  // l'immagine ferma e la foto stanno come il video (a tutto schermo, con il velo); la foto con il suo centro
-  const classe = conVideo || ferma ? ' eroe--video' : fotoFondo ? ' eroe--video eroe--fondo-foto' : '';
+  // l'immagine ferma e la foto stanno come il video: a tutto schermo, con il velo (la foto è ritagliata nella forma
+  // dello schermo, quindi il punto che il video tiene in vista non la sposta quasi)
+  const classe = conVideo || ferma || fotoFondo ? ' eroe--video' : '';
   // i tasti che portano a una sezione nascosta della pagina portano alla sua pagina
   const ancora = (href) => (/^#[a-z-]+$/.test(href) && nascosta(sito, `home:${href.slice(1)}`) ? PAGINA_DI[href.slice(1)] || href : href);
   return `<section class="eroe${classe}" id="contenuto" tabindex="-1">

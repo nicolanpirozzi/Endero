@@ -186,8 +186,15 @@ const comeBlob = (c, tipo, qualita) => new Promise((fatto) => c.toBlob((b) => fa
  * @param {string} o.prefisso    davanti al nome dei file ('o-', 'v-' per le foto delle sezioni)
  * @param {boolean} o.misure     aggiunge i campi «larghezza» e «altezza» della più grande (le foto dei prodotti)
  * @param {object} o.jpeg        { qualita, fino }: con il solo JPEG la qualità e la larghezza più grande
+ * @param {number} o.peso        byte: un file più pesante si rifà con meno qualità (due volte al più)
  */
-export async function comprimi(img, { sx, sy, sw, sh }, { forma, larghezze, modulo = new FormData(), prefisso = '', misure = false, jpeg = { qualita: 0.86, fino: Infinity } }) {
+export async function comprimi(img, { sx, sy, sw, sh }, { forma, larghezze, modulo = new FormData(), prefisso = '', misure = false, jpeg = { qualita: 0.86, fino: Infinity }, peso = Infinity }) {
+  // (un file troppo pesante per il Worker si rifà con meno qualità)
+  const leggero = async (c, tipo, q) => {
+    let b = await comeBlob(c, tipo, q);
+    for (const meno of [0.12, 0.24]) { if (!b || b.type !== tipo || b.size <= peso) break; b = await comeBlob(c, tipo, q - meno); }
+    return b;
+  };
   let larghe = larghezze.filter((w) => w <= Math.floor(sw + 0.5));
   if (!larghe.length) larghe = [larghezze[0]];
   // il primo giro, alla larghezza più grande, dice che cosa sa fare il browser: AVIF, WebP o solo JPEG
@@ -198,18 +205,18 @@ export async function comprimi(img, { sx, sy, sw, sh }, { forma, larghezze, modu
     const c = fonte ? tela(fonte, 0, 0, fonte.width, fonte.height, w, forma) : tela(img, sx, sy, sw, sh, w, forma);
     fonte = c;
     if (avif !== false) {
-      const b = await comeBlob(c, 'image/avif', 0.6);
+      const b = await leggero(c, 'image/avif', 0.6);
       avif = b?.type === 'image/avif';
       if (avif) fatti.push([b, w, 'avif']);
     }
     if (comune !== 'jpg') {
-      const b = await comeBlob(c, 'image/webp', 0.82);
+      const b = await leggero(c, 'image/webp', 0.82);
       if (b?.type === 'image/webp') { comune = 'webp'; fatti.push([b, w, 'webp']); continue; }
       comune = 'jpg';
     }
     // (con il solo JPEG, che pesa circa il doppio, le larghezze oltre `fino` non si fanno)
     if (w > jpeg.fino && larghe.some((x) => x <= jpeg.fino)) continue;
-    const j = await comeBlob(c, 'image/jpeg', jpeg.qualita);
+    const j = await leggero(c, 'image/jpeg', jpeg.qualita);
     if (!j) throw new Error('canvas');
     fatti.push([j, w, 'jpg']);
   }
