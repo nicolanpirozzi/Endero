@@ -434,7 +434,7 @@ async function provaKit(browser) {
       await rientra.waitFor({ timeout: 4000 }).catch(() => {});
       controlla(`${formato}: sessione finita mentre si salva: si entra di nuovo in una finestra, sopra la schermata`, (await rientra.count()) === 1 && !(await page.isVisible('#accesso-email')));
       const c = await codice(prima);
-      await tocca(page.locator('dialog.g-finestra[open]', { has: rientra }).getByRole('button', { name: 'Chiudi' }));
+      await tocca(page.locator('dialog.g-finestra[open]:has(#rientra-codice) .g-x'));
       await page.locator('.g-avviso--errore', { hasText: 'Non salvato: entra di nuovo e premi Salva.' }).waitFor({ timeout: 3000 }).catch(() => {});
       controlla(`${formato}: chiusa la finestra: «Non salvato: entra di nuovo e premi Salva.», e ciò che è scritto resta`,
         (await page.locator('.g-avviso--errore', { hasText: 'Non salvato: entra di nuovo e premi Salva.' }).count()) > 0 && (await testo.inputValue()) === nuovoTesto && (await hash()) === '#/testi/home');
@@ -454,6 +454,8 @@ async function provaKit(browser) {
       await tocca(salvaTesto);
       await page.locator('.g-avviso--ok', { hasText: 'Salvato' }).waitFor({ timeout: 4000 }).catch(() => {});
       await testo.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {});
+      // (la riga si rifà quando la pagina ha riletto i testi, un attimo dopo che la finestra si è chiusa)
+      await page.waitForFunction((v) => document.querySelector('section.g-sezione:not([data-sezione="google"]) button.g-testo .g-testo__valore')?.textContent.trim() === v, primaTesto.trim(), { timeout: 4000 }).catch(() => {});
       controlla(`${formato}: … e «Torna al testo di partenza» lo rimette com'era`, (await rigaTesto.locator('.g-testo__valore').textContent()).trim() === primaTesto.trim(), await rigaTesto.locator('.g-testo__valore').textContent());
 
     });
