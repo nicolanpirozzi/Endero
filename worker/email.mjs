@@ -9,7 +9,8 @@
 //
 // Segreti del Worker, mai nel repository: RESEND_API_KEY (la chiave di Resend) ed EMAIL_DESTINATARIO (la casella di
 // Endero che riceve le richieste; più indirizzi separati da virgole). Variabili (wrangler.toml): EMAIL_MITTENTE
-// ("Endero <noreply@endero.men>") ed EMAIL_RISPOSTE (dove rispondono i clienti alla conferma: info@endero.men).
+// ("Endero <noreply@endero.men>") ed EMAIL_RISPOSTE (dove rispondono i clienti alla conferma: info@endero.men; se dal
+// backoffice l'email dell'azienda è cambiata, quella).
 // Senza chiave o senza destinatario non parte nulla: la richiesta resta comunque salvata nel database.
 //
 // Questo file non è il punto d'ingresso del Worker: può esportare anche costanti (vedi CLAUDE.md, 2026-11-20).
@@ -31,6 +32,9 @@ import { scriviOrari } from '../src/parti/orari.mjs';
 // (impostazioni «azienda» e «orari») prima di scrivere le email: senza database, o senza le tabelle, restano quelli dei file.
 let sito = sitoDiPartenza;
 let orariSede = '';
+/** Dove rispondono i clienti alle email che ricevono: l'email dell'azienda, se il backoffice l'ha cambiata (revisione
+ *  del 2026-12-09: restava quella di prima); se no EMAIL_RISPOSTE. Le email a Endero non la usano. */
+const rispostaCliente = (env) => (sito.contatti?.email && sito.contatti.email !== sitoDiPartenza.contatti.email ? sito.contatti.email : env.EMAIL_RISPOSTE || 'info@endero.men');
 export async function datiDelBackoffice(env) {
   sito = await sitoConAzienda(env, sitoDiPartenza);
   orariSede = '';
@@ -325,7 +329,7 @@ export async function avvisa(env, r) {
   }
   if (r.email) {
     try {
-      esito.cliente = await manda(env, { a: [r.email], ...perCliente(r), rispondiA: env.EMAIL_RISPOSTE || 'info@endero.men' });
+      esito.cliente = await manda(env, { a: [r.email], ...perCliente(r), rispondiA: rispostaCliente(env) });
     } catch (errore) {
       console.error('conferma al cliente non partita', errore);
     }
@@ -712,7 +716,7 @@ export async function avvisaOrdine(env, dati, { dopoEndero } = {}) {
   // così il cliente non la riceve due volte
   if (cliente && esito.endero) {
     try {
-      esito.cliente = await manda(env, { a: [cliente], ...ordinePerCliente(dati), rispondiA: env.EMAIL_RISPOSTE || 'info@endero.men' });
+      esito.cliente = await manda(env, { a: [cliente], ...ordinePerCliente(dati), rispondiA: rispostaCliente(env) });
     } catch (errore) {
       console.error('conferma dell\'ordine al cliente non partita', dati.numero, errore);
     }
@@ -790,7 +794,7 @@ export async function avvisaAvanzamento(env, dati, passo) {
     return { partita: false, a, motivo: 'spenta' };
   }
   try {
-    const partita = await manda(env, { a: [a], ...e, rispondiA: env.EMAIL_RISPOSTE || 'info@endero.men' });
+    const partita = await manda(env, { a: [a], ...e, rispondiA: rispostaCliente(env) });
     return partita ? { partita, a } : { partita, a, motivo: 'errore' };
   } catch (errore) {
     console.error('email dell\'avanzamento non partita', dati.numero, errore);

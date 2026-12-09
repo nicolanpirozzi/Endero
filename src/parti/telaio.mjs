@@ -36,8 +36,9 @@ export function testata(sito) {
  * Se la pagina si apre dopo la fine, lo script in linea di <head> toglie `data-promo` da <html> prima di disegnare
  * (niente lampo né spostamento) e src/sito.js la toglie del tutto.
  * Sul computer: sconto, etichetta, frase intera, scadenza e invito; sul telefono una riga sola con lo sconto, la frase
- * breve e l'invito breve. Ciò che si nasconde resta per i lettori di schermo; il nome dell'invito contiene sempre ciò
- * che si vede. Nella pagina del configuratore l'invito non c'è: porterebbe alla pagina in cui si è già.
+ * breve e l'invito breve (se dal backoffice la breve resta vuota, la frase intera, con i puntini se non ci sta: è una
+ * frase della promo stessa, mai di un'altra). Ciò che si nasconde resta per i lettori di schermo; il nome dell'invito
+ * contiene sempre ciò che si vede. Nella pagina del configuratore l'invito non c'è: porterebbe alla pagina in cui si è già.
  */
 export function barraPromo(promo, percorso = '') {
   const b = promo?.barra;
@@ -52,7 +53,7 @@ export function barraPromo(promo, percorso = '') {
   <p class="promo__riga">
     <span class="promo__sconto" aria-hidden="true">−${esc(promo.sconto)}%</span>
     <span class="promo__etichetta">${esc(b.etichetta)}</span>
-    <span class="promo__frase">${esc(b.testo)}</span>${b.breve ? `<span class="promo__frase-breve" aria-hidden="true">${esc(b.breve)}</span>` : ''}
+    <span class="promo__frase">${esc(b.testo)}</span><span class="promo__frase-breve" aria-hidden="true">${esc(b.breve || b.testo)}</span>
     <span class="promo__scadenza">${esc(b.scadenza)}</span>${invito}
   </p>
 </section>`;

@@ -126,6 +126,7 @@ export default {
     // le pagine rifatte dal Worker dopo un salvataggio del backoffice (worker/pagine.mjs); se no, quelle del build
     if (!inGestione) {
       const fatta = await paginaDinamica(request, env).catch((e) => { console.error('pagina non fatta', String(e?.stack || e)); return null; });
+      if (fatta?.vai) return new Response(null, { status: fatta.stato, headers: { Location: fatta.vai, 'X-Robots-Tag': 'noindex, nofollow' } });
       if (fatta) {
         const r = new Response(request.method === 'HEAD' ? null : fatta.html, { status: fatta.stato, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
         return conIntestazioni(r, url.pathname, fatta.stato);

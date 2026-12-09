@@ -1,11 +1,14 @@
 // Pagine /privacy/, /cookie/ e /condizioni-di-vendita/: testo semplice, ben leggibile. Privacy e cookie confermate dal
 // consulente di Endero il 2026-11-20; le parti sugli ordini e le condizioni di vendita, scritte il 27, le ha approvate il 27.
 // Le parti tra {{nome|…}} compaiono solo se ciò che descrivono è attivo sul sito (vedi la nota in legale.json).
+// Nelle condizioni di vendita le frasi con prezzi, sconti, promo, massimo di camicie e spedizioni dicono i numeri in
+// vigore (`vendita`: src/pagine/condizioni.mjs).
 import { t, tConLink } from '../parti/base.mjs';
 import { pagina } from '../parti/telaio.mjs';
+import { conNumeriInVigore } from './condizioni.mjs';
 
-export default function paginaLegale({ sito, testi: l, quale, percorso = `/${quale}/`, risorse, anteprima }) {
-  const p = l[quale];
+export default function paginaLegale({ sito, testi: l, quale, percorso = `/${quale}/`, risorse, anteprima, vendita }) {
+  const p = vendita ? { ...l[quale], sezioni: l[quale].sezioni.map((s) => (s.paragrafi ? { ...s, paragrafi: conNumeriInVigore(s.paragrafi, vendita.rif, vendita.ora, vendita.adesso) } : s)) } : l[quale];
   // l'informativa dice solo ciò che il sito fa davvero: l'antispam c'è se il build ha la sua chiave, le email
   // dei moduli quando sono attive
   const attivo = { antispam: Boolean(risorse.turnstile), email: Boolean(sito.email_moduli) };

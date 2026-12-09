@@ -5,26 +5,25 @@
 //     le impostazioni vanno anche nella pagina, in un blocco di dati (#impostazioni-configuratore), così i conti della
 //     pagina sono quelli del Worker (src/configuratore/ordine.mjs);
 //   - la promo e la sua barra in cima a ogni pagina;
-//   - il «A partire da 80 €» della pagina del su misura, se è ancora la cifra dei file (le altre frasi con i prezzi sono
-//     scritte a mano: condizioni di vendita, barra della promo, e si cambiano da lì).
+//   - il «A partire da 80 €» della pagina del su misura, se è ancora la cifra dei file;
+//   - le frasi delle condizioni di vendita con prezzi, sconti, promo, massimo e spedizioni (build/pagine.mjs le rifà con
+//     i numeri in vigore, src/pagine/condizioni.mjs: qui si lascia nel contesto da quali numeri sono scritte).
+// I testi della barra della promo li scrive il proprietario, con la promo.
 // Senza impostazioni del configuratore non cambia niente.
 import contestoBuild from '../generato/contesto.json';
 import { conImpostazioni, prezziDi } from '../../src/configuratore/impostazioni.mjs';
 
-// La promo dei file, presa prima di ogni cambio. Quella in vigore va anche nel contesto del build, che worker/pagine.mjs
-// guarda (senza rifare le pagine) per sapere quando la barra deve comparire o sparire (promoInCima): senza, una promo
-// con le date nuove non cambierebbe le pagine al suo inizio e alla sua fine.
-const PROMO_FILE = contestoBuild.promo;
+// I testi dei file, per riconoscere le cifre che sono ancora quelle di partenza. Il contesto del build non si cambia mai:
+// la promo in vigore la tiene worker/pagine.mjs (per sapere quando la barra deve comparire o sparire, promoInCima).
 const TESTI_FILE = contestoBuild.testiConfiguratore;
 
 export function applica(c, dati) {
   const imp = Object.fromEntries(Object.entries(dati?.impostazioni || {}).filter(([k, v]) => k.startsWith('configuratore.') && v !== null));
-  // (i testi: quelli già passati da applica-sito.mjs, che viene prima, con i dati dell'azienda, i testi e le domande
-  // cambiati dal backoffice: partendo da quelli dei file si perderebbero. La promo: quella dei file, perché il contesto
-  // del build qui sotto prende la promo in vigore, e ripartire da lì vorrebbe dire ripartire dalla promo di prima)
-  const e = conImpostazioni(c.testiConfiguratore || TESTI_FILE, PROMO_FILE, imp);
-  contestoBuild.promo = e.promo;
   if (!Object.keys(imp).length) return null;
+  // (testi e promo: quelli già passati da applica-sito.mjs, che viene prima, con i dati dell'azienda, i testi e le domande
+  // cambiati dal backoffice: partendo da quelli dei file si perderebbero; revisione del 2026-12-09)
+  const e = conImpostazioni(c.testiConfiguratore || TESTI_FILE, c.promo || contestoBuild.promo, imp);
+  c.venditaFile = { testi: c.testiConfiguratore || TESTI_FILE, promo: c.promo || contestoBuild.promo };
   c.testiConfiguratore = e.testi;
   c.promo = e.promo;
   if (e.tessutiSpenti.size) {

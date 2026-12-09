@@ -232,7 +232,9 @@ export function promoLetta(x, promoFile) {
     fine: istante(o.fine) || d.fine,
     barra: {
       accesa: typeof b.accesa === 'boolean' ? b.accesa : d.barra.accesa,
-      ...Object.fromEntries(Object.entries(TESTI_BARRA).map(([k, max]) => [k, parola(b[k], max) || d.barra[k]])),
+      // la frase breve si può lasciare vuota (la barra del telefono mostra allora la frase intera): vuota resta vuota,
+      // non torna quella dei file, che dice i numeri della promo di partenza (revisione del backoffice, 2026-12-09)
+      ...Object.fromEntries(Object.entries(TESTI_BARRA).map(([k, max]) => [k, k === 'breve' && typeof b[k] === 'string' ? parola(b[k], max) : parola(b[k], max) || d.barra[k]])),
     },
   };
 }

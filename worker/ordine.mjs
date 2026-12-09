@@ -44,6 +44,7 @@ import { controllaOrdine, ordinePulito, ordineDiOggi, conti as contiDi, euro, MI
 import { senzaInvisibili } from '../src/controlli.mjs';
 import { leggiConfigurazione, perIlReparto } from './taglie.mjs';
 import { avvisaOrdine } from './email.mjs';
+import { sitoConAzienda } from './gestione/azienda.mjs';
 import { ORDINI_GIORNI, dimentica, pulisciOrdini } from './conservazione.mjs';
 import { leggiCodice, dimenticaTentativi, troppiTentativi, prenotaCodice, liberaVecchi, chiaveCliente, codiceScaduto, pagamentoDiProva, PAGA_ENTRO } from './codici.mjs';
 
@@ -61,7 +62,7 @@ const PESO_WEBHOOK = 262144;           // un evento di Stripe è grande qualche 
 const TOLLERANZA = 300;                // secondi: una firma di Stripe più vecchia di cinque minuti non vale (anche ripetuta)
 const PAGINA = '/camicie-su-misura/configuratore/';
 const PROVA = '/api/pagamento-prova';
-const WHATSAPP = 'https://wa.me/393338548712';
+// (WhatsApp ed email delle pagine qui sotto: quelli dell'azienda, cambiati dal backoffice o dei file, `contattiDi`)
 // le ore scritte nel database: «2026-11-29T12:30:00Z», adesso o un po' fa («5 minutes», «7 days»)
 const ORA = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 const FA = (quanto) => `strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${quanto}')`;
@@ -218,14 +219,21 @@ const pulisci = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;
 // i segnaposto da confermare ([[ ]]) nell'anteprima sono gialli; in una risposta del Worker si toglie solo la cornice
 const senzaSegnaposto = (s) => String(s || '').replace(/\[\[|\]\]/g, '');
 
+/** WhatsApp (link) ed email dell'azienda: quelli salvati dal backoffice, o quelli dei file (revisione del 2026-12-09:
+ *  le pagine qui sotto dicevano sempre quelli dei file). */
+async function contattiDi(env) {
+  const c = (await sitoConAzienda(env, sito)).contatti || {};
+  return { whatsapp: c.whatsapp_link || sito.contatti.whatsapp_link, email: c.email || sito.contatti.email };
+}
+
 /** La pagina semplice per chi ordina senza script: un titolo, le frasi, il ritorno al configuratore. */
-function paginaSemplice(titolo, frasi, status, tasti = []) {
+function paginaSemplice(titolo, frasi, status, tasti = [], contatti = { whatsapp: sito.contatti.whatsapp_link }) {
   // (`tasti`: collegamenti sotto le frasi, [indirizzo, testo]; per l'offerta dedicata WhatsApp ed email)
   const corpo = frasi.map((f) => `<p>${pulisci(f)}</p>`).join('')
     + (tasti.length ? `<p>${tasti.map(([a, x]) => `<a href="${pulisci(a)}"${a.startsWith('http') ? ' target="_blank" rel="noopener"' : ''}>${pulisci(x)}</a>`).join(' · ')}</p>` : '');
   const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${pulisci(titolo)} · Endero</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:16px;padding:24px;max-width:560px;margin-inline:auto;text-align:center;font:300 15px/1.6 system-ui,sans-serif;color:#0f285e;background:#faf9f7}a{color:inherit}h1{font-size:22px;font-weight:600;text-transform:uppercase}h1,p{margin:0}</style></head>
-<body><h1>${pulisci(titolo)}</h1>${corpo}<p>Torna indietro con il tasto del browser: quello che hai scritto resta lì.</p><p><a href="${PAGINA}">Torna al configuratore</a> · <a href="${WHATSAPP}">Scrivici su WhatsApp</a></p></body></html>`;
+<body><h1>${pulisci(titolo)}</h1>${corpo}<p>Torna indietro con il tasto del browser: quello che hai scritto resta lì.</p><p><a href="${PAGINA}">Torna al configuratore</a> · <a href="${pulisci(contatti.whatsapp)}">Scrivici su WhatsApp</a></p></body></html>`;
   return new Response(html, { status, headers: { ...BASE, 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
@@ -378,7 +386,10 @@ export async function ordine(request, env, ctx) {
   const vuoleJson = (request.headers.get('Accept') || '').includes('application/json')
     || (request.headers.get('Content-Type') || '').includes('application/json');
   const T = S.pagamento;
-  const sbaglio = (stato, frase) => (vuoleJson ? json({ ok: false, errore: frase }, stato) : paginaSemplice('Ordine non inviato', [frase], stato));
+  // (senza script le risposte sono pagine, con i contatti dell'azienda)
+  const contatti = vuoleJson ? undefined : await contattiDi(env);
+  const pagina = (titolo, frasi, stato, tasti) => paginaSemplice(titolo, frasi, stato, tasti, contatti);
+  const sbaglio = (stato, frase) => (vuoleJson ? json({ ok: false, errore: frase }, stato) : pagina('Ordine non inviato', [frase], stato));
 
   // solo dal sito stesso e di peso ragionevole
   const origineSito = new URL(request.url).origin;
@@ -409,7 +420,7 @@ export async function ordine(request, env, ctx) {
   }
   const leggi = (nome) => (typeof fonte.get === 'function' ? fonte.get(nome) : fonte[nome]);
   // esca per i programmi automatici: una persona non vede e non compila questo campo
-  if (testo(leggi('sito_web'), 200)) return vuoleJson ? json({ ok: true, pagamento: 'non_attivo' }) : paginaSemplice('Pagamento non attivo', [senzaSegnaposto(T.non_attivo)], 200);
+  if (testo(leggi('sito_web'), 200)) return vuoleJson ? json({ ok: true, pagamento: 'non_attivo' }) : pagina('Pagamento non attivo', [senzaSegnaposto(T.non_attivo)], 200);
 
   const d = datiPuliti(fonte);
   // le impostazioni del backoffice (prezzi, scelte e tessuti spenti, promo), dal database a ogni ordine: le regole qui
@@ -430,10 +441,10 @@ export async function ordine(request, env, ctx) {
     // quante camicie) ed email (revisione del 2026-11-29)
     const R = S.richiesta;
     const offerta = R && (errori.pezzi || errori.bottone) ? [
-      [`${WHATSAPP}?text=${encodeURIComponent(errori.pezzi ? R.wa_pezzi.replace('{n}', pezziDi(camicieDi(d))) : R.wa_bottone)}`, R.whatsapp],
-      [`mailto:${sito.contatti.email}?subject=${encodeURIComponent(R.oggetto)}`, R.email],
+      [`${contatti.whatsapp}?text=${encodeURIComponent(errori.pezzi ? R.wa_pezzi.replace('{n}', pezziDi(camicieDi(d))) : R.wa_bottone)}`, R.whatsapp],
+      [`mailto:${contatti.email}?subject=${encodeURIComponent(R.oggetto)}`, R.email],
     ] : [];
-    return paginaSemplice('Ordine non inviato', Object.entries(errori).map(riga), 422, offerta);
+    return pagina('Ordine non inviato', Object.entries(errori).map(riga), 422, offerta);
   }
 
   // pagamento spento (manca la chiave di Stripe, o il database come nell'anteprima): l'ordine è giusto, ma non parte.
@@ -443,7 +454,7 @@ export async function ordine(request, env, ctx) {
   if (!pagamentoAcceso(env)) {
     // (con il totale rifatto qui, senza codice, e l'ora: la pagina non li usa, servono alle prove del sito di prova)
     const ora = Date.now();
-    return vuoleJson ? json({ ok: true, pagamento: 'non_attivo', totale: contiDi(d, { adesso: ora }).totale, adesso: ora }) : paginaSemplice('Pagamento non attivo', [senzaSegnaposto(T.non_attivo)], 200);
+    return vuoleJson ? json({ ok: true, pagamento: 'non_attivo', totale: contiDi(d, { adesso: ora }).totale, adesso: ora }) : pagina('Pagamento non attivo', [senzaSegnaposto(T.non_attivo)], 200);
   }
 
   // il codice sconto, se c'è (2026-12-08): esiste, è acceso, non è scaduto né esaurito, il cliente non l'ha già usato, e
@@ -454,7 +465,7 @@ export async function ordine(request, env, ctx) {
   // telefono sbagliato, la pagina può aver mostrato un altro totale, e così lo sa (revisione del 2026-11-29)
   const adesso = Date.now();
   const KC = S.pagamento.codice;
-  const noCodice = (frase) => (vuoleJson ? json({ ok: false, errori: { codice: frase } }, 422) : paginaSemplice('Ordine non inviato', [`${ETICHETTE.codice}: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}`], 422));
+  const noCodice = (frase) => (vuoleJson ? json({ ok: false, errori: { codice: frase } }, 422) : pagina('Ordine non inviato', [`${ETICHETTE.codice}: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}`], 422));
   let codice = null;
   if (d.codice) {
     if (await troppiTentativi(env, request, adesso)) return noCodice(KC.errori.troppi);
@@ -914,7 +925,7 @@ const centesimiInEuro = (c) => `${(Number(c || 0) / 100).toFixed(2).replace('.',
 /** La pagina del pagamento di prova, nei colori del sito. Dice chiaro che non addebita nulla. Con `invio`: l'ordine è
  *  pagato ma non è arrivato a Endero ('non_partite', o 'in_corso' se un'altra richiesta lo sta ancora mandando), e il
  *  tasto lo rimanda. */
-function paginaProva({ numero, totale, o, t, invio = '', capi = 1 }, status = 200, intestazioni = {}) {
+function paginaProva({ numero, totale, o, t, invio = '', capi = 1, whatsapp = sito.contatti.whatsapp_link }, status = 200, intestazioni = {}) {
   const P = S.pagamento.prova;
   // con più camicie «le camicie non vengono cucite», come nell'email (revisione del 2026-11-29)
   const avviso = Number(capi) > 1 && P.avviso_camicie ? P.avviso_camicie : P.avviso;
@@ -942,7 +953,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #2a63f5;outline-offset:3p
 ${invio === 'in_corso' ? `<p class="attesa" role="status">${pulisci(P.in_corso)}</p>\n` : errore ? `<p class="errore" role="alert">${pulisci(P.non_partito)}</p>\n` : ''}<form method="post" action="${PROVA}"><input type="hidden" name="o" value="${pulisci(o)}"><input type="hidden" name="t" value="${pulisci(t)}"><button type="submit">${pulisci(errore ? P.riprova : P.paga)}</button></form>
 ${errore
     // (pagato: «Annulla» non vale più, resta WhatsApp)
-    ? `<a class="annulla" href="${WHATSAPP}">${pulisci(P.whatsapp)}</a>`
+    ? `<a class="annulla" href="${pulisci(whatsapp)}">${pulisci(P.whatsapp)}</a>`
     : `<a class="annulla" href="${PAGINA}?ordine=annullato">${pulisci(P.annulla)}</a>`}
 </main></body></html>`;
   return new Response(html, { status, headers: { ...BASE, ...intestazioni, 'Content-Type': 'text/html; charset=utf-8' } });
@@ -961,7 +972,8 @@ const riempiProva = (modello, valori) => String(modello).replace(/\{(\w+)\}/g, (
 /** GET e POST /api/pagamento-prova (vedi in cima al file). */
 export async function pagamentoProva(request, env, ctx) {
   const P = S.pagamento.prova;
-  const fuori = (frase, stato = 404) => paginaSemplice(P.titolo, [frase], stato);
+  const contatti = await contattiDi(env);
+  const fuori = (frase, stato = 404) => paginaSemplice(P.titolo, [frase], stato, [], contatti);
   if (!pagamentoDiProva(env) || !env.DB) return fuori(P.spento, 404);
   let o = '', t = '';
   if (request.method === 'GET') {
@@ -991,7 +1003,7 @@ export async function pagamentoProva(request, env, ctx) {
   const dopo = async (invio) => {
     const esito = await aspettaInvio(env, o, invio);
     if (esito === 'inviate') return grazie();
-    const pagina = { numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, invio: esito, capi: riga.quantita };
+    const pagina = { numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, invio: esito, capi: riga.quantita, whatsapp: contatti.whatsapp };
     return esito === 'in_corso' ? paginaProva(pagina, 503, { 'Retry-After': '5' }) : paginaProva(pagina, 502);
   };
   if (riga.stato === 'pagato') {
@@ -1003,7 +1015,7 @@ export async function pagamentoProva(request, env, ctx) {
   if (riga.stato !== 'da_pagare') return fuori(P.non_trovato, 404);
   // con un codice sconto si paga entro PAGA_ENTRO, come sulla pagina di Stripe: dopo, il codice torna libero
   if (codiceScaduto(riga)) return fuori(P.scaduto || P.non_trovato, 410);
-  if (request.method === 'GET') return paginaProva({ numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, capi: riga.quantita });
+  if (request.method === 'GET') return paginaProva({ numero: riga.numero, totale: centesimiInEuro(riga.totale_centesimi), o, t, capi: riga.quantita, whatsapp: contatti.whatsapp });
 
   // da pagare → pagato, una volta sola (con due clic insieme lo cambia uno solo)
   await env.DB.prepare(

@@ -68,7 +68,7 @@ const apiDi = (page) => async (metodo, percorso, { data, multipart } = {}) => pa
 }, [metodo, percorso, data, multipart && Object.fromEntries(Object.entries(multipart).map(([k, v]) => [k, typeof v === 'string' ? v : { name: v.name, mimeType: v.mimeType, vuoto: v.vuoto || 0, b64: v.buffer ? v.buffer.toString('base64') : '' }]))]);
 async function sito(page, percorso) {
   const r = await page.request.get(BASE + percorso, { maxRedirects: 0 });
-  return { stato: r.status(), html: await r.text(), tipo: r.headers()['content-type'] || '', cache: r.headers()['cache-control'] || '' };
+  return { stato: r.status(), html: await r.text(), tipo: r.headers()['content-type'] || '', cache: r.headers()['cache-control'] || '', dove: r.headers().location || '' };
 }
 const titoloH1 = (html) => (html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/) || [])[1]?.replace(/<[^>]+>/g, '').trim() || '';
 const filtriDi = (html) => [...html.matchAll(/data-filtro="([^"]*)"/g)].map((m) => m[1]).filter(Boolean);
@@ -371,7 +371,10 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     await aspettaAvviso(page, /Salvato/);
     s = await aspetta(async () => { const x = await sito(page, '/collezione/camicie/'); return x.stato === 200 ? x : null; });
     controlla('sito: con un prodotto la categoria ha la sua pagina', Boolean(s) && titoloH1(s.html) === 'Camicie');
-    controlla('sito: il prodotto si sposta sotto la categoria nuova', (await sito(page, `/collezione/camicie/${nuovo}/`)).stato === 200 && (await sito(page, `/collezione/maglieria/${nuovo}/`)).stato === 404);
+    controlla('sito: il prodotto si sposta sotto la categoria nuova', (await sito(page, `/collezione/camicie/${nuovo}/`)).stato === 200);
+    // (il suo indirizzo di prima porta a quello nuovo: link su Google o mandati su WhatsApp; revisione del 2026-12-09)
+    s = await sito(page, `/collezione/maglieria/${nuovo}/`);
+    controlla('sito: l\'indirizzo di prima porta a quello nuovo (301)', s.stato === 301 && s.dove === `/collezione/camicie/${nuovo}/`, `${s.stato} ${s.dove}`);
     s = await sito(page, '/collezione/');
     controlla(`sito: la collezione ha il filtro nuovo, in fondo (${filtriDi(s.html).join(', ')})`, filtriDi(s.html).at(-1) === 'camicie');
     s = await sito(page, '/');
@@ -420,6 +423,8 @@ const campo = (page, etichetta) => page.locator('.g-campo').filter({ has: page.l
     const catalogo = (await api('GET', 'catalogo')).json;
     controlla('categoria tolta, il prodotto passato in Felpe', !catalogo.categorie.some((c) => c.id === 'camicie') && catalogo.prodotti.find((p) => p.id === nuovo)?.categoria === 'felpe');
     controlla('sito: la categoria tolta dà 404, il prodotto è in Felpe', await aspetta(async () => (await sito(page, '/collezione/camicie/')).stato === 404) && (await sito(page, `/collezione/felpe/${nuovo}/`)).stato === 200);
+    s = await sito(page, `/collezione/camicie/${nuovo}/`);
+    controlla('sito: il prodotto della categoria tolta, all\'indirizzo di prima, porta a Felpe (301)', s.stato === 301 && s.dove === `/collezione/felpe/${nuovo}/`, `${s.stato} ${s.dove}`);
     r = await api('DELETE', 'catalogo/categorie/felpe', { data: {} });
     controlla(`Worker: togliere una categoria piena senza dire dove: rifiutato (${r.stato})`, r.stato === 409 && /scegli dove/.test(r.json.errore));
 

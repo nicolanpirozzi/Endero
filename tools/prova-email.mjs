@@ -391,6 +391,28 @@ console.log('Dati dell\'azienda e orari dal backoffice (dati inventati)');
   // una promo nuova dal backoffice: il nome nell'email è quello dell'ordine salvato, non quello del file
   const promo = ordinePerCliente({ numero: 'E-2026-000044', ordine: { ...ritiro, conti: { ...ritiro.conti, sconto: { percento: 25, promo: true, nome: 'Promo Primavera' } } } });
   controlla('il nome della promo viene dall\'ordine (promo cambiata dal backoffice)', /Promo Primavera 25%/.test(promo.html) && !/Promo Natale/.test(promo.html), promo.testo.match(/.*Promo.*/)?.[0]);
+  // «Rispondi a» delle email ai clienti: l'email dell'azienda cambiata dal backoffice (revisione del 2026-12-09: restava
+  // EMAIL_RISPOSTE, cioè l'indirizzo di prima); quelle a Endero come sempre (il cliente per i moduli, mai per gli ordini)
+  {
+    const { avvisaOrdine, avvisaAvanzamento } = await import(pathToFileURL(uscita).href);
+    const spedite = [];
+    const fetchPrima = globalThis.fetch;
+    globalThis.fetch = async (url, opzioni) => { spedite.push(JSON.parse(opzioni.body)); return new Response('{"id":"x"}', { status: 200 }); };
+    const envR = { DB: db, RESEND_API_KEY: 'finta', EMAIL_DESTINATARIO: 'endero@esempio.it', EMAIL_MITTENTE: 'Endero <noreply@endero.men>', EMAIL_RISPOSTE: 'risposte@esempio.it' };
+    const risposte = () => spedite.map((x) => `${x.to.join()}→${x.reply_to || ''}`).join(' | ');
+    valori.azienda = { ...azienda, email: 'ciao@esempio.it' };
+    await avvisa(envR, contatto);
+    await avvisaOrdine(envR, { numero: 'E-2026-000045', ordine: ritiro });
+    await avvisaAvanzamento(envR, { numero: 'E-2026-000045', ordine: ritiro }, 'pronta');
+    controlla('email dell\'azienda cambiata: i clienti rispondono a quella nuova; Endero al cliente (moduli) e mai al cliente (ordini)',
+      risposte() === 'endero@esempio.it→mario@esempio.it | mario@esempio.it→ciao@esempio.it | endero@esempio.it→risposte@esempio.it | mario@esempio.it→ciao@esempio.it | mario@esempio.it→ciao@esempio.it', risposte());
+    spedite.length = 0;
+    valori.azienda = { ...azienda };
+    await avvisa(envR, contatto);
+    await avvisaAvanzamento(envR, { numero: 'E-2026-000045', ordine: ritiro }, 'pronta');
+    controlla('… con l\'email di sempre: EMAIL_RISPOSTE, come prima', risposte() === 'endero@esempio.it→mario@esempio.it | mario@esempio.it→risposte@esempio.it | mario@esempio.it→risposte@esempio.it', risposte());
+    globalThis.fetch = fetchPrima;
+  }
   // senza database (o senza tabelle): tornano quelli dei file
   await datiDelBackoffice({});
   const q = avanzamentoPerCliente({ numero: 'E-2026-000043', ordine: ritiro }, 'pronta');

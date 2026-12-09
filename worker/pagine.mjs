@@ -10,7 +10,12 @@ import { giornoInItalia } from '../src/parti/orari.mjs';
 
 const RILEGGI = 3000;          // ms: ogni quanto si guarda se la versione è cambiata
 let vista = { versione: null, quando: 0 };
-let fatte = null;              // { chiave, pagine: Map(percorso → html), introvabile }
+let fatte = null;              // { chiave, pagine: Map(percorso → html), introvabile, promo, prodotti: Map(id → percorso) }
+// la pagina di un prodotto: /collezione/<categoria>/<id>/ (src/catalogo.mjs, indirizzoProdotto)
+const PRODOTTO = /^\/collezione\/[a-z0-9-]+\/([a-z0-9]+(?:-[a-z0-9]+)*)\/$/;
+
+/** 0 promo spenta, finita o nessuna; 1 non ancora cominciata; 2 in corso. */
+const statoPromo = (p, ora) => (!p || p.attiva === false || !(ora < Date.parse(p.fine)) ? 0 : ora < Date.parse(p.inizio) ? 1 : 2);
 
 /** La versione salvata dal backoffice, o null se non c'è (letta al più ogni tre secondi). */
 async function versione(env, ora) {
@@ -29,8 +34,9 @@ export function percorsoPagina(pathname) {
 }
 
 /**
- * La pagina fatta dal Worker: { html, stato } (stato 404 per le pagine che non ci sono più), o null se le pagine sono
- * ancora quelle del build (o l'indirizzo non è di una pagina).
+ * La pagina fatta dal Worker: { html, stato } (stato 404 per le pagine che non ci sono più), { vai, stato: 301 } per un
+ * prodotto spostato in un'altra categoria, o null se le pagine sono ancora quelle del build (o l'indirizzo non è di una
+ * pagina).
  */
 export async function paginaDinamica(request, env, ora = Date.now()) {
   if (!env.DB || !['GET', 'HEAD'].includes(request.method)) return null;
@@ -43,10 +49,13 @@ export async function paginaDinamica(request, env, ora = Date.now()) {
     return null;
   }
   if (!v) return null;
-  // (la barra della promo dipende dall'ora: con la promo finita le pagine si rifanno)
+  // (la barra della promo dipende dall'ora: con la promo finita, o appena cominciata, le pagine si rifanno. Si guarda la
+  // promo in vigore, quella con cui si sono fatte le pagine: cambiata dal backoffice, cambia anche la versione)
   // (e le chiusure della sede dal giorno: passata una chiusura, a mezzanotte di Roma le pagine si rifanno senza)
-  const chiave = `${v}:${promoInCima(contesto.promo, ora) ? 1 : 0}:${giornoInItalia(ora)}`;
-  if (fatte?.chiave !== chiave) {
+  // (e le condizioni di vendita, che dicono la promo solo se vale o varrà: anche senza barra, al suo inizio e alla sua
+  // fine le pagine si rifanno)
+  const chiaveDi = (promo) => `${v}:${promoInCima(promo, ora) ? 1 : 0}:${statoPromo(promo, ora)}:${giornoInItalia(ora)}`;
+  if (fatte?.chiave !== chiaveDi(fatte?.promo || contesto.promo)) {
     const dati = await leggiDati(env);
     const { contesto: c, ritocca } = applica(contesto, dati);
     // (nel contesto le misure delle immagini sono una tabella; le pagine le chiedono con una funzione, come nel build)
@@ -55,10 +64,15 @@ export async function paginaDinamica(request, env, ora = Date.now()) {
     const elenco = pagineDelSito(c, ora);
     const pagine = new Map(elenco.filter((p) => p.percorso !== '/404').map((p) => [p.percorso, ritocca(p.percorso, p.html)]));
     const introvabile = ritocca('/404', elenco.find((p) => p.percorso === '/404')?.html || '');
-    fatte = { chiave, pagine, introvabile, elenco: elenco.filter((p) => p.mappa).map((p) => p.percorso) };
+    const prodotti = new Map(elenco.map((p) => [PRODOTTO.exec(p.percorso)?.[1], p.percorso]).filter(([id]) => id));
+    fatte = { chiave: chiaveDi(c.promo), promo: c.promo, pagine, introvabile, prodotti, elenco: elenco.filter((p) => p.mappa).map((p) => p.percorso) };
   }
   const html = fatte.pagine.get(percorso);
-  return html ? { html, stato: 200 } : { html: fatte.introvabile, stato: 404 };
+  if (html) return { html, stato: 200 };
+  // un prodotto spostato in un'altra categoria: il suo indirizzo di prima (risultati di Google, link mandati su WhatsApp)
+  // porta a quello nuovo. Un prodotto o una categoria nascosti restano «non trovato» (revisione del 2026-12-09)
+  const altrove = fatte.prodotti.get(PRODOTTO.exec(percorso)?.[1]);
+  return altrove && altrove !== percorso ? { vai: altrove, stato: 301 } : { html: fatte.introvabile, stato: 404 };
 }
 
 /** Le pagine che vanno nella mappa del sito, quando le fa il Worker (per worker/gestione: sitemap). */
