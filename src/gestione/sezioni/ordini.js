@@ -191,7 +191,8 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     try { dopo(await api(`ordini/${o.id}`, { metodo: 'PATCH', corpo: { avanzamento: p.id, prima: visto() } })); } catch (e) {
       errore(e);
       // (cambiato da un'altra scheda: la scheda di adesso)
-      if (e instanceof ErroreApi && e.dati?.cambiato) await ricarica(); else disegnaStato();
+      // (se la rilettura non riesce, i passi tornano toccabili: revisione del 2026-12-09)
+      if (e instanceof ErroreApi && e.dati?.cambiato) { if (!(await ricarica())) disegnaStato(); } else disegnaStato();
     } finally { occupato = false; }
   }
 
