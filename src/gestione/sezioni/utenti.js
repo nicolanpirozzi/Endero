@@ -1,11 +1,21 @@
 // Backoffice, «Utenti»: chi può entrare con la sua email (proprietario, 2026-12-08: «altri utenti»). Toccando una riga
 // si apre la persona: il nome (per il registro) e «Togli». Si toglie o si spegne chiunque, anche sé stessi, purché resti
-// un'altra persona che può entrare (lo controlla il Worker, worker/gestione/utenti.mjs; dal 2026-12-09).
+// un'altra persona accesa e già entrata almeno una volta (lo controlla il Worker, worker/gestione/utenti.mjs; dal
+// 2026-12-09). Togliendo sé stessi la conferma dice chi resta (revisione del 2026-12-09: con un'email scritta male
+// rimasta sola, nessuno entrava più).
 import { h, api, attesa, testa, tasto, pillola, scheda, modulo, finestra, conferma, avviso, errore, interruttore, data, metti, vuoto, lasciare } from '../kit.js';
 import { ICONE } from './icone.js';
 
 const enc = encodeURIComponent;
 const SE_STESSI = 'Uscirai subito e non potrai più entrare.';
+const NESSUNO = 'Deve restare almeno un\'altra persona che può entrare.';
+const MAI_ENTRATI = 'Prima un\'altra persona deve entrare qui almeno una volta: così si è sicuri che la sua email è giusta.';
+const chi = (u) => (u.nome ? `${u.nome} (${u.email})` : u.email);
+/** La frase della conferma per sé stessi: chi resta, e chi di loro non è ancora entrato. */
+function restano(altri) {
+  const nomi = altri.map((u) => `${chi(u)}${u.ultimo_accesso ? '' : ', che non è ancora entrato'}`);
+  return `${SE_STESSI} ${altri.length === 1 ? 'Resta' : 'Restano'}: ${nomi.join('; ')}.`;
+}
 /** Dopo essersi tolti o spenti da soli: la sessione non c'è più, si torna all'accesso. */
 const esci = () => { setTimeout(() => location.replace('/gestione/'), 900); };
 
@@ -28,9 +38,11 @@ export default {
     };
     dove.append(testa('Utenti', { sotto: 'Chi può entrare qui con un codice via email.', tasti: [tasto('Aggiungi', aggiungi)] }), corpo);
 
+    let tutti = [];
     async function carica() {
       try {
         const { utenti } = await attesa(corpo, api('utenti', { segnale }));
+        tutti = utenti;
         if (!utenti.length) { metti(corpo, vuoto('Nessuno.')); return; }
         metti(corpo, scheda('', h('ul', { class: 'g-elenco' }, utenti.map(riga))));
       } catch (e) { errore(e); }
@@ -73,7 +85,13 @@ export default {
     async function togli(u, f) {
       // (con il nome cambiato e non salvato, prima la stessa domanda della X)
       if (!(await lasciare(f.dialogo))) return;
-      if (!(await conferma(u.io ? 'Toglierti dal backoffice?' : `Togliere ${u.email}?`, { si: 'Togli', dettaglio: u.io ? SE_STESSI : 'Non potrà più entrare.' }))) return;
+      // sé stessi: chi resta acceso, e se nessuno di loro è mai entrato lo si dice subito (il Worker lo rifiuterebbe).
+      // L'elenco si rilegge: intanto un'altra persona può essere entrata, o essere stata tolta
+      if (u.io) { try { tutti = (await api('utenti', { segnale })).utenti || tutti; } catch { /* l'elenco di prima */ } }
+      const altri = tutti.filter((x) => !x.io && x.attivo);
+      if (u.io && !altri.length) { avviso(NESSUNO, 'errore'); return; }
+      if (u.io && !altri.some((x) => x.ultimo_accesso)) { avviso(MAI_ENTRATI, 'errore'); return; }
+      if (!(await conferma(u.io ? 'Toglierti dal backoffice?' : `Togliere ${u.email}?`, { si: 'Togli', dettaglio: u.io ? restano(altri) : 'Non potrà più entrare.' }))) return;
       try {
         const r = await api(`utenti/${enc(u.email)}`, { metodo: 'DELETE' });
         f.chiudi();

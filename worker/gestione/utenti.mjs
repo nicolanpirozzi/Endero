@@ -2,6 +2,8 @@
 // per il registro), si toglie, si spegne. Dal 2026-12-09 («Tutto… può essere… cancellato») si toglie o si spegne
 // chiunque, anche sé stessi, purché resti almeno un'altra persona che può entrare: il controllo sta nella stessa
 // scrittura, così due persone che si tolgono a vicenda nello stesso momento non lasciano il backoffice senza nessuno.
+// «Che può entrare» vuol dire accesa e già entrata almeno una volta: un'email appena aggiunta, magari scritta male,
+// non basta (revisione del 2026-12-09: il proprietario si toglieva lasciando solo «prvoa@…», e nessuno entrava più).
 // Chi toglie o spegne sé stesso esce subito (le sue sessioni si cancellano con lui).
 //   GET    /gestione/api/utenti            → { utenti: [{ email, nome, attivo, ultimo_accesso, io }] }
 //   POST   /gestione/api/utenti            { email, nome } → aggiunto (o riacceso)
@@ -10,9 +12,16 @@
 import { json, errore, corpoJson, testo, nonTrovato } from './base.mjs';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// (nella scrittura: c'è ancora un'altra persona che può entrare; ?1 è l'email di chi esce)
-const RESTA_UN_ALTRO = 'EXISTS (SELECT 1 FROM gestori g WHERE g.email <> ?1 AND g.attivo = 1)';
+// (nella scrittura: c'è ancora un'altra persona accesa che è già entrata; ?1 è l'email di chi esce)
+const RESTA_UN_ALTRO = 'EXISTS (SELECT 1 FROM gestori g WHERE g.email <> ?1 AND g.attivo = 1 AND g.ultimo_accesso IS NOT NULL)';
 const NESSUNO = 'Deve restare almeno un\'altra persona che può entrare.';
+// (gli altri accesi non sono mai entrati: prima entri uno di loro, così si sa che la sua email è giusta)
+const MAI_ENTRATI = 'Prima un\'altra persona deve entrare qui almeno una volta: così si è sicuri che la sua email è giusta.';
+/** Il rifiuto quando non resta nessuno: dice se gli altri accesi ci sono ma non sono mai entrati. */
+async function rifiuto(env, email) {
+  const altri = await env.DB.prepare('SELECT COUNT(*) AS n FROM gestori WHERE email <> ? AND attivo = 1').bind(email).first();
+  return errore(Number(altri?.n || 0) ? MAI_ENTRATI : NESSUNO, 422);
+}
 const cambiate = (esito) => Number(esito?.meta?.changes || 0) > 0;
 
 export async function api(r) {
@@ -43,7 +52,7 @@ export async function api(r) {
     if (nome === u.nome && attivo === u.attivo) return json({ ok: true });
     // spegnere chi può entrare: solo se ne resta un altro, nella stessa scrittura
     const esito = await env.DB.prepare(`UPDATE gestori SET nome = ?2, attivo = ?3 WHERE email = ?1${attivo || !u.attivo ? '' : ` AND ${RESTA_UN_ALTRO}`}`).bind(email, nome, attivo).run();
-    if (!cambiate(esito)) return errore(NESSUNO, 422);
+    if (!cambiate(esito)) return rifiuto(env, email);
     if (!attivo) await env.DB.prepare('DELETE FROM sessioni WHERE email = ?').bind(email).run();
     // la frase dice ciò che è cambiato
     const frasi = [];
@@ -54,7 +63,7 @@ export async function api(r) {
   }
   if (metodo === 'DELETE') {
     const via = await env.DB.prepare(`DELETE FROM gestori WHERE email = ?1 AND ${RESTA_UN_ALTRO}`).bind(email).run();
-    if (!cambiate(via)) return errore(NESSUNO, 422);
+    if (!cambiate(via)) return rifiuto(env, email);
     await env.DB.prepare('DELETE FROM sessioni WHERE email = ?').bind(email).run();
     await r.registra({ cosa: 'utenti', rif: email, frase: email === gestore.email ? `Tolto ${email} (si è tolto da solo)` : `Tolto ${email}`, prima: u });
     return json({ ok: true, uscito: email === gestore.email });

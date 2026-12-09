@@ -36,15 +36,19 @@ async function fotoSezioni(env) {
   }
 }
 
-/** Il contesto delle pagine con i dati del database, e un ritocco dell'HTML finito (per pagina). */
+/**
+ * Il contesto delle pagine con i dati del database, un ritocco dell'HTML finito (per pagina) e `vai(percorso)`: dove
+ * porta l'indirizzo di una pagina che non c'è più (o null: allora «non trovata»).
+ */
 export function applica(contesto, dati) {
   const c = structuredClone(contesto);
-  const ritocchi = [];
+  const ritocchi = [], vie = [];
   // (prima il sito: azienda, orari, testi; poi le sezioni (foto, sezioni nascoste), sui testi già cambiati; poi il
   // configuratore; per ultimo il catalogo, che usa i testi già cambiati)
   for (const f of [applicaSito, applicaSezioni, applicaConfiguratore, applicaCatalogo]) {
     const x = f(c, dati);
     if (typeof x?.ritocca === 'function') ritocchi.push(x.ritocca);
+    if (typeof x?.vai === 'function') vie.push(x.vai);
   }
-  return { contesto: c, ritocca: (percorso, html) => ritocchi.reduce((h, f) => f(percorso, h), html) };
+  return { contesto: c, ritocca: (percorso, html) => ritocchi.reduce((h, f) => f(percorso, h), html), vai: (percorso) => vie.reduce((v, f) => v || f(percorso), null) };
 }

@@ -32,7 +32,7 @@ import contesto from '../generato/contesto.json';
 import { catalogoDiPartenza, collezioneDalCatalogo, indiceFoto, indirizzoProdotto, FOTO_CARICATA, ID } from '../../src/catalogo.mjs';
 import { json, errore, nonTrovato, corpoJson, testo, centesimi, slug, impostazione, scriviImpostazione } from './base.mjs';
 import { paginaDinamica, pagineInMappa } from '../pagine.mjs';
-import { VETRINA, VETRINA_MASSIMO, vetrinaDiPartenza } from './applica-catalogo.mjs';
+import { VETRINA, VETRINA_MASSIMO, TOLTI, vetrinaInVigore } from './applica-catalogo.mjs';
 
 const ARCHIVIO = contesto.sito?.foto?.collezione || { cartella: '/foto/collezione/', indice: {}, versioni: {} };
 const SEMINATI = 'catalogo.seminati';
@@ -103,10 +103,10 @@ function archivioCon(foto) {
   return { ...ARCHIVIO, indice };
 }
 
-/** Che cosa il sito mostra: i prodotti e le categorie che hanno una pagina. */
+/** Che cosa il sito mostra: i prodotti e le categorie che hanno una pagina (`ordine`: i prodotti, in ordine). */
 function sulSito(dati) {
   const col = collezioneDalCatalogo(contesto.testi?.collezione || {}, { categorie: dati.categorie, prodotti: dati.prodotti }, archivioCon(dati.foto));
-  return { prodotti: new Set(col.prodotti.map((p) => p.id)), categorie: new Set(col.lookbook.tipi.map((t) => t.id)) };
+  return { prodotti: new Set(col.prodotti.map((p) => p.id)), categorie: new Set(col.lookbook.tipi.map((t) => t.id)), ordine: col.prodotti.map((p) => p.id) };
 }
 
 /** L'indirizzo di una foto (statica o caricata) alla larghezza più vicina a `voglio`, o ''. */
@@ -292,14 +292,26 @@ export async function api(r) {
   return errore('Non trovato.', 404);
 }
 
+/**
+ * Il riquadro della pagina iniziale che porta a una categoria (1, 2 o 3, come in Pagine del sito → Pagina iniziale → La
+ * collezione), o 0. Togliendo o nascondendo la categoria il backoffice lo dice: il riquadro resta, e porta a tutta la
+ * collezione (revisione del 2026-12-09). Con la sezione nascosta non si vede, e non serve dirlo.
+ */
+function riquadriDelleCategorie(nascoste) {
+  if (Array.isArray(nascoste) && nascoste.includes('home:collezione')) return new Map();
+  const riquadri = contesto.testiHome?.categorie?.riquadri || [];
+  return new Map(riquadri.map((x, i) => [/^\/collezione\/([a-z0-9-]+)\/$/.exec(x?.href || '')?.[1], i + 1]).filter(([id]) => id));
+}
+
 async function tutto({ env }) {
   const dati = await carica(env);
   const sito = sulSito(dati);
   const quanti = (c) => dati.prodotti.filter((p) => p.categoria === c).length;
+  const riquadri = riquadriDelleCategorie(await impostazione(env, 'sezioni.nascoste', []));
   return json({
     ok: true,
     fotoAttive: Boolean(env.FOTO),
-    categorie: dati.categorie.map((c) => ({ ...c, prodotti: quanti(c.id), sulSito: sito.categorie.has(c.id), indirizzo: `/collezione/${c.id}/` })),
+    categorie: dati.categorie.map((c) => ({ ...c, prodotti: quanti(c.id), sulSito: sito.categorie.has(c.id), indirizzo: `/collezione/${c.id}/`, riquadro: riquadri.get(c.id) || 0 })),
     prodotti: dati.prodotti.map((p) => ({
       id: p.id, titolo: p.titolo, categoria: p.categoria, visibile: p.visibile, ordine: p.ordine, prezzo: p.prezzo, grande: p.grande,
       foto: p.foto.length, miniatura: p.foto.map((f) => indirizzoFoto(f, dati.foto, 200)).find(Boolean) || '',
@@ -376,9 +388,24 @@ async function togliProdotto(r, id) {
   await env.DB.prepare('DELETE FROM prodotti WHERE id = ?').bind(id).run();
   await pulisciFoto(env, prodotto.foto);
   await togliDallaVetrina(r, [id]);
+  await segnaTolti(env, { prodotti: [[id, prodotto.categoria]] });
   await r.registra({ cosa: 'prodotto', rif: id, frase: `Prodotto tolto: ${virgolette(prodotto.titolo)}`, prima: prodotto });
   await r.tocca();
   return json({ ok: true });
+}
+
+/**
+ * Le categorie e i prodotti tolti, segnati per le loro pagine di prima: rimandano alla collezione (o alla categoria del
+ * prodotto) invece di «non trovata» (revisione del 2026-12-09: sono indirizzi che Google e i clienti hanno già).
+ * `categorie`: [id]; `prodotti`: [[id, categoria]]. Vedi applica-catalogo.mjs, vai.
+ */
+async function segnaTolti(env, { categorie = [], prodotti = [] }) {
+  const t = await impostazione(env, TOLTI, null);
+  const c = new Set(Array.isArray(t?.categorie) ? t.categorie : []);
+  const p = t?.prodotti && typeof t.prodotti === 'object' ? { ...t.prodotti } : {};
+  for (const id of categorie) c.add(id);
+  for (const [id, cat] of prodotti) p[id] = cat;
+  await scriviImpostazione(env, TOLTI, { categorie: [...c], prodotti: p }, 'sito');
 }
 
 /** L'ordine di prodotti o categorie: { ids } nell'ordine voluto (di solito quelli di una categoria). */
@@ -545,6 +572,7 @@ async function togliCategoria(r, id) {
     ]);
     await pulisciFoto(env, dentro.flatMap((p) => leggi(p.foto) || []));
     await togliDallaVetrina(r, dentro.map((p) => p.id));
+    await segnaTolti(env, { prodotti: dentro.map((p) => [p.id, id]) });
     // (nel registro: tolta lei e tolti loro, i loro titoli sono nel «prima»)
     frase += ` con ${dentro.length === 1 ? 'il suo prodotto' : `i suoi ${dentro.length} prodotti`}`;
     tolti = dentro.length;
@@ -561,6 +589,7 @@ async function togliCategoria(r, id) {
     }
     await env.DB.prepare('DELETE FROM categorie WHERE id = ?').bind(id).run();
   }
+  await segnaTolti(env, { categorie: [id] });
   await r.registra({ cosa: 'categoria', rif: id, frase, prima: { ...normaCategoria(riga), prodotti: dentro.map((p) => p.titolo) }, dopo });
   await r.tocca();
   return json({ ok: true, tolti });
@@ -607,29 +636,35 @@ async function fotoDelSito(r, id) {
 // ------------------------------------------------------------------ pagina iniziale: i prodotti di «La collezione»
 
 /**
- * I prodotti della pagina iniziale: quelli scelti qui o, finché non si è scelto niente, quelli dei dodici look di
- * partenza (contenuti/it/home.json, vetrina.look). Solo quelli che ci sono ancora; i nascosti restano nell'elenco
- * (tornano quando li si riaccende) ma sul sito non si vedono.
+ * I prodotti della pagina iniziale, come li mostra il sito (vetrinaInVigore, applica-catalogo.mjs): quelli scelti qui
+ * finché almeno uno è sul sito, se no quelli dei dodici look di partenza (contenuti/it/home.json, vetrina.look), se no i
+ * primi della collezione. I nascosti scelti restano nell'elenco (tornano quando li si riaccende) ma sul sito non si
+ * vedono. → { ids, ripiego } (ripiego: nessuno dei prodotti scelti è sul sito).
  */
-async function idsVetrina(env, dati) {
-  const salvata = await impostazione(env, VETRINA, null);
-  const ci = new Set(dati.prodotti.map((p) => p.id));
-  const ids = Array.isArray(salvata?.prodotti) ? salvata.prodotti : vetrinaDiPartenza(contesto.testiHome?.vetrina?.look, dati.prodotti);
-  return ids.filter((x) => ci.has(x));
+async function vetrinaOra(env, dati, sito = sulSito(dati)) {
+  const scelta = await impostazione(env, VETRINA, null);
+  return vetrinaInVigore({ scelta, prodotti: dati.prodotti, sulSito: sito.ordine, partenza: contesto.testiHome?.vetrina?.look, quanti: contesto.testiHome?.vetrina?.quanti || VETRINA_MASSIMO });
 }
+const idsVetrina = async (env, dati, sito) => (await vetrinaOra(env, dati, sito)).ids;
 
-/** I prodotti tolti escono anche dalla pagina iniziale scelta (un prodotto nuovo con lo stesso nome non ci rientra da sé). */
+/**
+ * I prodotti tolti escono anche dalla pagina iniziale scelta (un prodotto nuovo con lo stesso nome non ci rientra da sé).
+ * Se non ne resta nessuno, la scelta si cancella: si torna ai look di partenza, sul sito e nel backoffice (revisione del
+ * 2026-12-09: salvata vuota, il backoffice diceva «Nessun prodotto» e il sito mostrava quelli di partenza).
+ */
 async function togliDallaVetrina(r, ids) {
   const v = await impostazione(r.env, VETRINA, null);
   if (!Array.isArray(v?.prodotti)) return;
   const resto = v.prodotti.filter((x) => !ids.includes(x));
-  if (resto.length !== v.prodotti.length) await scriviImpostazione(r.env, VETRINA, { prodotti: resto }, r.gestore?.email || '');
+  if (resto.length === v.prodotti.length) return;
+  if (resto.length) await scriviImpostazione(r.env, VETRINA, { prodotti: resto }, r.gestore?.email || '');
+  else await r.env.DB.prepare('DELETE FROM impostazioni WHERE chiave = ?').bind(VETRINA).run();
 }
 
 async function vetrina({ env }) {
   const dati = await carica(env);
   const sito = sulSito(dati);
-  const ids = await idsVetrina(env, dati);
+  const { ids, ripiego } = await vetrinaOra(env, dati, sito);
   const posto = new Map(dati.categorie.map((c) => [c.id, c.ordine]));
   const nomeC = new Map(dati.categorie.map((c) => [c.id, c.nome]));
   const per = new Map(dati.prodotti.map((p) => [p.id, p]));
@@ -641,7 +676,7 @@ async function vetrina({ env }) {
   // (da aggiungere: i prodotti sul sito non ancora scelti, nell'ordine della collezione)
   const altri = dati.prodotti.filter((p) => sito.prodotti.has(p.id) && !ids.includes(p.id))
     .sort((a, b) => ((posto.get(a.categoria) ?? 0) - (posto.get(b.categoria) ?? 0)) || (a.ordine - b.ordine));
-  return json({ ok: true, massimo: VETRINA_MASSIMO, scelti: ids.map((x) => voce(per.get(x))), altri: altri.map(voce) });
+  return json({ ok: true, massimo: VETRINA_MASSIMO, scelti: ids.map((x) => voce(per.get(x))), altri: altri.map(voce), ripiego });
 }
 
 async function salvaVetrina(r) {
@@ -654,11 +689,13 @@ async function salvaVetrina(r) {
   const dati = await carica(env);
   const per = new Map(dati.prodotti.map((p) => [p.id, p]));
   if (ids.some((x) => !per.has(x))) return errore('La lista è cambiata nel frattempo: ricarica la pagina.', 409);
-  const prima = await idsVetrina(env, dati);
-  if (ids.join('|') === prima.join('|')) return json({ ok: true, prodotti: ids, cambiato: false });
-  // (si aggiunge solo un prodotto che è sul sito; uno nascosto che c'era già resta, e torna quando lo si riaccende)
   const sito = sulSito(dati);
-  if (ids.some((x) => !prima.includes(x) && !sito.prodotti.has(x))) return errore('Questo prodotto non è sul sito: prima accendilo.', 422);
+  const prima = await idsVetrina(env, dati, sito);
+  if (ids.join('|') === prima.join('|')) return json({ ok: true, prodotti: ids, cambiato: false });
+  // (si aggiunge solo un prodotto che è sul sito; uno nascosto che c'era già resta, e torna quando lo si riaccende;
+  // `rimetti`: quello appena tolto con la «×», che «Annulla» rimette anche se è nascosto)
+  const rimetti = testo(corpo?.rimetti, 80);
+  if (ids.some((x) => !prima.includes(x) && !sito.prodotti.has(x) && x !== rimetti)) return errore('Questo prodotto non è sul sito: prima accendilo.', 422);
   await scriviImpostazione(env, VETRINA, { prodotti: ids }, r.gestore?.email || '');
   const titolo = (x) => per.get(x)?.titolo || x;
   const entrati = ids.filter((x) => !prima.includes(x)), usciti = prima.filter((x) => !ids.includes(x));
