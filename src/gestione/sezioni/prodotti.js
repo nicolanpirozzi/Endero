@@ -8,7 +8,7 @@
 // Le foto si ritagliano e si comprimono qui, nel browser (canvas): in verticale come le altre della collezione (2:3),
 // in tre larghezze come le foto di oggi, in AVIF dove il browser lo sa fare e sempre in WebP (o JPEG, dove il WebP non
 // c'è). Al Worker arrivano solo i file pronti.
-import { h, api, attesa, testa, tasto, pillola, vuoto, filtri, cercatore, modulo, finestra, conferma, avviso, errore, interruttore, euro, metti, icona, salvato } from '../kit.js';
+import { h, api, attesa, testa, tasto, pillola, vuoto, filtri, cercatore, modulo, finestra, conferma, avviso, errore, interruttore, euro, metti, icona, salvato, lasciare } from '../kit.js';
 import { ICONE } from './icone.js';
 import { NIENTE, lascia, rigaLunga } from './comune.js';
 
@@ -178,7 +178,7 @@ function nuovoProdotto(dati, vai) {
 async function schermataProdotto(dove, id, { segnale, vai }) {
   const corpo = h('div');
   dove.append(corpo);
-  let d = null, occupato = false, testata = null, dati = null;
+  let d = null, occupato = false, testata = null, sezioneFoto = null, sezioneDati = null, dati = null;
 
   async function carica() {
     try {
@@ -191,11 +191,27 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
   }
   function disegna() {
     testata = intestazione();
+    sezioneFoto = schedaFoto();
+    sezioneDati = schedaDati();
     metti(corpo,
       testata,
-      schedaFoto(),
-      schedaDati(),
+      sezioneFoto,
+      sezioneDati,
       h('div', { class: 'c-fondo' }, tasto('Togli il prodotto', togli, { tipo: 'chiaro' })));
+  }
+  // Dopo «Accendi» e dopo un'operazione sulle foto non si rifà tutta la schermata: si rilegge il prodotto e si rifanno
+  // solo la testa e la scheda Foto. Il modulo Dati resta con ciò che c'è scritto, e con la sua domanda prima di uscire
+  // (prima una foto aggiunta cancellava in silenzio il titolo scritto; revisione del 2026-12-09).
+  async function rileggi() {
+    d = await attesa(sezioneFoto, api(`catalogo/prodotti/${enc(id)}`, { segnale }));
+    const t = intestazione(), f = schedaFoto();
+    testata.replaceWith(t);
+    sezioneFoto.replaceWith(f);
+    testata = t;
+    sezioneFoto = f;
+  }
+  async function aggiorna() {
+    try { await rileggi(); } catch (e) { if (e?.stato === 404) await carica(); else errore(e); }
   }
   // la testa: sul sito («Vedi la pagina»), spento con la foto («Pronto?» e il tasto per accenderlo), o perché non c'è
   function intestazione() {
@@ -213,13 +229,26 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
     try {
       await api(`catalogo/prodotti/${enc(id)}`, { metodo: 'PATCH', corpo: { visibile: true } });
       avviso('Sul sito');
-      d = await api(`catalogo/prodotti/${enc(id)}`, { segnale });
-      const nuova = intestazione();
-      testata.replaceWith(nuova);
-      testata = nuova;
-      const i = dati?.caselle.get('visibile')?.casella;
-      if (i) i.checked = d.prodotto.visibile;
+      await rileggi();
+      rifaiDati();
     } catch (err) { b.disabled = false; errore(err); }
+  }
+  // L'interruttore «Sul sito» dei Dati segue «Accendi». Cambiato da qui, «Uscire senza salvare?» lo confronterebbe con
+  // com'era prima e chiederebbe anche con tutto salvato: il modulo si rifà con i valori salvati e dentro si rimette ciò
+  // che si stava scrivendo (che così resta «da salvare»).
+  function rifaiDati() {
+    const prima = dati, n = schedaDati();
+    let scritto = false;
+    for (const [nome, { casella }] of prima.caselle) {
+      const x = dati.caselle.get(nome)?.casella;
+      const k = casella.type === 'checkbox' ? 'checked' : 'value';
+      if (!x || nome === 'visibile' || x[k] === casella[k]) continue;
+      x[k] = casella[k];
+      scritto = true;
+    }
+    sezioneDati.replaceWith(n);
+    sezioneDati = n;
+    if (scritto) dati.el.dispatchEvent(new Event('input'));
   }
 
   // ---- foto
@@ -250,8 +279,8 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
     const nomi = d.foto.map((f) => f.nome);
     [nomi[i], nomi[i + verso]] = [nomi[i + verso], nomi[i]];
     try { await api(`catalogo/prodotti/${enc(id)}/foto/ordine`, { corpo: { foto: nomi } }); avviso(i + verso === 0 ? 'Nuova foto del lookbook' : 'Spostata'); } catch (e) { errore(e); }
+    await aggiorna();
     occupato = false;
-    await carica();
   }
   async function togliFoto(f, i) {
     if (occupato) return;
@@ -259,8 +288,8 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
     if (!(await conferma(`Togliere la foto ${i + 1}?`, { si: 'Togli', dettaglio: ultima ? 'È l\'unica: il prodotto esce dal sito finché non ne aggiungi un\'altra.' : '' }))) return;
     occupato = true;
     try { await api(`catalogo/prodotti/${enc(id)}/foto/${enc(f.nome)}`, { metodo: 'DELETE' }); avviso('Foto tolta'); } catch (e) { errore(e); }
+    await aggiorna();
     occupato = false;
-    await carica();
   }
   async function preparaFoto(file) {
     if ((file.type && !/^image\//.test(file.type)) || /svg/.test(file.type)) { avviso('Questa non è una foto.', 'errore'); return; }
@@ -279,7 +308,7 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
       const pronta = await comprimi(img, taglio);
       const r = await api(`catalogo/prodotti/${enc(id)}/foto`, { corpo: pronta });
       return r;
-    }, () => { avviso('Foto aggiunta'); carica(); });
+    }, () => { avviso('Foto aggiunta'); aggiorna(); });
   }
 
   // ---- dati
@@ -302,7 +331,8 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
           throw lascia();
         }
         const r = await api(`catalogo/prodotti/${enc(id)}`, { metodo: 'PATCH', corpo: v });
-        if (r?.cambiato === false) { avviso(NIENTE); throw lascia(); }
+        // (niente da salvare anche con uno spazio in più: il modulo com'è ora vale come salvato, uscendo non si chiede)
+        if (r?.cambiato === false) { m.salvato(); avviso(NIENTE); throw lascia(); }
         await carica();
       },
     });
@@ -429,7 +459,8 @@ function tela(fonte, sx, sy, sw, sh, w) {
   const c = document.createElement('canvas');
   c.width = w; c.height = Math.round(w / FORMA);
   const g = c.getContext('2d', { alpha: false });
-  // (sotto, il fondo chiaro del sito: senza, le parti trasparenti di un PNG diventano nere)
+  // (sotto, il fondo chiaro del sito: senza, le parti trasparenti di un PNG diventano nere; è lo stesso --carta che si
+  // vede sotto la foto nella finestra del ritaglio, .c-ritaglio in catalogo.css)
   g.fillStyle = '#faf9f7';
   g.fillRect(0, 0, c.width, c.height);
   g.imageSmoothingEnabled = true;
@@ -540,14 +571,15 @@ async function schermataCategorie(dove, { segnale }) {
       { nome: 'meta', etichetta: 'Descrizione per Google', tipo: 'area', max: 160, righe: 3, aiuto: 'Tra 70 e 160 caratteri. Vuota: la scriviamo noi dal titolo.' },
       { nome: 'visibile', etichetta: 'Sul sito', tipo: 'interruttore' },
     ], c, {
-      tastiExtra: [tasto('Togli', () => { f.chiudi(); togli(c); }, { tipo: 'chiaro' })],
+      // (con qualcosa di scritto, prima la stessa domanda della X)
+      tastiExtra: [tasto('Togli', async () => { if (!(await lasciare(f.dialogo))) return; f.chiudi(); togli(c); }, { tipo: 'chiaro' })],
       salva: async (v) => {
         if (c.visibile && !v.visibile && c.sulSito && !(await nascondere(c.nome, sulSitoIn(c)))) {
           m.caselle.get('visibile').casella.checked = true;
           throw lascia();
         }
         const r = await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'PATCH', corpo: v });
-        if (r?.cambiato === false) { avviso(NIENTE); throw lascia(); }
+        if (r?.cambiato === false) { m.salvato(); avviso(NIENTE); throw lascia(); }
         f.chiudi();
         await carica();
       },

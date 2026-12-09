@@ -202,13 +202,16 @@ function campiCategoria(corpo, tutti = false) {
   return { valori: v };
 }
 
-/** Le parole di una modifica per il registro: «prezzo — → 85 €; nascosto». */
-function cambiamenti(prima, dopo, nomi) {
+/**
+ * Le parole di una modifica per il registro: «prezzo — → 85 €; nascosto». `nascosto`: la parola quando esce dal sito
+ * («nascosta» per una categoria).
+ */
+function cambiamenti(prima, dopo, nomi, nascosto = 'nascosto') {
   const frasi = [];
   for (const [k, v] of Object.entries(dopo)) {
     const p = prima[k];
     if (JSON.stringify(p) === JSON.stringify(v)) continue;
-    if (k === 'visibile') frasi.push(v ? 'di nuovo sul sito' : 'nascosto');
+    if (k === 'visibile') frasi.push(v ? 'di nuovo sul sito' : nascosto);
     else if (k === 'grande') frasi.push(v ? 'foto grande nel lookbook' : 'foto normale nel lookbook');
     else if (k === 'prezzo') frasi.push(`prezzo ${euroFrase(p)} → ${euroFrase(v)}`);
     else if (k === 'categoria') frasi.push(`categoria ${nomi(p)} → ${nomi(v)}`);
@@ -541,7 +544,7 @@ async function cambiaCategoria(r, id) {
   const n = { ...c, ...dopo };
   await env.DB.prepare("UPDATE categorie SET nome = ?2, titolo = ?3, descrizione = ?4, meta = ?5, visibile = ?6, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1")
     .bind(id, n.nome, n.titolo, n.descrizione, n.meta, n.visibile ? 1 : 0).run();
-  await r.registra({ cosa: 'categoria', rif: id, frase: `Categoria ${virgolette(c.nome)}: ${cambiamenti(prima, dopo, (x) => x).join('; ')}`, prima, dopo });
+  await r.registra({ cosa: 'categoria', rif: id, frase: `Categoria ${virgolette(c.nome)}: ${cambiamenti(prima, dopo, (x) => x, 'nascosta').join('; ')}`, prima, dopo });
   await r.tocca();
   return json({ ok: true, id, cambiato: true });
 }

@@ -352,7 +352,10 @@
   aspect-ratio: 2 / 3;
   overflow: hidden;
   border-radius: 12px;
-  background: var(--blu-notte);
+  /* sotto la foto lo stesso fondo chiaro con cui si salva (tela() in prodotti.js): le parti trasparenti di un PNG si
+     vedono come usciranno; il filo intorno tiene il bordo della cornice su una finestra bianca */
+  background: var(--carta);
+  box-shadow: 0 0 0 1px var(--blu-filo);
   cursor: grab;
   touch-action: none;
   user-select: none;
