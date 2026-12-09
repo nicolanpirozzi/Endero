@@ -80,7 +80,8 @@ export function ritaglia(img, url, invia, fatto, { passi, zoomMassimo = 3, descr
     if (!presa || e.pointerId !== presa.id) return;
     presa = null;
     quadro.classList.remove('c-ritaglio--presa');
-    if (trascinato) lasciato = performance.now();
+    // solo il mouse manda un clic dopo un trascinamento: con il dito il tocco dopo è già quello vero (riprova del 2026-12-09)
+    if (trascinato && e.pointerType === 'mouse') lasciato = performance.now();
     trascinato = false;
   };
   quadro.addEventListener('pointerup', lascia);

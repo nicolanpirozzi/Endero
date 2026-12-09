@@ -232,9 +232,15 @@ export async function attesa(dove, lavoro, frase = 'Un attimo…') {
 let zonaAvvisi = null;
 /** Un avviso breve in basso («Salvato»), che se ne va da solo. `tipo`: 'ok' o 'errore'. */
 export function avviso(frase, tipo = 'ok') {
-  if (!zonaAvvisi) { zonaAvvisi = h('div', { class: 'g-avvisi', 'aria-live': 'polite' }); document.body.append(zonaAvvisi); }
+  if (!zonaAvvisi) { zonaAvvisi = h('div', { class: 'g-avvisi', 'aria-live': 'polite', popover: 'manual' }); document.body.append(zonaAvvisi); }
   const a = h('div', { class: `g-avviso g-avviso--${tipo}`, role: tipo === 'errore' ? 'alert' : 'status', dataset: { quando: String(Date.now()) } }, frase);
   zonaAvvisi.append(a);
+  // sopra le finestre aperte: una finestra sta nel livello in cima della pagina, e sul telefono copriva l'avviso (che
+  // spariva senza essere visto: riprova del 2026-12-09). Rimesso in cima a ogni avviso, sopra l'ultima finestra aperta;
+  // dove il browser non conosce i popover resta com'era
+  if (typeof zonaAvvisi.showPopover === 'function') {
+    try { if (zonaAvvisi.matches(':popover-open')) zonaAvvisi.hidePopover(); zonaAvvisi.showPopover(); } catch { /* com'era */ }
+  }
   setTimeout(() => { a.classList.add('g-avviso--via'); setTimeout(() => a.remove(), 300); }, tipo === 'errore' ? 5000 : 2200);
 }
 /**
@@ -405,6 +411,7 @@ document.addEventListener('click', (e) => {
  * Una domanda prima di un'azione che non si annulla («Eliminare questo prodotto?»). Risolve vero se si conferma.
  * `si`: la scritta del tasto (rosso se `pericolo`). Indietro o Esc: come «no».
  */
+/** (`no: null`: un tasto solo, per una spiegazione: «Ho capito».) */
 export function conferma(domanda, { si = 'Sì', no = 'Annulla', pericolo = true, dettaglio = '' } = {}) {
   return new Promise((fatto) => {
     const d = h('dialog', { class: 'g-dialogo' },
@@ -412,7 +419,7 @@ export function conferma(domanda, { si = 'Sì', no = 'Annulla', pericolo = true,
         h('p', { class: 'g-dialogo__domanda' }, domanda),
         dettaglio && h('p', { class: 'g-dialogo__dettaglio' }, dettaglio),
         h('div', { class: 'g-dialogo__tasti' },
-          h('button', { class: 'g-tasto g-tasto--chiaro', value: 'no' }, no),
+          no === null ? null : h('button', { class: 'g-tasto g-tasto--chiaro', value: 'no' }, no),
           h('button', { class: `g-tasto ${pericolo ? 'g-tasto--pericolo' : ''}`, value: 'si' }, si))));
     apri(d, { fuori: false, quandoChiude: () => fatto(d.returnValue === 'si') });
   });

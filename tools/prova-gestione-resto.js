@@ -393,6 +393,7 @@ const titoli = (page) => page.$$eval('.c-riga .g-elenco__titolo', (x) => x.map((
     controlla(`sito: la pagina di B nella categoria tolta rimanda alla collezione (${nuovoB})`, await rimanda(page, nuovoB, '/collezione/'));
     controlla(`sito: i vecchi indirizzi di B e C rimandano alla loro categoria di prima (${indB}, ${indC})`, await rimanda(page, indB, `/collezione/${catB}/`) && await rimanda(page, indC, `/collezione/${catC}/`));
     controlla('sito: un prodotto mai esistito resta «non trovata»', (await sito(page, `/collezione/${catB}/mai-esistito-xyz/`)).stato === 404);
+    controlla('sito: un indirizzo inventato sotto la categoria tolta resta «non trovata» (riprova del 2026-12-09)', (await sito(page, `/collezione/${cat}/mai-esistito-xyz/`)).stato === 404);
     const mp = await mappa(page);
     controlla(`mappa del sito: senza la categoria e i prodotti tolti (${mp.length} indirizzi)`, mp.length > 10 && mp.includes('/collezione/') && ![`/collezione/${cat}/`, nuovoB, indB, indC].some((x) => mp.includes(x)));
     const collezioneHtml = (await sito(page, '/collezione/')).html;
@@ -533,9 +534,21 @@ const titoli = (page) => page.$$eval('.c-riga .g-elenco__titolo', (x) => x.map((
       await page.locator('dialog.g-finestra[open]').getByRole('button', { name: 'Togli', exact: true }).click();
     };
     const chiudi = async () => { await page.click('dialog.g-finestra[open] .g-x').catch(() => {}); await page.waitForSelector('dialog.g-finestra[open]', { state: 'detached' }).catch(() => {}); };
+    // la spiegazione in una finestra con un tasto solo, «Ho capito», sopra tutto (riprova del 2026-12-09: un avviso in
+    // basso restava dietro la finestra sul telefono); vero se c'era con quella frase, poi la chiude
+    const spiegazione = async (re) => {
+      const d = await page.waitForSelector('dialog.g-dialogo[open]', { timeout: 8000 }).catch(() => null);
+      if (!d) return false;
+      const testo = await d.textContent();
+      const tasti = await d.$$eval('button', (b) => b.map((x) => x.textContent.trim()));
+      const sopra = await d.evaluate((el) => { const r = el.querySelector('button').getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
+      await d.$eval('button', (b) => b.click());
+      await page.waitForSelector('dialog.g-dialogo[open]', { state: 'detached' }).catch(() => {});
+      return re.test(testo) && tasti.length === 1 && tasti[0] === 'Ho capito' && sopra;
+    };
     controlla('all\'inizio l\'altra persona non è mai entrata', !(await api('GET', 'utenti')).json.utenti.find((u) => u.email === SECONDO)?.ultimo_accesso);
     await togliMe();
-    controlla('togliersi con l\'altra mai entrata: «Prima un\'altra persona deve entrare qui almeno una volta…», senza conferma', Boolean(await aspettaAvviso(page, MAI)) && !(await page.$('.g-dialogo[open]')));
+    controlla('togliersi con l\'altra mai entrata: «Prima un\'altra persona deve entrare qui almeno una volta…» con «Ho capito», in vista sopra la finestra', await spiegazione(MAI));
     await chiudi();
     r = await api('DELETE', `utenti/${EMAIL}`);
     let rr2 = await api('PATCH', `utenti/${EMAIL}`, { data: { attivo: false } });
@@ -563,7 +576,7 @@ const titoli = (page) => page.$$eval('.c-riga .g-elenco__titolo', (x) => x.map((
     await page.locator('.g-elenco__voce', { hasText: SECONDO }).locator('.g-scritta-interruttore > span').click();
     await aspettaAvviso(page, /Non può più entrare/);
     await togliMe();
-    controlla('con l\'altra spenta e la terza mai entrata: di nuovo «Prima un\'altra persona deve entrare…»', Boolean(await aspettaAvviso(page, MAI)) && !(await page.$('.g-dialogo[open]')));
+    controlla('con l\'altra spenta e la terza mai entrata: di nuovo «Prima un\'altra persona deve entrare…»', await spiegazione(MAI));
     await chiudi();
     r = await api('DELETE', `utenti/${EMAIL}`);
     controlla(`Worker: rifiutato anche qui (${r.stato})`, r.stato === 422 && MAI.test(r.json.errore));
@@ -571,7 +584,7 @@ const titoli = (page) => page.$$eval('.c-riga .g-elenco__titolo', (x) => x.map((
     await page.locator('.g-elenco__voce', { hasText: TERZA }).locator('.g-scritta-interruttore > span').click();
     await aspettaAvviso(page, /Non può più entrare/);
     await togliMe();
-    controlla('con le altre spente: «Deve restare almeno un\'altra persona che può entrare.», senza conferma', Boolean(await aspettaAvviso(page, NESSUNO)) && !(await page.$('.g-dialogo[open]')));
+    controlla('con le altre spente: «Deve restare almeno un\'altra persona che può entrare.» con «Ho capito»', await spiegazione(NESSUNO));
     await chiudi();
     r = await api('DELETE', `utenti/${EMAIL}`);
     rr2 = await api('PATCH', `utenti/${EMAIL}`, { data: { attivo: false } });
@@ -733,6 +746,31 @@ const titoli = (page) => page.$$eval('.c-riga .g-elenco__titolo', (x) => x.map((
     if (sopravvive === EMAIL) { await api('POST', 'utenti', { data: { email: SECONDO, nome: 'Secondo' } }); await entraSecondo(page2); }
     else { await api2('POST', 'utenti', { data: { email: EMAIL, nome: 'Prova' } }); await entra(page); }
     await secondo.close();
+    // un avviso mentre una finestra è aperta: in vista sopra la finestra (riprova del 2026-12-09: sul telefono restava
+    // dietro, e spariva senza essere visto). Un salvataggio che non riesce, con la frase in basso
+    await page.goto(`${BASE}/gestione/#/utenti`);
+    await page.waitForSelector('.g-riga-utente');
+    await page.locator('.g-riga-utente button.g-elenco__tocca:has(.g-pillola)').tap();
+    await page.waitForSelector('dialog.g-finestra[open] .g-modulo');
+    await page.route('**/gestione/api/utenti/**', (rt) => (rt.request().method() === 'PATCH'
+      ? rt.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, errore: 'Avviso di prova sopra la finestra.' }) })
+      : rt.continue()));
+    await page.locator('dialog.g-finestra[open] .g-campo', { hasText: 'Nome' }).locator('input').fill('Prova avviso');
+    await page.locator('dialog.g-finestra[open] button[type=submit]').tap();
+    await aspetta(() => page.$('.g-avviso--errore'), 6000);
+    await foto(page, 'telefono-avviso-sopra-finestra');
+    const inCima = await page.evaluate(() => {
+      const z = document.querySelector('.g-avvisi');
+      const a = [...document.querySelectorAll('.g-avviso--errore')].pop();
+      if (!z || !a || !document.querySelector('dialog.g-finestra[open]')) return false;
+      const r = a.getBoundingClientRect();
+      return z.matches(':popover-open') && r.bottom <= innerHeight && r.top >= 0 && /Avviso di prova sopra la finestra/.test(a.textContent);
+    });
+    controlla('telefono: un avviso con la finestra aperta sta sopra la finestra, in vista', inCima);
+    await page.unroute('**/gestione/api/utenti/**');
+    await page.click('dialog.g-finestra[open] .g-x');
+    await page.waitForSelector('dialog.g-dialogo[open]', { timeout: 3000 }).then(() => page.click('dialog.g-dialogo[open] button[value=si]')).catch(() => {});
+    await page.waitForSelector('dialog.g-finestra[open]', { state: 'detached' }).catch(() => {});
     // togliersi da soli con il dito: si esce subito
     await page.goto(`${BASE}/gestione/#/utenti`);
     await page.waitForSelector('.g-riga-utente');

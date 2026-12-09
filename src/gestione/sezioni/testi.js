@@ -190,7 +190,7 @@ function campoTesto(t, p) {
       ` Sul sito ora c'è: «${c.partenza || 'niente'}». Salva per rimettere il tuo, o torna al testo di partenza.`) : null,
     c.daConfermare ? h('p', { class: 'g-testo__nota g-testo__nota--giallo' }, h('strong', {}, 'Da confermare.'), ' Rileggilo e salva: così è confermato.') : null,
     t.facoltativo ? h('p', { class: 'g-testo__nota' }, 'Puoi lasciarlo vuoto: sul sito non si vede.') : null,
-    t.stretto ? h('p', { class: 'g-testo__nota' }, 'Sul telefono c\'è poco spazio accanto al logo: tienila corta.') : null,
+    t.stretto ? h('p', { class: 'g-testo__nota' }, 'Sul telefono c\'è poco spazio accanto al logo: tienila corta. Sui telefoni più piccoli una scritta più lunga di quella di partenza può finire con i puntini.') : null,
     t.ancheIn.length ? h('p', { class: 'g-testo__nota' }, `Si vede anche in: ${t.ancheIn.join(', ')}. Lì si cambia a parte.`) : null,
     t.tipo === 'google_titolo' && p.gruppo !== 'servizio' ? h('p', { class: 'g-testo__nota' }, 'Deve dire «Endero», ed essere diverso da quello delle altre pagine.') : null,
     t.tipo === 'google_descrizione' ? h('p', { class: 'g-testo__nota' }, 'Google la mostra sotto il titolo.') : null,

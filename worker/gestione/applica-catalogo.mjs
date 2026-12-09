@@ -91,7 +91,9 @@ export function applica(c, dati) {
     const pc = PAGINA_CATEGORIA.exec(percorso);
     if (pc) return toltaC(pc[1]) ? '/collezione/' : null;
     const p = PAGINA_PRODOTTO.exec(percorso);
-    if (!p || ciSonoP.has(p[2]) || !(toltoP(p[2]) || toltaC(p[1]))) return null;
+    // (solo i prodotti che c'erano davvero: un indirizzo inventato sotto una categoria tolta resta «non trovata», riprova
+    // del 2026-12-09)
+    if (!p || ciSonoP.has(p[2]) || !toltoP(p[2])) return null;
     return pagine.has(`/collezione/${p[1]}/`) ? `/collezione/${p[1]}/` : '/collezione/';
   };
   return {

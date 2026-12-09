@@ -80,7 +80,7 @@ async function parteNode() {
   console.log('\nil Worker in Node (SQLite, Stripe finto)');
   const { DatabaseSync } = require('node:sqlite');
   const m = await costruisci([
-    "export { api as ordini } from './worker/gestione/ordini.mjs';",
+    "export { api as ordini, avanzaOrdine } from './worker/gestione/ordini.mjs';",
     "export { api as richieste } from './worker/gestione/richieste.mjs';",
     "export { api as registro } from './worker/gestione/registro.mjs';",
     "export { registra } from './worker/gestione/base.mjs';",
@@ -276,6 +276,31 @@ async function parteNode() {
     const tastiere = Object.fromEntries((r.x.ordine?.modifica?.paesi || []).map((p) => [p.valore, p.tastiera]));
     controlla(`i Paesi con la tastiera del loro CAP (NL ${tastiere.NL}, IE ${tastiere.IE}, MT ${tastiere.MT}, DE ${tastiere.DE}, FR ${tastiere.FR})`,
       ['NL', 'IE', 'MT', 'LV', 'LT'].every((p) => tastiere[p] === 'text') && ['DE', 'FR', 'AT', 'ES'].every((p) => tastiere[p] === 'numeric'), JSON.stringify(tastiere));
+
+    // ------------------------------------------------ stato e spedizione da due schede (riprova del 2026-12-09: vinceva
+    // l'ultima che salvava, e il numero di spedizione dell'altra si perdeva senza avviso)
+    {
+      const vistoB = (await api('ordini', 'GET', 'E-2026-000011')).x.ordine;      // la scheda B, aperta per prima
+      const prB = { avanzamento: vistoB.avanzamento, tracciamento: vistoB.tracciamento, corriere: vistoB.corriere };
+      r = await api('ordini', 'PATCH', id11, { avanzamento: 'lavorazione', prima: prB });   // la A
+      controlla('stato da due schede: la A lo segna «In lavorazione»', r.stato === 200 && riga('E-2026-000011').avanzamento === 'lavorazione', JSON.stringify(r.x).slice(0, 200));
+      const vistoA = (await api('ordini', 'GET', 'E-2026-000011')).x.ordine;
+      r = await api('ordini', 'PATCH', id11, { corriere: 'GLS', tracciamento: 'NUMERO-DELLA-A', prima: { avanzamento: vistoA.avanzamento, tracciamento: vistoA.tracciamento, corriere: vistoA.corriere } });
+      controlla('… poi scrive corriere e numero: salvati', r.stato === 200 && riga('E-2026-000011').tracciamento === 'NUMERO-DELLA-A' && riga('E-2026-000011').corriere === 'GLS', JSON.stringify(r.x).slice(0, 200));
+      r = await api('ordini', 'PATCH', id11, { corriere: 'BRT', tracciamento: 'NUMERO-DELLA-B', prima: prB });
+      controlla(`… la B, aperta prima, scrive un altro numero: 409 «${r.x.errore}», resta quello della A`, r.stato === 409 && r.x.cambiato === true && r.x.errore === m.CAMBIATO
+        && riga('E-2026-000011').tracciamento === 'NUMERO-DELLA-A' && riga('E-2026-000011').corriere === 'GLS', JSON.stringify(r.x));
+      r = await api('ordini', 'PATCH', id11, { avanzamento: 'nuovo', prima: prB });
+      controlla('… la B lo rimette «Nuovo»: 409, resta «In lavorazione»', r.stato === 409 && riga('E-2026-000011').avanzamento === 'lavorazione', JSON.stringify(r.x));
+      // cambiato fra la lettura e la scrittura: la scrittura stessa non passa
+      const letta = riga('E-2026-000011');
+      db.prepare("UPDATE ordini SET tracciamento = 'CAMBIATO-NEL-MEZZO' WHERE numero = 'E-2026-000011'").run();
+      const rr2 = { env, metodo: 'PATCH', parti: [letta.id], url: new URL('http://x/'), gestore: { email: EMAIL }, registra: async () => {}, tocca: async () => {},
+        request: new Request('http://x/', { method: 'PATCH', body: JSON.stringify({ avanzamento: 'consegnato', prima: { avanzamento: 'lavorazione', tracciamento: 'NUMERO-DELLA-A', corriere: 'GLS' } }) }) };
+      const nel = await m.avanzaOrdine(rr2, letta);
+      controlla('… e se cambia fra la lettura e la scrittura: 409, niente sovrascritto', nel.status === 409 && riga('E-2026-000011').tracciamento === 'CAMBIATO-NEL-MEZZO' && riga('E-2026-000011').avanzamento === 'lavorazione');
+      db.prepare("UPDATE ordini SET tracciamento = '', corriere = '', avanzamento = 'nuovo' WHERE numero = 'E-2026-000011'").run();
+    }
 
     // ------------------------------------------------ cancellare con la conferma di prima: lo stato che diceva
     // (verifica del 2026-12-09: un ordine diventato pagato si cancellava con la conferma di uno «da pagare»)

@@ -89,8 +89,9 @@ export default {
       // L'elenco si rilegge: intanto un'altra persona può essere entrata, o essere stata tolta
       if (u.io) { try { tutti = (await api('utenti', { segnale })).utenti || tutti; } catch { /* l'elenco di prima */ } }
       const altri = tutti.filter((x) => !x.io && x.attivo);
-      if (u.io && !altri.length) { avviso(NESSUNO, 'errore'); return; }
-      if (u.io && !altri.some((x) => x.ultimo_accesso)) { avviso(MAI_ENTRATI, 'errore'); return; }
+      // (in una finestra con «Ho capito»: un avviso che passa si leggeva male, e sul telefono restava dietro la finestra)
+      if (u.io && !altri.length) { await conferma(NESSUNO, { si: 'Ho capito', no: null, pericolo: false }); return; }
+      if (u.io && !altri.some((x) => x.ultimo_accesso)) { await conferma(MAI_ENTRATI, { si: 'Ho capito', no: null, pericolo: false }); return; }
       if (!(await conferma(u.io ? 'Toglierti dal backoffice?' : `Togliere ${u.email}?`, { si: 'Togli', dettaglio: u.io ? restano(altri) : 'Non potrà più entrare.' }))) return;
       try {
         const r = await api(`utenti/${enc(u.email)}`, { metodo: 'DELETE' });

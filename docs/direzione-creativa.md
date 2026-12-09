@@ -806,15 +806,54 @@ Il polso diventa così una larghezza, come torace e braccio: il cliente scrive l
 - *Tutto si cambia e si cancella* (9 dicembre, dopo il primo accesso su endero.men: «ci sono alcune cose che non posso cancellare… Tutto quello che è presente sul sito può essere aggiornato, modificato e cancellato»). Ordini: si cancella ogni ordine, «Tutti, anche i pagati» (scartato: prova e mai pagati sì, pagati solo annullati), anche se informativa e condizioni dicono che gli ordini pagati si tengono 10 anni: da dirgli di parlarne con il consulente. Ordini e richieste si correggono: «Cliente, spedizione e misure» (camicie e prezzo restano quelli pagati; cambiate le misure, la taglia per il reparto si ricalcola). Sito: «Testi, foto e sezioni», cioè ogni sezione con i suoi testi e le sue foto, e la si può nascondere (restano fuori il film dell'apertura e la camicia 3D). Pubblicazione: «Subito su endero.men», dopo le prove e una verifica indipendente.
 - *Il «tanto altro»*, scelto fra le nostre proposte: numeri delle vendite, esporta in Excel, Promo e barra in cima, note interne su ordini e richieste, altri utenti (aggiungere e togliere le email che entrano), registro delle modifiche, testi delle pagine, domande frequenti, orari e chiusure. Non scelti: avviso sul telefono a ogni ordine, tessuti nuovi con la loro foto.
 
-**Come è fatto il backoffice.** Pagina in `src/gestione/`: `gestione.js` fa accesso, menu e barra in basso del telefono; `kit.js` i pezzi comuni (richieste all'API, finestre, conferme, «Uscire senza salvare?», rientro quando la sessione finisce); una sezione per file in `sezioni/`, elencate in `sezioni/index.js`. API nel Worker, in `worker/gestione/`, una per sezione: `accesso.mjs` per codice e sessione, `registro.mjs` per il registro delle modifiche, `applica-*.mjs` per ciò che cambia nelle pagine. Le pagine con le impostazioni salvate le rifà il Worker (`worker/pagine.mjs`, a ogni versione nuova delle impostazioni) partendo da `worker/generato/contesto.json`, che ogni build riscrive: prima di pubblicare, `contesto.json` deve venire dalla stessa build di `dist/` (con Turnstile, pagamento di prova e indirizzo giusti), e `node tools/prova-seo.mjs` lo rimette com'era. Tabelle in `db/gestione.sql`, `db/gestione-ordini.sql` e `db/gestione-spedizione.sql`, da lanciare una volta, in quest'ordine. Le foto caricate stanno nell'archivio KV `FOTO`.
+**Come è fatto il backoffice.** Pagina in `src/gestione/`: `gestione.js` fa accesso, menu e barra in basso del telefono; `kit.js` i pezzi comuni (richieste all'API, finestre, conferme, «Uscire senza salvare?», rientro quando la sessione finisce); una sezione per file in `sezioni/`, elencate in `sezioni/index.js`. API nel Worker, in `worker/gestione/`, una per sezione: `accesso.mjs` per codice e sessione, `registro.mjs` per il registro delle modifiche, `applica-*.mjs` per ciò che cambia nelle pagine. Le pagine con le impostazioni salvate le rifà il Worker (`worker/pagine.mjs`, a ogni versione nuova delle impostazioni) partendo da `worker/generato/contesto.json`, che ogni build riscrive: prima di pubblicare, `contesto.json` deve venire dalla stessa build di `dist/` (con Turnstile, pagamento di prova e indirizzo giusti), e `node tools/prova-seo.mjs` lo rimette com'era. Tabelle in `db/gestione.sql`, `db/gestione-ordini.sql`, `db/gestione-spedizione.sql` e `db/foto-sezioni.sql`, da lanciare una volta, in quest'ordine. Le foto caricate stanno nell'archivio KV `FOTO`.
 
 - *Accesso*: email e codice di 6 cifre, valido 10 minuti; la sessione dura 30 giorni dall'ultimo uso. Il sito risponde allo stesso modo a ogni email, così non si scopre chi può entrare. Un altro codice entro un minuto: «Aspetta un minuto» (se la pagina è stata ricaricata, si torna al passo del codice). Al più 20 codici sbagliati al giorno per email e 30 codici mandati al giorno in tutto, poi si aspetta il giorno dopo (il registro lo scrive). Le email che possono entrare stanno solo nel database: le prime con `tools/gestori.mjs`, poi dalla sezione «Utenti».
 - *Registro*: chi ha cambiato cosa e quando, tenuto 24 mesi come le richieste; mai nomi o email di clienti né testi delle note. Da dire al consulente per la privacy.
 - *Prezzo nelle domande frequenti*: nel database la cifra dopo «A partire da» è un segnaposto (`{prezzo}`) che diventa il «Prezzo di partenza» in vigore, nelle pagine e nei dati per Google; senza questo, una risposta ritoccata avrebbe tenuto per sempre il prezzo di prima. La pagina rimanda il prezzo con cui ha letto le risposte (vale anche se nel frattempo il prezzo è cambiato), sotto la risposta dice come scriverlo, e se una risposta riscritta perde «A partire da <prezzo> €» chiede prima di salvare.
 - *Barra della promo*: accesa, vuole anche la frase corta, perché sul telefono quella intera non ci sta.
 - *Sito di prova*: Worker `endero-prova` (`wrangler.prova.toml`, database D1 `endero-prova`, foto in `endero-prova-foto`, `SITO_DI_PROVA=1`), indirizzo `https://endero-prova.orange-truth-81a7.workers.dev/gestione/`, con ordini e richieste finti (`tools/banco/*.sql`): le email ai clienti non partono mai. Il codice per entrare lo manda endero.men: il servizio `Posta` di `endero-sito` (`worker/posta.mjs`, aggiunto il 2026-12-09 con il suo ok) manda solo un codice di 6 cifre e solo agli indirizzi del segreto `GESTORI_EMAIL`, e lo chiama `endero-prova`. Aggiornarlo: `URL_ANTEPRIMA=https://endero-prova.orange-truth-81a7.workers.dev PAGAMENTO_PROVA=1 node build/costruisci.mjs`, poi `npx wrangler deploy --config wrangler.prova.toml` (con `CLOUDFLARE_API_TOKEN=proxy-injected` e `CLOUDFLARE_ACCOUNT_ID`).
-- *In locale*: `node build/costruisci.mjs && BANCO=<cartella> node tools/gestione-banco.mjs <porta> --nuovo`: Worker vero, dati finti, codice in `<cartella>/codice.txt`. Prove `tools/prova-gestione.js`, `-ordini.js`, `-configuratore.js`, `-catalogo.js` e `-sito.js`, ognuna su un banco nuovo.
-- *Su endero.men* dal 2026-12-09 («ok funziona tutto, fai gli ultimi controlli e poi pubblica!»): fatte le tre migrazioni su `endero-sito`, l'archivio `FOTO` (`endero-sito-foto`), il segreto `GESTIONE_SEGRETO` e le due email con `tools/gestori.mjs`. Si aggiorna con il build e il deploy di endero.men (CLAUDE.md, «Pubblicazione»). Il controllo dal telefono si fa con un gestore e una sessione temporanei scritti a mano nel database, tolti subito dopo insieme alle loro righe del registro; prima e dopo si confrontano le pagine pubbliche (devono restare identiche, anche dopo che il catalogo è stato copiato nel database alla prima apertura).
+- *In locale*: `node build/costruisci.mjs && BANCO=<cartella> node tools/gestione-banco.mjs <porta> --nuovo`: Worker vero, dati finti, codice in `<cartella>/codice.txt`. Prove `tools/prova-gestione.js`, `-ordini.js`, `-configuratore.js`, `-catalogo.js`, `-sito.js`, `-correggi.js`, `-resto.js`, `-consegne-nomi.js`, `-testi.js` e `-sezioni.js`, ognuna su un banco nuovo (tutte in fila: un'ora e mezza).
+- *Su endero.men* dal 2026-12-09 («ok funziona tutto, fai gli ultimi controlli e poi pubblica!»): fatte le migrazioni su `endero-sito` (la quarta, `foto-sezioni.sql`, con «tutto si cambia e si cancella»), l'archivio `FOTO` (`endero-sito-foto`), il segreto `GESTIONE_SEGRETO` e le due email con `tools/gestori.mjs`. Si aggiorna con il build e il deploy di endero.men (CLAUDE.md, «Pubblicazione»). Il controllo dal telefono si fa con un gestore e una sessione temporanei scritti a mano nel database, tolti subito dopo insieme alle loro righe del registro; prima e dopo si confrontano le pagine pubbliche (devono restare identiche, anche dopo che il catalogo è stato copiato nel database alla prima apertura).
+
+**Tutto si cambia e si cancella: come è fatto** (9 dicembre; un inventario di ciò che non si poteva cambiare, cinque parti costruite in parallelo, una verifica indipendente con 19 segnalazioni, tutte corrette e riprovate da un altro agente).
+
+- *Ordini* (`worker/gestione/ordini-cambia.mjs`, prova `tools/prova-gestione-correggi.js`, `--solo-node` per il solo Worker):
+  - Cancellare: ogni ordine, anche pagato; vanno via ordine, miniature e note. Il numero E-AAAA-NNNNNN non torna mai (AUTOINCREMENT).
+  - Rifiutato (409) mentre partono le email o mentre la pagina di Stripe è aperta e non si chiude; una pagina più vecchia di 25 ore conta come chiusa.
+  - La cancellazione porta stato e avanzamento che diceva la conferma: se intanto l'ordine è stato pagato o spedito, la scheda si ricarica e la domanda si rifà. Se le email di un pagato non sono ancora partite, la domanda lo dice.
+  - Correggere: cliente, indirizzo (nella zona pagata) e misure; camicie, prezzo e modo di consegna no. Le misure ricalcolano la taglia (senza tabella resta, segnata «superata»). Con una correzione non parte nessuna email. L'email corretta prima del pagamento vale anche per conferma e «Spedito»: il webhook di Stripe non la sovrascrive.
+  - Due schede aperte: correzioni, note, stato e spedizione mandano ciò che la scheda mostrava (`prima`). Se intanto è cambiato, il Worker non salva (409 «Qualcun altro ha appena cambiato…») e la scheda si ricarica. Il controllo vale parte per parte, ed è anche nella scrittura stessa (`WHERE … = ?`).
+- *Richieste*: si correggono con le regole del modulo pubblico (`worker/richiesta.mjs`, le stesse di `worker/index.js`; una scelta già salvata che non c'è più resta se non la si cambia) e si cancellano con le loro note. Le note le cambia o le toglie chiunque entri; l'autore resta. Il registro resta in sola lettura e non scrive mai il numero di spedizione.
+- *Il resto* (prova `tools/prova-gestione-resto.js`):
+  - Codici sconto: si tolgono anche usati (gli ordini restano com'erano); il nome non si cambia.
+  - Categorie: con prodotti si tolgono spostandoli o togliendoli insieme, anche l'ultima. Le pagine di categorie e prodotti tolti rimandano (301) alla categoria o alla collezione; un indirizzo inventato resta «non trovata».
+  - «Dalle foto del sito» rimette a un prodotto una foto di partenza che nessuno usa.
+  - Pagina iniziale (in Prodotti): da 1 a 12 prodotti di «La collezione», impostazione `catalogo.vetrina`, applicata dal Worker. Tolto l'ultimo, l'impostazione si cancella e tornano i look di partenza; il backoffice mostra quello che mostra il sito.
+  - «Togli la promo» spegne promo e barra.
+  - Utenti: si toglie chiunque, anche sé stessi, purché resti un'altra persona accesa che sia già entrata almeno una volta (il controllo sta nella stessa scrittura).
+- *Configuratore* (prova `tools/prova-gestione-consegne-nomi.js`):
+  - Gli sconti per quantità si spengono con 0.
+  - Ogni consegna ha «Accesa», e almeno una resta accesa. Una consegna spenta sparisce dal passo Spedizione e dalle condizioni, e il Worker rifiuta l'ordine.
+  - Tessuti, colli e personalizzazioni hanno un «Nome sul sito». Al cliente va il nome nuovo, a Endero «nuovo (partenza)», e il nome vero del tessuto resta riservato.
+  - Le voci si spengono, non si cancellano.
+  - Dove sta: impostazioni `configuratore.scelte` (`consegne_spente`, `nomi`) e `configuratore.tessuti` (`nomi`); regole in `src/configuratore/impostazioni.mjs`; nomi per email e scheda da `nomiDelSito(env)`.
+- *Pagine del sito* (`#/testi`, prova `tools/prova-gestione-testi.js`): tutti i testi delle pagine, tranne:
+  - il film;
+  - nel configuratore, tutto tranne meta, anteprima social e domande;
+  - etichette e scelte dei moduli;
+  - paragrafi legali con un collegamento o con `{{ }}`;
+  - frasi rifatte dal sito (prezzi, sconti, consegne);
+  - nomi dei dettagli della scheda del su misura, che si cambiano in «Personalizzazioni e colli».
+
+  Le pagine legali portano l'avviso «Testi approvati dal consulente». L'elenco di pagine, sezioni, riquadri e sezioni nascondibili sta in `src/sezioni-sito.mjs`: una sezione nuova si aggiunge lì. Ogni testo si salva con il suo testo di partenza, e se quello nel file cambia, il salvato non vale finché non lo si ricontrolla. Le coppie intera/breve della testata si cambiano in una finestra. Le brevi hanno un limite di lettere: troppo lunghe finiscono con i puntini, e il logo non scende sotto i 56 punti. Una parola lunga in un testo corto dà un avviso giallo, che non blocca.
+- *Foto e sezioni* (prova `tools/prova-gestione-sezioni.js`):
+  - 30 riquadri con «Cambia foto»: ritaglio nella forma del riquadro, in uno o due passi; compressione nel browser (WebP e AVIF, JPEG su Safari); descrizione obbligatoria; «Tieni in vista la parte alta»; «Torna alla foto di partenza».
+  - 22 sezioni nascondibili più il tasto WhatsApp; in cima alla pagina iniziale «Video», «Solo immagine ferma» o «Una foto al posto del video».
+  - Non si nascondono moduli, titoli in cima, testata, menu, piè di pagina, pagine legali, film e camicia 3D.
+  - Il video non si carica dal backoffice: lo manda lui e lo prepariamo con `tools/prepara-video.py`.
+  - Dove stanno: foto nell'archivio `FOTO` sotto `sezioni/`, tabella `foto_sezioni`.
+- *Avvisi del backoffice*: stanno sopra le finestre aperte (la zona degli avvisi è un popover rimesso in cima a ogni avviso). Una spiegazione che ferma un'azione si apre in una finestra con «Ho capito».
 
 **Scelte nostre, da fargli vedere.**
 
@@ -823,3 +862,28 @@ Il polso diventa così una larghezza, come torace e braccio: il cliente scrive l
 - Negli Ordini «Anche gli ordini di prova» parte acceso, perché oggi su endero.men gli ordini sono tutti di prova; in Vendite gli ordini di prova si contano a parte («Solo ordini di prova»).
 - Se si spegne un collo nominato nella riga «Dal francese al coreano» della scheda del su misura, quella riga sparisce e resta il numero dei colli.
 - Rimborsi: non costruiti, sono una proposta da fargli.
+- Del 9 dicembre:
+  - *Ordini*:
+    - Le frasi dei conflitti dicono cosa fare: «Qualcun altro ha appena cambiato quest'ordine: ricontrolla i dati e riprova.», «Il cliente ha appena pagato quest'ordine: fra un minuto lo vedi tra i pagati.».
+    - Con una correzione non parte nessuna email.
+    - Il registro tiene il nome del corriere, mai il numero.
+    - «Cosa ti interessa» è a interruttori.
+    - Il tasto Cancella è chiaro con la scritta rossa.
+    - Una pagina di Stripe più vecchia di 25 ore conta come chiusa.
+  - *Codici*: un codice ricreato con lo stesso nome riparte da zero usi.
+  - *Prodotti e pagina iniziale*:
+    - Un prodotto nascosto resta nell'elenco della pagina iniziale.
+    - Una foto del sito va in fondo alle foto del prodotto.
+    - Nella pagina iniziale, dopo la × c'è «Tolto dalla pagina iniziale · Annulla» per 6 secondi.
+  - *Utenti*: nella propria riga non c'è l'interruttore.
+  - *Promo*: «Togli la promo» tiene i testi.
+  - *Configuratore*: i nomi delle consegne e le frasi delle finestre sono nostri.
+  - *Pagine del sito*:
+    - Testi uguali in posti diversi si cambiano uno per uno, con «Si vede anche in».
+    - Salvare senza modifiche un testo «Da confermare» lo conferma.
+    - L'avviso delle parole lunghe parte da 14 lettere.
+    - Limiti delle scritte brevi accanto al logo: Menu 7, «la tua camicia» 15, Collezione e Rivenditore 12.
+  - *Foto e sezioni*:
+    - Nascondere chiede conferma, rimostrare no.
+    - Togliere la foto al posto del video riporta il video.
+    - Limiti: 3 MB a file, 16 MB in tutto, descrizione da 3 a 200 caratteri.

@@ -443,8 +443,8 @@ async function proveRitaglioTelefono(page) {
   const p2 = await passo(), n2 = await nota();
   controlla(`passo 2 «${p2}»: «${n2}»`, p2 === '2 di 3 · Telefono' && n2 === 'La foto è piccola: sul telefono sarà un po\' meno nitida.');
   // spostata la foto con il dito, la X chiude al primo tocco
+  // subito, entro i 150 ms che restano dopo il trascinamento (prima passava solo dopo 0,4 s: riprova del 2026-12-09)
   await trascina(page, f.locator('.c-ritaglio'), true);
-  await page.waitForTimeout(300);
   await dito(page, f.locator('.g-x'));
   const restaX = await page.locator('dialog.g-finestra[open]').count();
   controlla('dopo aver spostato la foto con il dito, la X chiude al primo tocco', !restaX);
@@ -452,7 +452,6 @@ async function proveRitaglioTelefono(page) {
   // … e anche un tocco fuori dalla finestra
   f = await apriRitaglio(page, 'su-misura:eroe.immagine', 1000, 1250);
   await trascina(page, f.locator('.c-ritaglio'), true);
-  await page.waitForTimeout(300);
   const d = await f.boundingBox();
   await page.touchscreen.tap(195, Math.max(5, d.y - 20));
   await page.waitForTimeout(400);

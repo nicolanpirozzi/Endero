@@ -155,6 +155,9 @@ async function mostraOrdine(dove, chiave, { segnale }) {
   };
 
   /** Dopo un salvataggio: la scheda nuova e la frase giusta sull'email. */
+  // ciò che la scheda mostra di stato e spedizione: va con ogni cambio, e il Worker non salva se nel frattempo un'altra
+  // scheda lo ha cambiato (riprova del 2026-12-09)
+  const visto = () => ({ avanzamento: o.avanzamento, tracciamento: o.tracciamento, corriere: o.corriere });
   function dopo(x, { soloEmail = false } = {}) {
     o = x.ordine;
     disegnaStato();
@@ -185,7 +188,11 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     }
     occupato = true;
     for (const b of zonaStato.querySelectorAll('.go-passo__tasto')) b.disabled = true;
-    try { dopo(await api(`ordini/${o.id}`, { metodo: 'PATCH', corpo: { avanzamento: p.id } })); } catch (e) { errore(e); disegnaStato(); } finally { occupato = false; }
+    try { dopo(await api(`ordini/${o.id}`, { metodo: 'PATCH', corpo: { avanzamento: p.id, prima: visto() } })); } catch (e) {
+      errore(e);
+      // (cambiato da un'altra scheda: la scheda di adesso)
+      if (e instanceof ErroreApi && e.dati?.cambiato) await ricarica(); else disegnaStato();
+    } finally { occupato = false; }
   }
 
   /** La finestra di «Spedito»: corriere e numero di spedizione; dice a chi parte l'email (o perché no). */
@@ -219,12 +226,14 @@ async function mostraOrdine(dove, chiave, { segnale }) {
       invia.textContent = 'Salvo…';
       const partito = Date.now();
       try {
-        const x = await api(`ordini/${o.id}`, { metodo: 'PATCH', corpo: { ...(soloNumero ? {} : { avanzamento: 'spedito' }), corriere: corriere.value.trim(), tracciamento: numero.value.trim() } });
+        const x = await api(`ordini/${o.id}`, { metodo: 'PATCH', corpo: { ...(soloNumero ? {} : { avanzamento: 'spedito' }), corriere: corriere.value.trim(), tracciamento: numero.value.trim(), prima: visto() } });
         await new Promise((fatto) => setTimeout(fatto, Math.max(0, APERTA_ALMENO - (Date.now() - partito))));
         f.chiudi();
         dopo(x);
       } catch (err) {
-        if (err instanceof ErroreApi && err.campo === 'tracciamento') { segna(err.frase); numero.focus(); } else errore(err);
+        if (err instanceof ErroreApi && err.campo === 'tracciamento') { segna(err.frase); numero.focus(); }
+        else if (err instanceof ErroreApi && err.dati?.cambiato) { salvato(m); f.chiudi(); errore(err); await ricarica(); }
+        else errore(err);
       } finally { invia.disabled = false; invia.textContent = scritta; }
     });
     const f = finestra(soloNumero ? 'Numero di spedizione' : 'Spedito', m);
@@ -374,6 +383,7 @@ async function mostraOrdine(dove, chiave, { segnale }) {
     if (o.stato === 'pagato' && !o.prova) frasi.push('Gli ordini pagati vanno tenuti 10 anni per legge: cancellalo solo se è un errore o una prova. Non si conterà più nelle Vendite e non viene rimborsato.');
     else frasi.push(o.prova ? 'È un ordine di prova: sparisce dagli Ordini, con le sue note.' : 'Sparisce dagli Ordini, con le sue note.');
     if (o.pagabile) frasi.push('Il cliente non potrà più pagarlo.');
+    if (o.emailNonPartite) frasi.push('Le sue email non sono ancora arrivate a Endero: cancellandolo non arriveranno più.');
     if (o.codiceUsato && o.codice) frasi.push(`Il codice ${o.codice} torna libero.`);
     frasi.push('Non si può annullare.');
     const quale = o.numero ? `l'ordine ${o.numero}` : 'quest\'ordine';

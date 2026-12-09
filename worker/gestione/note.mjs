@@ -9,7 +9,7 @@
 // Togliendo, `prima` c'è nelle pagine di oggi; senza (una pagina di prima) la nota si toglie come prima.
 // Una nota la cambia o la toglie chiunque sia entrato, anche se l'ha scritta un altro (proprietario, 2026-12-09: «Tutto
 // quello che è presente sul sito può essere… aggiornato, modificato e cancellato»): sotto resta chi l'ha scritta.
-import { json, errore, nonTrovato, corpoJson, testo } from './base.mjs';
+import { json, errore, corpoJson, testo } from './base.mjs';
 
 export const NOTA_MASSIMA = 2000;   // caratteri
 export const NOTA_CAMBIATA = 'Qualcun altro ha appena cambiato questa nota: rileggila e riprova.';
@@ -49,6 +49,8 @@ export async function aggiungiNota(r, tipo, rif, frase, { rifRegistro = rif } = 
  * `rifRegistro`: il riferimento per il registro (per un ordine il suo numero, che resta leggibile anche dopo).
  */
 export async function cambiaNota(r, tipo, rif, n, frase, { rifRegistro = rif } = {}) {
+  // (una nota tolta da un'altra scheda: la sua frase, non quella generica «forse l'ha tolto», riprova del 2026-12-09)
+  const nonTrovato = () => errore('Questa nota non c\'è più: l\'ha tolta qualcun altro.', 404);
   const id = Number(n);
   if (!Number.isInteger(id) || id <= 0) return nonTrovato();
   const db = r.env.DB;

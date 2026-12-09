@@ -1277,8 +1277,15 @@ button.g-elenco__tocca:active {
 
 .g-avvisi {
   position: fixed;
-  left: 50%;
-  bottom: 24px;
+  /* (è un popover, per stare sopra le finestre aperte: via i bordi, il fondo e il centrato del browser) */
+  inset: auto auto 24px 50%;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  color: inherit;
+  height: auto;
   z-index: 50;
   display: grid;
   gap: 8px;

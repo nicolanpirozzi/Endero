@@ -28,7 +28,7 @@
 // dopo, la scheda dice che il cliente ha quello vecchio e offre di mandargli quello nuovo.
 import { json, errore, nonTrovato, corpoJson, testo, csv, scarica } from './base.mjs';
 import { leggiNote, aggiungiNota, cambiaNota } from './note.mjs';
-import { modifica, correggiOrdine, cancellaOrdine, diProva } from './ordini-cambia.mjs';
+import { modifica, correggiOrdine, cancellaOrdine, diProva, CAMBIATO } from './ordini-cambia.mjs';
 import { riservato } from '../ordine.mjs';
 import { scelteCamicia, consegna, importi, misureOrdine, tessutiOrdine, tessutoSito, nomiDelSito, avvisaAvanzamento, emailDelCliente } from '../email.mjs';
 import { numeroInternazionale } from '../../src/controlli.mjs';
@@ -185,6 +185,9 @@ async function scheda(env, r) {
     // codice sconto conta come usato
     pagabile: r.stato === 'da_pagare' && /^cs_/.test(String(r.sessione || '')) && !prova && Date.now() - Date.parse(r.creato) < 24 * 3600e3,
     codiceUsato: r.stato !== 'annullato' && !!r.codice,
+    // pagato, ma le email a Endero non sono ancora partite (le rimanda il cron): la conferma di «Cancella» lo dice
+    // (riprova del 2026-12-09)
+    emailNonPartite: r.stato === 'pagato' && r.email_inviate !== 1,
   };
 }
 
@@ -226,7 +229,8 @@ function esporta(righe, nomi) {
 }
 
 /** Cambia l'avanzamento (e corriere e numero di spedizione), e manda l'email al cliente se è il suo momento. */
-async function avanza(r, riga) {
+/** Stato, corriere e numero di spedizione (PATCH ordini/<id>). Esportata per le prove. */
+export async function avanzaOrdine(r, riga) {
   const d = await corpoJson(r.request);
   if (!d) return errore('Richiesta non valida.', 400);
   if (riga.stato !== 'pagato') return errore('Solo gli ordini pagati vanno avanti.', 422);
@@ -234,6 +238,12 @@ async function avanza(r, riga) {
   const ritiro = ritiroDi(o);
   const validi = (ritiro ? PASSI.ritiro : PASSI.spedizione).map(([id]) => id);
   const prima = { avanzamento: riga.avanzamento || 'nuovo', tracciamento: riga.tracciamento || '', corriere: riga.corriere || '' };
+  // due schede aperte sullo stesso ordine: la pagina manda ciò che mostrava (`prima`) e, se nel frattempo un'altra lo ha
+  // cambiato, non si salva (409, la scheda si ricarica: riprova del 2026-12-09, prima vinceva l'ultima che salvava)
+  const cambiato409 = () => json({ ok: false, errore: CAMBIATO, cambiato: true }, 409);
+  const visti = d.prima && typeof d.prima === 'object' ? d.prima : null;
+  if (visti && (String(visti.avanzamento || 'nuovo') !== prima.avanzamento || String(visti.tracciamento ?? '') !== prima.tracciamento
+    || String(visti.corriere ?? '') !== prima.corriere)) return cambiato409();
   const dopo = { ...prima };
   if ('avanzamento' in d) {
     if (!validi.includes(d.avanzamento)) return errore('Questo stato non va bene per quest\'ordine.', 422);
@@ -245,15 +255,19 @@ async function avanza(r, riga) {
   const cambiato = Object.keys(dopo).filter((k) => dopo[k] !== prima[k]);
   if (cambiato.length) {
     const avanza = dopo.avanzamento !== prima.avanzamento;
+    // (e solo se è ancora com'era letto qui: due salvataggi nello stesso istante)
+    const comEra = "AND COALESCE(NULLIF(avanzamento, ''), 'nuovo') = ? AND COALESCE(tracciamento, '') = ?";
+    let fatto;
     try {
-      await r.env.DB.prepare(`UPDATE ordini SET avanzamento = ?, tracciamento = ?, corriere = ?, ${avanza ? "avanzato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), " : ''}aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
-        .bind(dopo.avanzamento, dopo.tracciamento, dopo.corriere, riga.id).run();
+      fatto = await r.env.DB.prepare(`UPDATE ordini SET avanzamento = ?, tracciamento = ?, corriere = ?, ${avanza ? "avanzato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), " : ''}aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? ${comEra} AND COALESCE(corriere, '') = ?`)
+        .bind(dopo.avanzamento, dopo.tracciamento, dopo.corriere, riga.id, prima.avanzamento, prima.tracciamento, prima.corriere).run();
     } catch (e) {
       // (un database senza la colonna del corriere, db/gestione-ordini.sql non ancora lanciato: il corriere non si salva)
       if (!/no such column/i.test(String(e?.message || e))) throw e;
-      await r.env.DB.prepare(`UPDATE ordini SET avanzamento = ?, tracciamento = ?, ${avanza ? "avanzato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), " : ''}aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
-        .bind(dopo.avanzamento, dopo.tracciamento, riga.id).run();
+      fatto = await r.env.DB.prepare(`UPDATE ordini SET avanzamento = ?, tracciamento = ?, ${avanza ? "avanzato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), " : ''}aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? ${comEra}`)
+        .bind(dopo.avanzamento, dopo.tracciamento, riga.id, prima.avanzamento, prima.tracciamento).run();
     }
+    if (!Number(fatto?.meta?.changes || 0)) return cambiato409();
     // nel registro il numero di spedizione non si scrive (2026-12-09: è un dato della consegna del cliente, e il registro
     // resta anche dopo l'ordine): si dice solo che è cambiato
     const numeroCambiato = dopo.tracciamento !== prima.tracciamento;
@@ -383,7 +397,7 @@ export async function api(r) {
   const riga = await trova(env, parti[0]);
   if (!riga) return nonTrovato();
   if (metodo === 'GET' && parti.length === 1) return json({ ok: true, ordine: await scheda(env, riga), note: await leggiNote(env, 'ordine', riga.id) });
-  if (metodo === 'PATCH' && parti.length === 1) return avanza(r, riga);
+  if (metodo === 'PATCH' && parti.length === 1) return avanzaOrdine(r, riga);
   if (metodo === 'DELETE' && parti.length === 1) return cancellaOrdine(r, riga);
   if (metodo === 'PATCH' && parti[1] === 'dati' && parti.length === 2) return correggiOrdine(r, riga, { scheda });
   if (metodo === 'POST' && parti[1] === 'email') {

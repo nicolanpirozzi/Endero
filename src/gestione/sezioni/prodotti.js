@@ -595,7 +595,7 @@ async function schermataVetrina(dove, { segnale }) {
     }
     metti(corpo,
       // (nessuno dei prodotti scelti è sul sito: il sito mostra questi, e qui si vedono gli stessi)
-      dati.ripiego ? h('p', { class: 'c-frase c-frase--su c-vetrina__ripiego' }, 'Nessuno dei prodotti che avevi scelto è sul sito: ora la pagina iniziale mostra questi.') : null,
+      dati.ripiego ? h('p', { class: 'c-frase c-frase--su c-vetrina__ripiego' }, 'Nessuno dei prodotti che avevi scelto è sul sito: ora la pagina iniziale mostra questi. Se ne rimetti visibile uno, in pagina iniziale torna solo lui: per mostrarne altri, aggiungili qui.') : null,
       righe.length ? gruppo('', righe) : vuoto('Nessun prodotto.', tasto('Aggiungi', aggiungi, { tipo: 'chiaro' })),
       h('p', { class: 'c-frase c-frase--sotto' }, `${s.length === 1 ? '1 prodotto' : `${s.length} prodotti`} su ${dati.massimo}. Per togliere tutta la sezione: Pagine del sito.`));
   }
