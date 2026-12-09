@@ -74,6 +74,7 @@ const campiProdotto = (nomi) => [
 const campiCategoria = (nomi) => [
   ['nome', 'Nome'], ['titolo', 'Titolo della pagina'], ['descrizione', 'Testo della pagina'], ['meta', 'Descrizione per Google'],
   ['visibile', 'Sul sito', sn], ['prodotti', 'Prodotti', elenco], ['prodottiIn', 'Prodotti spostati in', conCategoria(nomi)],
+  ['prodottiTolti', 'Prodotti tolti con lei', elenco],
 ];
 const CAMPI_CODICE = [
   ['codice', 'Codice'],
@@ -192,6 +193,7 @@ async function righe(env, v) {
   const nomiCategorie = async () => {
     try { return new Map((await env.DB.prepare('SELECT id, nome FROM categorie').all()).results.map((c) => [c.id, c.nome])); } catch { return new Map(); }
   };
+  if (cosa === 'prodotto' && rif === 'vetrina') return confronta(prima, dopo, [['vetrina', 'Prodotti in pagina iniziale', elenco]]);
   if (cosa === 'prodotto') return Array.isArray(prima) || Array.isArray(dopo) ? ordine(prima, dopo) : confronta(prima, dopo, campiProdotto(await nomiCategorie()));
   if (cosa === 'categoria') return Array.isArray(prima) || Array.isArray(dopo) ? ordine(prima, dopo) : confronta(prima, dopo, campiCategoria(await nomiCategorie()));
   if (cosa === 'codice') return confronta(prima, dopo, CAMPI_CODICE);
@@ -229,6 +231,7 @@ async function riferimento(env, v) {
     const tipo = (await leggi('SELECT tipo FROM richieste WHERE id = ?'))?.tipo || daDati('tipo');
     return tipo ? `Richiesta n. ${r} (${(TIPI_RICHIESTA[tipo] || TIPI_RICHIESTA.contatto).toLowerCase()})` : `Richiesta n. ${r}`;
   }
+  if (cosa === 'prodotto' && r === 'vetrina') return 'Pagina iniziale';
   if (cosa === 'prodotto') return (await leggi('SELECT titolo FROM prodotti WHERE id = ?'))?.titolo || daDati('titolo');
   if (cosa === 'categoria') return (await leggi('SELECT nome FROM categorie WHERE id = ?'))?.nome || daDati('nome');
   if (cosa === 'codice' || cosa === 'utenti') return r;

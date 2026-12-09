@@ -9,11 +9,16 @@
 //   DELETE catalogo/prodotti/<id>                lo toglie (e le sue foto caricate, se nessun altro le usa)
 //   POST   catalogo/prodotti/<id>/foto           una foto nuova: i file già ritagliati e compressi dalla pagina
 //   POST   catalogo/prodotti/<id>/foto/ordine    l'ordine delle foto { foto } (la prima è quella del lookbook)
+//   POST   catalogo/prodotti/<id>/foto/sito      una foto di partenza che nessun prodotto usa { nome } (rimette una foto tolta)
 //   DELETE catalogo/prodotti/<id>/foto/<nome>    toglie una foto dal prodotto
+//   GET    catalogo/foto                         le foto di partenza che nessun prodotto usa (per «Dalle foto del sito»)
 //   POST   catalogo/categorie                    una categoria nuova { nome }
 //   POST   catalogo/categorie/ordine             l'ordine { ids }
 //   PATCH  catalogo/categorie/<id>               cambia nome, titolo, testo, descrizione per Google, visibile
-//   DELETE catalogo/categorie/<id>               la toglie: vuota, o con { sposta } (dove vanno i suoi prodotti)
+//   DELETE catalogo/categorie/<id>               la toglie: vuota, con { sposta } (dove vanno i suoi prodotti) o con
+//                                                { conProdotti: true } (via anche i suoi prodotti, con le loro foto)
+//   GET    catalogo/vetrina                      i prodotti della pagina iniziale («La collezione»), in ordine
+//   PUT    catalogo/vetrina                      { prodotti: [id] } da 1 a 12, nell'ordine voluto
 //
 // Il catalogo di partenza è quello del build (i 46 look di contenuti/it/collezione.json, src/catalogo.mjs): la prima
 // volta che il backoffice lo apre si copia nel database («seminato»), e da lì si cambia. Ciò che il build aggiunge dopo
@@ -27,6 +32,7 @@ import contesto from '../generato/contesto.json';
 import { catalogoDiPartenza, collezioneDalCatalogo, indiceFoto, indirizzoProdotto, FOTO_CARICATA, ID } from '../../src/catalogo.mjs';
 import { json, errore, nonTrovato, corpoJson, testo, centesimi, slug, impostazione, scriviImpostazione } from './base.mjs';
 import { paginaDinamica, pagineInMappa } from '../pagine.mjs';
+import { VETRINA, VETRINA_MASSIMO, vetrinaDiPartenza } from './applica-catalogo.mjs';
 
 const ARCHIVIO = contesto.sito?.foto?.collezione || { cartella: '/foto/collezione/', indice: {}, versioni: {} };
 const SEMINATI = 'catalogo.seminati';
@@ -37,7 +43,7 @@ const PESO_FOTO = 10 * 1024 * 1024;           // byte: tutta la richiesta di una
 const FOTO_PER_PRODOTTO = 12;
 const TIPI = { avif: 'image/avif', webp: 'image/webp', jpg: 'image/jpeg' };
 // nomi che negli indirizzi del backoffice vogliono dire altro
-const RISERVATI = new Set(['ordine', 'categorie', 'nuovo', 'foto']);
+const RISERVATI = new Set(['ordine', 'categorie', 'nuovo', 'foto', 'vetrina', 'sito']);
 
 const leggi = (x) => { try { return JSON.parse(x); } catch { return null; } };
 const vero = (v) => v === true || v === 1 || v === '1' || v === 'true';
@@ -295,6 +301,11 @@ export async function api(r) {
   await semina(env);
   const [cosa, id, sotto, nome] = parti;
   if (!cosa && metodo === 'GET') return tutto(r);
+  if (cosa === 'foto' && !id && metodo === 'GET') return fotoLibere(r);
+  if (cosa === 'vetrina' && !id) {
+    if (metodo === 'GET') return vetrina(r);
+    if (metodo === 'PUT') return salvaVetrina(r);
+  }
   if (cosa === 'prodotti') {
     if (!id && metodo === 'POST') return nuovoProdotto(r);
     if (id === 'ordine' && !sotto && metodo === 'POST') return ordina(r, 'prodotti');
@@ -306,7 +317,8 @@ export async function api(r) {
     if (id && sotto === 'foto') {
       if (!nome && metodo === 'POST') return caricaFoto(r, id);
       if (nome === 'ordine' && metodo === 'POST') return ordinaFoto(r, id);
-      if (nome && nome !== 'ordine' && metodo === 'DELETE') return togliFoto(r, id, nome);
+      if (nome === 'sito' && metodo === 'POST') return fotoDelSito(r, id);
+      if (nome && nome !== 'ordine' && nome !== 'sito' && metodo === 'DELETE') return togliFoto(r, id, nome);
     }
   }
   if (cosa === 'categorie') {
@@ -401,6 +413,7 @@ async function togliProdotto(r, id) {
   const prodotto = normaProdotto(p);
   await env.DB.prepare('DELETE FROM prodotti WHERE id = ?').bind(id).run();
   await pulisciFoto(env, prodotto.foto);
+  await togliDallaVetrina(r, [id]);
   await r.registra({ cosa: 'prodotto', rif: id, frase: `Prodotto tolto: ${virgolette(prodotto.titolo)}`, prima: prodotto });
   await r.tocca();
   return json({ ok: true });
@@ -549,26 +562,148 @@ async function cambiaCategoria(r, id) {
   return json({ ok: true, id, cambiato: true });
 }
 
+/**
+ * Toglie una categoria. Con prodotti dentro, due strade (proprietario, 2026-12-09: «Tutto… può essere… cancellato»):
+ * { sposta: <categoria> } li sposta in fondo a un'altra categoria; { conProdotti: true } toglie anche loro, con le foto
+ * caricate per loro (come togliProdotto). Si può togliere anche l'ultima categoria.
+ */
 async function togliCategoria(r, id) {
   const { env } = r;
   const corpo = (await corpoJson(r.request)) || {};
   const riga = await env.DB.prepare('SELECT * FROM categorie WHERE id = ?').bind(id).first();
   if (!riga) return nonTrovato();
-  const { results: dentro } = await env.DB.prepare('SELECT id, titolo FROM prodotti WHERE categoria = ? ORDER BY ordine').bind(id).all();
+  const { results: dentro } = await env.DB.prepare('SELECT id, titolo, foto FROM prodotti WHERE categoria = ? ORDER BY ordine').bind(id).all();
   let frase = `Categoria tolta: ${virgolette(riga.nome)}`;
-  if (dentro.length) {
-    const sposta = testo(corpo.sposta, 60);
-    if (!sposta) return errore(`Dentro ci sono ${dentro.length === 1 ? 'un prodotto' : `${dentro.length} prodotti`}: scegli dove spostarli.`, 409, 'sposta');
-    const verso = sposta !== id ? await env.DB.prepare('SELECT nome FROM categorie WHERE id = ?').bind(sposta).first() : null;
-    if (!verso) return errore('Scegli un\'altra categoria.', 422, 'sposta');
-    const coda = await env.DB.prepare('SELECT COALESCE(MAX(ordine), -1) AS n FROM prodotti WHERE categoria = ?').bind(sposta).first();
-    await env.DB.batch(dentro.map((p, i) => env.DB.prepare("UPDATE prodotti SET categoria = ?2, ordine = ?3, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1").bind(p.id, sposta, (coda?.n ?? -1) + 1 + i)));
-    frase += ` (${dentro.length === 1 ? 'il suo prodotto è passato' : `i suoi ${dentro.length} prodotti sono passati`} in ${virgolette(verso.nome)})`;
+  let dopo = null;
+  if (dentro.length && vero(corpo.conProdotti)) {
+    // (la categoria e i suoi prodotti in una scrittura sola; poi le foto caricate che nessuno usa più)
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM prodotti WHERE categoria = ?').bind(id),
+      env.DB.prepare('DELETE FROM categorie WHERE id = ?').bind(id),
+    ]);
+    await pulisciFoto(env, dentro.flatMap((p) => leggi(p.foto) || []));
+    await togliDallaVetrina(r, dentro.map((p) => p.id));
+    frase += ` con ${dentro.length === 1 ? 'il suo prodotto' : `i suoi ${dentro.length} prodotti`}`;
+    dopo = { prodottiTolti: dentro.map((p) => p.titolo) };
+  } else {
+    if (dentro.length) {
+      const sposta = testo(corpo.sposta, 60);
+      if (!sposta) return errore(`Dentro ci sono ${dentro.length === 1 ? 'un prodotto' : `${dentro.length} prodotti`}: scegli dove spostarli, o toglili insieme alla categoria.`, 409, 'sposta');
+      const verso = sposta !== id ? await env.DB.prepare('SELECT nome FROM categorie WHERE id = ?').bind(sposta).first() : null;
+      if (!verso) return errore('Scegli un\'altra categoria.', 422, 'sposta');
+      const coda = await env.DB.prepare('SELECT COALESCE(MAX(ordine), -1) AS n FROM prodotti WHERE categoria = ?').bind(sposta).first();
+      await env.DB.batch(dentro.map((p, i) => env.DB.prepare("UPDATE prodotti SET categoria = ?2, ordine = ?3, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1").bind(p.id, sposta, (coda?.n ?? -1) + 1 + i)));
+      frase += ` (${dentro.length === 1 ? 'il suo prodotto è passato' : `i suoi ${dentro.length} prodotti sono passati`} in ${virgolette(verso.nome)})`;
+      dopo = { prodottiIn: sposta };
+    }
+    await env.DB.prepare('DELETE FROM categorie WHERE id = ?').bind(id).run();
   }
-  await env.DB.prepare('DELETE FROM categorie WHERE id = ?').bind(id).run();
-  await r.registra({ cosa: 'categoria', rif: id, frase, prima: { ...normaCategoria(riga), prodotti: dentro.map((p) => p.titolo) }, dopo: dentro.length ? { prodottiIn: testo(corpo.sposta, 60) } : null });
+  await r.registra({ cosa: 'categoria', rif: id, frase, prima: { ...normaCategoria(riga), prodotti: dentro.map((p) => p.titolo) }, dopo });
   await r.tocca();
-  return json({ ok: true });
+  return json({ ok: true, tolti: dopo?.prodottiTolti?.length || 0 });
+}
+
+// ------------------------------------------------------------------ foto di partenza
+
+/** Le foto di partenza (quelle del sito, dal build) che nessun prodotto usa: si possono rimettere a un prodotto. */
+async function libere(env) {
+  const { results } = await env.DB.prepare('SELECT foto FROM prodotti').all();
+  const usate = new Set(results.flatMap((x) => leggi(x.foto) || []));
+  const look = contesto.testi?.collezione?.look || [];
+  const descrizioni = new Map(look.map((k) => [k.file, k.alt || '']));
+  // (nell'ordine del lookbook di partenza; le altre, se ce ne sono, in fondo)
+  const posto = new Map(look.map((k, i) => [k.file, i]));
+  return Object.keys(ARCHIVIO.indice).filter((n) => !FOTO_CARICATA.test(n) && !usate.has(n))
+    .sort((a, b) => (posto.get(a) ?? 1e6) - (posto.get(b) ?? 1e6) || a.localeCompare(b))
+    .map((n) => ({ nome: n, descrizione: descrizioni.get(n) || '' }));
+}
+
+async function fotoLibere({ env }) {
+  const foto = await libere(env);
+  return json({ ok: true, foto: foto.map((f) => ({ ...f, url: indirizzoFoto(f.nome, new Map(), 400) })) });
+}
+
+/** Rimette a un prodotto una foto di partenza che nessuno usa: { nome }. */
+async function fotoDelSito(r, id) {
+  const { env } = r;
+  const corpo = await corpoJson(r.request);
+  const nome = testo(corpo?.nome, 120);
+  const p = await env.DB.prepare('SELECT id, titolo, foto FROM prodotti WHERE id = ?').bind(id).first();
+  if (!p) return nonTrovato();
+  const prima = leggi(p.foto) || [];
+  if (prima.length >= FOTO_PER_PRODOTTO) return errore(`Al massimo ${FOTO_PER_PRODOTTO} foto per prodotto: togline una.`, 422);
+  if (!nome || FOTO_CARICATA.test(nome) || !ARCHIVIO.indice[nome]) return errore('Questa foto non c\'è.', 422);
+  if (!(await libere(env)).some((f) => f.nome === nome)) return errore('Questa foto intanto è andata a un altro prodotto: scegline un\'altra.', 409);
+  const dopo = [...prima, nome];
+  await env.DB.prepare("UPDATE prodotti SET foto = ?2, aggiornato = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1").bind(id, JSON.stringify(dopo)).run();
+  await r.registra({ cosa: 'prodotto', rif: id, frase: `${virgolette(p.titolo)}: foto aggiunta (dalle foto del sito)`, prima: { foto: prima }, dopo: { foto: dopo } });
+  await r.tocca();
+  return json({ ok: true, nome, foto: dopo }, 201);
+}
+
+// ------------------------------------------------------------------ pagina iniziale: i prodotti di «La collezione»
+
+/**
+ * I prodotti della pagina iniziale: quelli scelti qui o, finché non si è scelto niente, quelli dei dodici look di
+ * partenza (contenuti/it/home.json, vetrina.look). Solo quelli che ci sono ancora; i nascosti restano nell'elenco
+ * (tornano quando li si riaccende) ma sul sito non si vedono.
+ */
+async function idsVetrina(env, dati) {
+  const salvata = await impostazione(env, VETRINA, null);
+  const ci = new Set(dati.prodotti.map((p) => p.id));
+  const ids = Array.isArray(salvata?.prodotti) ? salvata.prodotti : vetrinaDiPartenza(contesto.testiHome?.vetrina?.look, dati.prodotti);
+  return ids.filter((x) => ci.has(x));
+}
+
+/** I prodotti tolti escono anche dalla pagina iniziale scelta (un prodotto nuovo con lo stesso nome non ci rientra da sé). */
+async function togliDallaVetrina(r, ids) {
+  const v = await impostazione(r.env, VETRINA, null);
+  if (!Array.isArray(v?.prodotti)) return;
+  const resto = v.prodotti.filter((x) => !ids.includes(x));
+  if (resto.length !== v.prodotti.length) await scriviImpostazione(r.env, VETRINA, { prodotti: resto }, r.gestore?.email || '');
+}
+
+async function vetrina({ env }) {
+  const dati = await carica(env);
+  const sito = sulSito(dati);
+  const ids = await idsVetrina(env, dati);
+  const posto = new Map(dati.categorie.map((c) => [c.id, c.ordine]));
+  const nomeC = new Map(dati.categorie.map((c) => [c.id, c.nome]));
+  const per = new Map(dati.prodotti.map((p) => [p.id, p]));
+  const voce = (p) => ({
+    id: p.id, titolo: p.titolo, categoria: nomeC.get(p.categoria) || '',
+    miniatura: p.foto.map((f) => indirizzoFoto(f, dati.foto, 200)).find(Boolean) || '',
+    sulSito: sito.prodotti.has(p.id), perche: perche(p, dati, sito),
+  });
+  // (da aggiungere: i prodotti sul sito non ancora scelti, nell'ordine della collezione)
+  const altri = dati.prodotti.filter((p) => sito.prodotti.has(p.id) && !ids.includes(p.id))
+    .sort((a, b) => ((posto.get(a.categoria) ?? 0) - (posto.get(b.categoria) ?? 0)) || (a.ordine - b.ordine));
+  return json({ ok: true, massimo: VETRINA_MASSIMO, scelti: ids.map((x) => voce(per.get(x))), altri: altri.map(voce) });
+}
+
+async function salvaVetrina(r) {
+  const { env } = r;
+  const corpo = await corpoJson(r.request);
+  const ids = Array.isArray(corpo?.prodotti) ? corpo.prodotti.map((x) => testo(x, 80)) : null;
+  if (!ids || ids.some((x) => !x) || new Set(ids).size !== ids.length) return errore('Richiesta non valida.', 400);
+  if (!ids.length) return errore('Lascia almeno un prodotto. Per togliere tutta la sezione: Pagine del sito.', 422);
+  if (ids.length > VETRINA_MASSIMO) return errore(`Al più ${VETRINA_MASSIMO} prodotti: prima togline uno.`, 422);
+  const dati = await carica(env);
+  const per = new Map(dati.prodotti.map((p) => [p.id, p]));
+  if (ids.some((x) => !per.has(x))) return errore('La lista è cambiata nel frattempo: ricarica la pagina.', 409);
+  const prima = await idsVetrina(env, dati);
+  if (ids.join('|') === prima.join('|')) return json({ ok: true, prodotti: ids, cambiato: false });
+  // (si aggiunge solo un prodotto che è sul sito; uno nascosto che c'era già resta, e torna quando lo si riaccende)
+  const sito = sulSito(dati);
+  if (ids.some((x) => !prima.includes(x) && !sito.prodotti.has(x))) return errore('Questo prodotto non è sul sito: prima accendilo.', 422);
+  await scriviImpostazione(env, VETRINA, { prodotti: ids }, r.gestore?.email || '');
+  const titolo = (x) => per.get(x)?.titolo || x;
+  const entrati = ids.filter((x) => !prima.includes(x)), usciti = prima.filter((x) => !ids.includes(x));
+  const frasi = [...entrati.map((x) => `aggiunto ${virgolette(titolo(x))}`), ...usciti.map((x) => `tolto ${virgolette(titolo(x))}`)];
+  await r.registra({ cosa: 'prodotto', rif: 'vetrina', frase: `Pagina iniziale: ${frasi.length ? frasi.join('; ') : 'ordine cambiato'}`,
+    prima: { vetrina: prima.map(titolo) }, dopo: { vetrina: ids.map(titolo) } });
+  await r.tocca();
+  return json({ ok: true, prodotti: ids, cambiato: true });
 }
 
 // ------------------------------------------------------------------ per il sito (worker/anteprima.js)

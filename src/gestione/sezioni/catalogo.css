@@ -305,6 +305,7 @@
 }
 
 .c-foto__aggiungi--spento {
+  display: grid;
   align-content: center;
   aspect-ratio: 2 / 3;
   padding: 14px;
@@ -408,4 +409,70 @@
 .c-ritaglio__dentro .g-modulo__tasti {
   justify-self: stretch;
   margin-top: 8px;
+}
+
+/* ------------------------------------------------------------------ foto del sito, categorie con prodotti, pagina iniziale */
+
+/* una frase in cima a una finestra o sotto un elenco (la .c-frase normale sale sotto un titolo) */
+.c-frase--su {
+  margin: 0 0 14px;
+}
+
+.c-frase--sotto {
+  margin: 12px 4px 24px;
+}
+
+/* sotto il riquadro «Aggiungi foto», il tasto «Dalle foto del sito» a tutta larghezza */
+.c-foto__aggiungi > .g-tasto {
+  width: 100%;
+}
+
+/* le foto di «Dalle foto del sito» sono tasti */
+.c-foto__pesca {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 160ms var(--morbido), opacity 140ms;
+}
+
+.c-foto__pesca:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.c-foto__pesca:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.c-foto__pesca:focus-visible {
+  outline: 2px solid var(--blu);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .c-foto__pesca:hover .c-foto__img {
+    outline: 2px solid var(--blu);
+    outline-offset: -2px;
+  }
+}
+
+/* togliere una categoria con prodotti: spostarli (modulo) oppure toglierli con lei */
+.c-due {
+  display: grid;
+}
+
+.c-due > .g-tasto {
+  justify-self: start;
+}
+
+.c-due__oppure {
+  margin: 18px 0 12px;
+  color: var(--blu-tenue);
+  font-size: 13px;
+  text-align: center;
 }

@@ -4,6 +4,7 @@
 //   #/prodotti               l'elenco: filtro per categoria, ricerca, sul sito sì/no, su e giù
 //   #/prodotti/<id>          un prodotto: foto (caricare, ritagliare, ordinare, togliere) e dati
 //   #/prodotti/categorie     le categorie: nuove, nome e testi, sul sito sì/no, ordine, togliere
+//   #/prodotti/vetrina       la pagina iniziale: quali prodotti in «La collezione» e in che ordine (da 1 a 12)
 //
 // Le foto si ritagliano e si comprimono qui, nel browser (canvas): in verticale come le altre della collezione (2:3),
 // in tre larghezze come le foto di oggi, in AVIF dove il browser lo sa fare e sempre in WebP (o JPEG, dove il WebP non
@@ -38,6 +39,7 @@ export default {
   async mostra(dove, ambiente) {
     const [primo] = ambiente.parti;
     if (primo === 'categorie') return schermataCategorie(dove, ambiente);
+    if (primo === 'vetrina') return schermataVetrina(dove, ambiente);
     if (primo) return schermataProdotto(dove, primo, ambiente);
     return schermataElenco(dove, ambiente);
   },
@@ -88,7 +90,11 @@ async function schermataElenco(dove, { segnale, vai }) {
   let dati = null, occupato = false;
   dove.append(testa('Prodotti', {
     sotto: 'Ogni foto della collezione è un prodotto.',
-    tasti: [tasto('Categorie', () => vai('prodotti/categorie'), { tipo: 'chiaro' }), tasto('Nuovo prodotto', () => nuovoProdotto(dati, vai))],
+    tasti: [
+      tasto('Pagina iniziale', () => vai('prodotti/vetrina'), { tipo: 'chiaro' }),
+      tasto('Categorie', () => vai('prodotti/categorie'), { tipo: 'chiaro' }),
+      tasto('Nuovo prodotto', () => nuovoProdotto(dati, vai)),
+    ],
   }), barra, corpo);
   const cerca = cercatore('Cerca un prodotto', (t) => { stato.cerca = t; disegna(); }, stato.cerca);
 
@@ -262,11 +268,14 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
         freccia('destra', `Foto ${i + 1}: sposta dopo`, () => spostaFoto(i, 1), { spento: i === foto.length - 1 }),
         h('button', { type: 'button', class: 'c-freccia c-foto__togli', 'aria-label': `Togli la foto ${i + 1}`, title: 'Togli', onclick: () => togliFoto(f, i) }, '×'))));
     let aggiungi = null;
-    if (!d.fotoAttive) aggiungi = h('li', { class: 'c-foto__aggiungi c-foto__aggiungi--spento' }, h('span', {}, 'Qui il caricamento delle foto non c\'è.'));
-    else if (foto.length < d.massimoFoto) {
+    // (sotto il riquadro, l'altra strada: una delle foto di partenza del sito che nessun prodotto usa)
+    const dalSito = () => tasto('Dalle foto del sito', fotoDelSito, { tipo: 'piccolo' });
+    if (foto.length >= d.massimoFoto) aggiungi = null;
+    else if (!d.fotoAttive) aggiungi = h('li', { class: 'c-foto__aggiungi' }, h('span', { class: 'c-foto__aggiungi--spento' }, 'Qui il caricamento delle foto non c\'è.'), dalSito());
+    else {
       const input = h('input', { type: 'file', accept: 'image/*', class: 'c-nascosto', 'aria-label': 'Aggiungi una foto' });
       input.addEventListener('change', () => { const file = input.files?.[0]; input.value = ''; if (file) preparaFoto(file); });
-      aggiungi = h('li', { class: 'c-foto__aggiungi' }, h('label', { class: 'c-foto__scegli' }, input, h('span', { class: 'c-foto__piu', 'aria-hidden': 'true' }, '+'), h('span', {}, 'Aggiungi foto')));
+      aggiungi = h('li', { class: 'c-foto__aggiungi' }, h('label', { class: 'c-foto__scegli' }, input, h('span', { class: 'c-foto__piu', 'aria-hidden': 'true' }, '+'), h('span', {}, 'Aggiungi foto')), dalSito());
     }
     return h('section', { class: 'g-scheda' },
       h('h2', { class: 'g-scheda__titolo' }, 'Foto'),
@@ -290,6 +299,33 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
     try { await api(`catalogo/prodotti/${enc(id)}/foto/${enc(f.nome)}`, { metodo: 'DELETE' }); avviso('Foto tolta'); } catch (e) { errore(e); }
     await aggiorna();
     occupato = false;
+  }
+  // le foto di partenza che nessun prodotto usa: se ne tocca una e va in fondo alle foto del prodotto
+  async function fotoDelSito() {
+    if (occupato) return;
+    const dentro = h('div');
+    const f = finestra('Dalle foto del sito', dentro, { larga: true });
+    try {
+      const r = await attesa(dentro, api('catalogo/foto', { segnale }));
+      if (!r.foto.length) { metti(dentro, vuoto('Tutte le foto del sito sono già in un prodotto.')); return; }
+      metti(dentro,
+        h('p', { class: 'c-frase c-frase--su' }, 'Le foto della collezione che nessun prodotto usa. Toccane una per aggiungerla.'),
+        h('ul', { class: 'c-foto' }, r.foto.map((x) => h('li', { class: 'c-foto__voce' },
+          h('button', { type: 'button', class: 'c-foto__pesca', 'aria-label': `Aggiungi: ${x.descrizione || x.nome}`, onclick: (e) => prendi(x, e.currentTarget) },
+            h('img', { class: 'c-foto__img', src: x.url, alt: '', loading: 'lazy' }))))));
+    } catch (e) { f.chiudi(); errore(e); }
+    async function prendi(x, b) {
+      if (occupato) return;
+      occupato = true;
+      b.disabled = true;
+      try {
+        await api(`catalogo/prodotti/${enc(id)}/foto/sito`, { corpo: { nome: x.nome } });
+        f.chiudi();
+        avviso('Foto aggiunta');
+      } catch (e) { b.disabled = false; errore(e); }
+      occupato = false;
+      await aggiorna();
+    }
   }
   async function preparaFoto(file) {
     if ((file.type && !/^image\//.test(file.type)) || /svg/.test(file.type)) { avviso('Questa non è una foto.', 'errore'); return; }
@@ -594,13 +630,107 @@ async function schermataCategorie(dove, { segnale }) {
       try { await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'DELETE' }); avviso('Categoria tolta'); await carica(); } catch (e) { errore(e); }
       return;
     }
+    // Due strade: spostare i prodotti in un'altra categoria, o toglierli con lei (con le foto caricate per loro)
     const altre = dati.categorie.filter((x) => x.id !== c.id);
-    if (!altre.length) { avviso('È l\'unica categoria: prima creane un\'altra.', 'errore'); return; }
-    const m = modulo([{ nome: 'sposta', etichetta: 'Sposta i prodotti in', tipo: 'scelta', opzioni: altre.map((x) => ({ valore: x.id, nome: x.nome })), largo: true }], { sposta: altre[0].id }, {
+    const loro = c.prodotti === 1 ? 'il suo prodotto' : `i suoi ${c.prodotti} prodotti`;
+    const m = altre.length ? modulo([{ nome: 'sposta', etichetta: c.prodotti === 1 ? 'Sposta il prodotto in' : 'Sposta i prodotti in', tipo: 'scelta', opzioni: altre.map((x) => ({ valore: x.id, nome: x.nome })), largo: true }], { sposta: altre[0].id }, {
       scritta: 'Sposta e togli', dopo: 'Categoria tolta',
       salva: async (v) => { await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'DELETE', corpo: v }); f.chiudi(); await carica(); },
-    });
-    const f = finestra(`Togli «${c.nome}»`, h('div', {}, h('p', { class: 'c-frase' }, `Dentro ci sono ${c.prodotti === 1 ? 'un prodotto' : `${c.prodotti} prodotti`}. Dove li spostiamo?`), m.el));
+    }) : null;
+    const tutto = async () => {
+      if (!(await conferma(`Togliere «${c.nome}» e ${loro}?`, {
+        si: 'Togli tutto',
+        dettaglio: `${c.prodotti === 1 ? 'Il prodotto esce' : 'I prodotti escono'} dal sito e dal lookbook, con le foto caricate per ${c.prodotti === 1 ? 'lui' : 'loro'}. Non si può annullare.`,
+      }))) return;
+      try {
+        await api(`catalogo/categorie/${enc(c.id)}`, { metodo: 'DELETE', corpo: { conProdotti: true } });
+        if (m) salvato(m.el);
+        f.chiudi();
+        avviso('Categoria tolta');
+        await carica();
+      } catch (e) { errore(e); }
+    };
+    const f = finestra(`Togli «${c.nome}»`, h('div', { class: 'c-due' },
+      h('p', { class: 'c-frase c-frase--su' }, c.prodotti === 1 ? 'Dentro c\'è un prodotto.' : `Dentro ci sono ${c.prodotti} prodotti.`),
+      m ? m.el : null,
+      m ? h('p', { class: 'c-due__oppure' }, 'oppure') : null,
+      tasto(`Togli anche ${loro}`, tutto, { tipo: 'pericolo' })));
+  }
+  await carica();
+}
+
+// ------------------------------------------------------------------ la pagina iniziale
+
+/**
+ * «La collezione» in pagina iniziale: i prodotti scelti, in ordine (da 1 a 12). Ogni tocco salva subito, come l'ordine
+ * dei prodotti. Un prodotto nascosto resta nell'elenco ma sul sito non si vede; uno tolto esce da solo.
+ */
+async function schermataVetrina(dove, { segnale }) {
+  const corpo = h('div');
+  let dati = null, occupato = false;
+  dove.append(testa('Pagina iniziale', {
+    indietro: 'prodotti',
+    sotto: 'I prodotti di «La collezione» in pagina iniziale, in quest\'ordine.',
+    tasti: [tasto('Aggiungi', aggiungi)],
+  }), corpo);
+
+  async function carica(fuoco = null) {
+    try {
+      dati = await attesa(corpo, api('catalogo/vetrina', { segnale }));
+      disegna();
+      if (fuoco) corpo.querySelector(`${fuoco}:not(:disabled)`)?.focus();
+    } catch (e) { errore(e); }
+  }
+  function disegna() {
+    const s = dati.scelti;
+    metti(corpo,
+      s.length ? gruppo('', s.map((p, i) => riga({
+        immagine: p.miniatura,
+        titolo: p.titolo,
+        sotto: p.categoria,
+        pillole: [p.sulSito ? null : pillola(`${p.perche}: ora non si vede`, 'grigio')],
+        href: `#/prodotti/${enc(p.id)}`,
+        spenta: !p.sulSito,
+        comandi: [
+          freccia('su', `Sposta prima: ${p.titolo}`, () => salva(scambia(s, i, -1), `[data-su="${CSS.escape(p.id)}"]`), { spento: i === 0, dataset: { su: p.id } }),
+          freccia('giu', `Sposta dopo: ${p.titolo}`, () => salva(scambia(s, i, 1), `[data-giu="${CSS.escape(p.id)}"]`), { spento: i === s.length - 1, dataset: { giu: p.id } }),
+          h('button', { type: 'button', class: 'c-freccia c-foto__togli', 'aria-label': `Togli dalla pagina iniziale: ${p.titolo}`, title: 'Togli', onclick: () => togli(p) }, '×'),
+        ],
+      }))) : vuoto('Nessun prodotto.', tasto('Aggiungi', aggiungi, { tipo: 'chiaro' })),
+      h('p', { class: 'c-frase c-frase--sotto' }, `${s.length === 1 ? '1 prodotto' : `${s.length} prodotti`} su ${dati.massimo}. Per togliere tutta la sezione: Pagine del sito.`));
+  }
+  const scambia = (s, i, verso) => { const ids = s.map((x) => x.id); [ids[i], ids[i + verso]] = [ids[i + verso], ids[i]]; return ids; };
+  async function salva(ids, fuoco = null, frase = 'Fatto') {
+    if (occupato) return false;
+    occupato = true;
+    try {
+      await api('catalogo/vetrina', { metodo: 'PUT', corpo: { prodotti: ids } });
+      avviso(frase);
+      await carica(fuoco);
+      return true;
+    } catch (e) { errore(e); await carica(); return false; } finally { occupato = false; }
+  }
+  function togli(p) {
+    if (dati.scelti.length <= 1) { avviso('Lascia almeno un prodotto. Per togliere tutta la sezione: Pagine del sito.', 'errore'); return; }
+    salva(dati.scelti.filter((x) => x.id !== p.id).map((x) => x.id), null, 'Tolto dalla pagina iniziale');
+  }
+  function aggiungi() {
+    if (!dati) return;
+    if (dati.scelti.length >= dati.massimo) { avviso(`Al più ${dati.massimo} prodotti: prima togline uno.`, 'errore'); return; }
+    if (!dati.altri.length) { avviso('Tutti i prodotti sul sito sono già in pagina iniziale.', 'errore'); return; }
+    // (raggruppati per categoria, come l'elenco dei prodotti; si aggiungono in fondo)
+    const gruppi = [];
+    for (const p of dati.altri) {
+      const g = gruppi.find((x) => x.nome === p.categoria);
+      if (g) g.voci.push(p); else gruppi.push({ nome: p.categoria, voci: [p] });
+    }
+    const f = finestra('Aggiungi alla pagina iniziale', h('div', {},
+      h('p', { class: 'c-frase c-frase--su' }, 'Va in fondo: poi lo sposti con le frecce.'),
+      gruppi.map((g) => gruppo(g.nome, g.voci.map((p) => riga({
+        immagine: p.miniatura,
+        titolo: p.titolo,
+        onclick: async () => { if (await salva([...dati.scelti.map((x) => x.id), p.id], null, 'Aggiunto')) f.chiudi(); },
+      }))))), { larga: true });
   }
   await carica();
 }

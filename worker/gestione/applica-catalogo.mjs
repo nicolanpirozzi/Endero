@@ -9,6 +9,17 @@ import { catalogoDiPartenza, collezioneDalCatalogo, indiceFoto, indirizzoProdott
 
 const vero = (v) => v === true || v === 1 || v === '1';
 
+// I prodotti di «La collezione» in pagina iniziale scelti dal backoffice (worker/gestione/catalogo.mjs): { prodotti: [id] },
+// da 1 a 12, in ordine. Finché non si sceglie niente restano i dodici look di contenuti/it/home.json (vetrina.look).
+export const VETRINA = 'catalogo.vetrina';
+export const VETRINA_MASSIMO = 12;
+
+/** I prodotti dei look di partenza (nomi di foto): quello che ha la foto come copertina o, se no, fra le sue foto. */
+export function vetrinaDiPartenza(files, prodotti) {
+  const ids = (files || []).map((f) => (prodotti.find((p) => p.foto?.[0] === f) || prodotti.find((p) => p.foto?.includes(f)))?.id).filter(Boolean);
+  return [...new Set(ids)];
+}
+
 export function applica(c, dati) {
   const seminati = dati.impostazioni?.['catalogo.seminati'];
   const collezione = c.testi?.collezione;
@@ -32,6 +43,17 @@ export function applica(c, dati) {
   // a Maglieria e a Giacche e cappotti) portano alla categoria, o alla collezione.
   const col = collezioneDalCatalogo(collezione, c.catalogo, archivio);
   const pagine = new Set([...col.lookbook.tipi.map((t) => `/collezione/${t.id}/`), ...col.prodotti.map(indirizzoProdotto)]);
+  // La pagina iniziale: i prodotti scelti, con la loro copertina di oggi (src/parti/sezioni.mjs, vetrina, li ritrova
+  // dalla foto). I nascosti o tolti non ci sono; se non ne resta nessuno, i look di partenza, o i primi della collezione.
+  const scelta = dati.impostazioni?.[VETRINA];
+  if (Array.isArray(scelta?.prodotti) && c.testiHome?.vetrina) {
+    const copertina = (id) => col.look.find((k) => k.prodotto === id)?.file;
+    const quanti = c.testiHome.vetrina.quanti || VETRINA_MASSIMO;
+    let look = scelta.prodotti.map(copertina).filter(Boolean);
+    if (!look.length) look = (c.testiHome.vetrina.look || []).filter((f) => col.look.some((k) => k.file === f || k.foto?.includes(f)));
+    if (!look.length) look = col.look.slice(0, quanti).map((k) => k.file);
+    c.testiHome = { ...c.testiHome, vetrina: { ...c.testiHome.vetrina, look: look.slice(0, quanti) } };
+  }
   return {
     ritocca: (percorso, html) => html.replace(/href="(\/collezione\/([a-z0-9-]+)\/(?:[a-z0-9-]+\/)?)(#[^"]*)?"/g, (tutto, indirizzo, categoria, ancora) => {
       if (pagine.has(indirizzo)) return tutto;

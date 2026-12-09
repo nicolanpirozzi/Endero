@@ -586,9 +586,15 @@ async function provaKit(browser) {
       controlla('utenti: il proprio nome si cambia e si salva', x.stato === 200 && dopo.nome === 'Nome di prova cambiato' && dopo.attivo, `${x.stato} ${dopo.nome}`);
       const reg = (await chiama('GET', 'registro?cosa=utenti')).json.voci || [];
       controlla(`registro: «${reg[0]?.frase}»`, /^Nome di prova@esempio\.it: «.*» → «Nome di prova cambiato»$/.test(reg[0]?.frase || '') && !/Riacceso/.test(reg[0]?.frase || ''));
+      // (dal 2026-12-09 ci si spegne e ci si toglie anche da soli, purché resti un'altra persona che può entrare:
+      // con l'altra spenta, spegnersi è rifiutato con qualsiasi valore; il resto in tools/prova-gestione-resto.js)
+      await chiama('PATCH', 'utenti/secondo@esempio.it', { attivo: false });
       const spegni = [];
       for (const v of [false, 0, null, '']) spegni.push((await chiama('PATCH', `utenti/${EMAIL}`, { attivo: v })).stato);
-      controlla(`spegnersi da soli: rifiutato con false, 0, null e "" (${spegni.join(' ')})`, spegni.every((n) => n === 422) && (await mio()).attivo);
+      const via = await chiama('DELETE', `utenti/${EMAIL}`);
+      controlla(`spegnersi o togliersi da soli senza un altro che può entrare: rifiutato con false, 0, null, "" e «Togli» (${spegni.join(' ')} ${via.stato})`,
+        spegni.every((n) => n === 422) && via.stato === 422 && /almeno un'altra persona/.test(via.json.errore || '') && (await mio()).attivo);
+      await chiama('PATCH', 'utenti/secondo@esempio.it', { attivo: true });
       x = await chiama('PATCH', `utenti/${EMAIL}`, { nome: primaNome });
       controlla('utenti: il nome di prima rimesso', x.stato === 200 && (await mio()).nome === primaNome);
     }

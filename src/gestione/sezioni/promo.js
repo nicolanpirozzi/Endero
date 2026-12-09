@@ -1,8 +1,9 @@
 // Backoffice, «Promo e barra» (proprietario, 2026-12-08, punto 19 della direzione creativa): la promo sulle camicie
 // (da quante camicie, quanto sconto, dal giorno, fino al giorno) e la barra in cima a ogni pagina del sito. Una promo
-// sola alla volta: «Nuova promo» svuota nome e date, e si salva al posto di quella di prima. API in
+// sola alla volta: «Nuova promo» svuota nome e date, e si salva al posto di quella di prima. «Togli la promo» spegne
+// promo e barra in un tocco (dal 2026-12-09): restano scritte, per riaccenderle. API in
 // worker/gestione/configuratore.mjs (configuratore/promo).
-import { h, api, attesa, testa, tasto, pillola, scheda, modulo, errore, avviso, metti, ErroreApi } from '../kit.js';
+import { h, api, attesa, testa, tasto, pillola, scheda, modulo, errore, avviso, metti, conferma, lasciare, ErroreApi } from '../kit.js';
 import { ICONE } from './icone.js';
 import { confermaCambi } from './configuratore.js';
 import { NIENTE, rigaLunga, adatta } from './comune.js';
@@ -49,10 +50,30 @@ export default {
       c('nome').focus();
       avviso('Scrivi nome e date, poi Salva.');
     };
-    dove.append(testa('Promo e barra', { sotto: 'Lo sconto sulle camicie e la barra in cima al sito.', tasti: [tasto('Nuova promo', nuova, { tipo: 'chiaro' })] }), corpo);
+    // Togli la promo: spenta la promo e spenta la barra, con il resto com'è salvato (ciò che è scritto e non salvato
+    // prima si chiede, come uscendo)
+    let salvata = null, togliendo = false;
+    const togli = async () => {
+      if (!m || !salvata || togliendo) return;
+      if (!salvata.attiva && !salvata.barra) { avviso('La promo è già tolta.'); return; }
+      if (!(await lasciare(m.el))) return;
+      if (!(await conferma('Togliere la promo?', { si: 'Togli', dettaglio: 'Lo sconto e la barra spariscono subito dal sito.' }))) return;
+      togliendo = true;
+      try {
+        const fatto = await api('configuratore/promo', { metodo: 'PUT', corpo: { ...salvata, attiva: false, barra: false } });
+        riempi(fatto.promo);
+        disegnaStato(fatto.promo, fatto.stato);
+        avviso('Promo tolta');
+      } catch (e) { errore(e); } finally { togliendo = false; }
+    };
+    dove.append(testa('Promo e barra', {
+      sotto: 'Lo sconto sulle camicie e la barra in cima al sito.',
+      tasti: [tasto('Togli la promo', togli, { tipo: 'chiaro' }), tasto('Nuova promo', nuova, { tipo: 'chiaro' })],
+    }), corpo);
 
     let r;
     try { r = await attesa(corpo, api('configuratore/promo', { segnale })); } catch (e) { errore(e); return; }
+    salvata = r.promo;
     const max = r.barra_massimi || {};
     const stato = h('div', { class: 'gc-stato' });
     const disegnaStato = (p, s) => metti(stato, pillola(...STATI[s]), h('p', { class: 'gc-frase' }, riassunto(p, s)));
@@ -94,6 +115,7 @@ export default {
         if (!prova.cambi.length) { m.salvato(); avviso(NIENTE); throw annulla(); }
         if (!(await confermaCambi('Salvare la promo?', prova.cambi))) throw annulla();
         const fatto = await api('configuratore/promo', { metodo: 'PUT', corpo: corpoPut });
+        salvata = fatto.promo;
         disegnaStato(fatto.promo, fatto.stato);
         ricorda();
       },
@@ -126,6 +148,20 @@ export default {
       if (!misura.isConnected || !c('breve').value.trim()) return false;
       const frase = misura.querySelector('.gc-barra__breve');
       return !!frase && frase.scrollWidth > frase.clientWidth + 1;
+    }
+    // il modulo com'è salvato (dopo «Togli la promo»): niente da salvare, niente da chiedere uscendo
+    function riempi(p) {
+      salvata = p;
+      for (const [nome, { c: campo, casella }] of m.caselle) {
+        if (!(nome in p)) continue;
+        if (campo.tipo === 'interruttore') casella.checked = !!p[nome]; else casella.value = p[nome] ?? '';
+        m.segna(nome, '');
+      }
+      ricorda();
+      adatta(c('testo'));
+      anteprima();
+      m.el.dispatchEvent(new Event('change'));
+      m.salvato();
     }
     let ultimo = {};
     function ricorda() { ultimo = { nome: c('nome').value, da: c('da').value.trim(), sconto: c('sconto').value.trim(), al: c('al').value }; }

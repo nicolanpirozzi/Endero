@@ -618,7 +618,9 @@ async function puntoSchermo(page, x, y) {
       await page.click('.g-dialogo button[value=si]');
     }
     await page.waitForSelector('.g-finestra select');
-    controlla('togliere una categoria piena: chiede dove spostare i prodotti', /Dove li spostiamo/.test(await page.textContent('.g-finestra:has(select)')));
+    // (due strade: spostarlo in un'altra categoria, o toglierlo con lei: tools/prova-gestione-resto.js)
+    const dueStrade = await page.textContent('.g-finestra:has(select)');
+    controlla('togliere una categoria piena: chiede dove spostare il prodotto, o di toglierlo con lei', /Dentro c'è un prodotto\./.test(dueStrade) && /Sposta il prodotto in/.test(dueStrade) && /Togli anche il suo prodotto/.test(dueStrade), dueStrade);
     await page.locator('.g-finestra select').selectOption('felpe');
     await page.dblclick('.g-finestra button[type=submit]');
     await aspetta(async () => (await page.$$eval('.c-riga', (x) => x.length)) === 4, 6000);
