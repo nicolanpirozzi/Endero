@@ -51,8 +51,12 @@ export function icona(svg) {
 
 // ------------------------------------------------------------------ numeri e date
 
-const EURO = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
-/** Centesimi in euro scritti all'italiana: 8000 → «80,00 €» (i tondi senza decimali: «80 €»). */
+// (con il punto anche da 1.000 a 9.999: in italiano Intl lo mette solo dalle 10.000 in su)
+const EURO = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
+const NUMERO = new Intl.NumberFormat('it-IT', { useGrouping: 'always' });
+/** Un numero all'italiana, con il punto delle migliaia: 9288 → «9.288». */
+export const numero = (n) => NUMERO.format(n);
+/** Centesimi in euro scritti all'italiana: 8000 → «80,00 €» (i tondi senza decimali: «80 €»), 928800 → «9.288 €». */
 export function euro(c) {
   if (c === null || c === undefined || c === '') return '';
   const n = Number(c) / 100;
@@ -78,8 +82,12 @@ export class ErroreApi extends Error {
   constructor(frase, stato, campo) { super(frase); this.frase = frase; this.stato = stato; this.campo = campo || ''; }
 }
 let suUscita = () => {};
-/** Chi chiamare quando la sessione non c'è più (la pagina torna all'accesso). */
-export const quandoEsce = (f) => { suUscita = f; };
+let chiSono = () => '';
+/**
+ * Chi chiamare quando la sessione non c'è più (la pagina torna all'accesso), e chi è entrato (`email()`: per entrare
+ * di nuovo senza lasciare la schermata, quando la sessione finisce mentre si salva).
+ */
+export const quandoEsce = (f, email = () => '') => { suUscita = f; chiSono = email; };
 
 /**
  * Chiama un'API del backoffice: api('ordini/12') → GET /gestione/api/ordini/12. Con `corpo` è un POST (o il `metodo`
@@ -103,16 +111,98 @@ export async function api(percorso, { metodo, corpo, segnale } = {}) {
   // non diventare una risposta vuota che la schermata di prima prova a disegnare)
   const x = await r.json().catch((e) => { if (e?.name === 'AbortError' || segnale?.aborted) throw e; return {}; });
   if (segnale?.aborted) throw Object.assign(new Error('annullato'), { name: 'AbortError' });
-  if (r.status === 401) { suUscita(); throw new ErroreApi(x.errore || 'Entra con la tua email.', 401); }
+  if (r.status === 401) {
+    // Sessione finita mentre si lavora. Se si stava salvando, o c'è qualcosa di scritto, si entra di nuovo in una
+    // finestra sopra la schermata e la richiesta riparte da sola: niente di ciò che è scritto si perde. Altrimenti la
+    // pagina torna all'accesso.
+    const salva = (metodo || (corpo === undefined ? 'GET' : 'POST')) !== 'GET';
+    if (!percorso.startsWith('accesso/') && chiSono() && (salva || nonSalvato())) {
+      if (await rientra()) return api(percorso, { metodo, corpo, segnale });
+      throw new ErroreApi('Non salvato: entra di nuovo e premi Salva.', 401);
+    }
+    chiudiFinestre();
+    suUscita();
+    throw new ErroreApi(x.errore || 'Entra con la tua email.', 401);
+  }
   if (!r.ok || x.ok === false) throw new ErroreApi(x.errore || 'Qualcosa non ha funzionato. Riprova.', r.status, x.campo);
   return x;
 }
 
+let rientro = null;
+let ultimoCodice = 0;
+/**
+ * La finestra per entrare di nuovo con il codice, sopra la schermata. Risolve vero quando si è dentro. Il codice parte
+ * da solo, ma non due volte in un minuto (chiusa e riaperta, vale quello appena arrivato).
+ */
+function rientra() {
+  rientro ||= new Promise((fatto) => {
+    const email = chiSono();
+    let dentro = false;
+    const frase = h('p', { class: 'g-rientra__frase', role: 'status' }, `Ti mandiamo un codice a ${email}. Ciò che hai scritto resta.`);
+    const codice = h('input', { id: 'rientra-codice', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: 6, placeholder: '000000', class: 'g-codice', 'aria-describedby': 'rientra-errore' });
+    const sbaglio = h('p', { class: 'g-campo__errore', id: 'rientra-errore', role: 'alert', hidden: true });
+    const entra = h('button', { type: 'submit', class: 'g-tasto g-tasto--largo' }, 'Entra');
+    const ancora = h('button', { type: 'button', class: 'g-link' }, 'Mandami un altro codice');
+    const di = (t) => { sbaglio.textContent = t; sbaglio.hidden = !t; };
+    const chiedi = async () => {
+      di('');
+      try {
+        await api('accesso/codice', { corpo: { email } });
+        ultimoCodice = Date.now();
+        frase.textContent = `Ti abbiamo mandato un codice a ${email}: scrivilo qui. Ciò che hai scritto resta.`;
+      } catch (e) { di(e?.frase || 'Qualcosa non ha funzionato. Riprova.'); }
+    };
+    const modulo = h('form', { class: 'g-rientra', novalidate: true },
+      frase, h('div', { class: 'g-campo' }, h('label', { for: 'rientra-codice', class: 'g-campo__etichetta' }, 'Codice'), codice), sbaglio, entra, ancora);
+    // il codice incollato o scritto per intero entra da solo
+    codice.addEventListener('input', () => { codice.value = codice.value.replace(/\D/g, '').slice(0, 6); di(''); if (codice.value.length === 6) modulo.requestSubmit(); });
+    ancora.addEventListener('click', async () => {
+      if (ancora.disabled) return;
+      ancora.disabled = true;
+      await chiedi();
+      ancora.disabled = false;
+      codice.focus();
+    });
+    modulo.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (entra.disabled) return;
+      if (codice.value.length !== 6) { di('Il codice ha 6 cifre.'); codice.focus(); return; }
+      entra.disabled = true;
+      try {
+        await api('accesso/entra', { corpo: { email, codice: codice.value } });
+        dentro = true;
+        f.chiudi();
+      } catch (err) { di(err?.frase || 'Qualcosa non ha funzionato. Riprova.'); codice.select(); } finally { entra.disabled = false; }
+    });
+    const f = finestra('Entra di nuovo per salvare', modulo, { quandoChiude: () => { rientro = null; fatto(dentro); } });
+    codice.focus();
+    if (Date.now() - ultimoCodice < 60000) frase.textContent = `Scrivi il codice che ti abbiamo appena mandato a ${email}. Ciò che hai scritto resta.`;
+    else chiedi();
+  });
+  return rientro;
+}
+
 // ------------------------------------------------------------------ attese, avvisi, conferme
+
+let ricarica = () => location.reload();
+/** Chi rifà la schermata quando si preme «Riprova» su un caricamento andato male. */
+export const quandoRiprova = (f) => { ricarica = f; };
+
+/** Il riquadro di un caricamento andato male, con «Riprova» (di partenza rifà la schermata). */
+export function nonCaricato(riprova = () => ricarica()) {
+  const t = tasto('Riprova', async () => {
+    if (t.disabled || !(await lasciare())) return;
+    t.disabled = true;
+    riprova();
+  }, { tipo: 'chiaro' });
+  return h('div', { class: 'g-vuoto g-non-caricato', role: 'alert' }, h('p', {}, 'Non si è caricato.'), t);
+}
 
 /**
  * La rotella «filo che cuce» dentro `dove` mentre `lavoro` (una promessa) va avanti, se dura più di un terzo di
- * secondo. Restituisce il risultato del lavoro.
+ * secondo. Restituisce il risultato del lavoro. Se il lavoro va male e `dove` è ancora vuoto (era il primo
+ * caricamento di una schermata), al suo posto resta il riquadro «Non si è caricato.» con «Riprova»: l'errore esce con
+ * `mostrato`, e errore() non ripete l'avviso.
  */
 export async function attesa(dove, lavoro, frase = 'Un attimo…') {
   let rotella = null;
@@ -122,27 +212,186 @@ export async function attesa(dove, lavoro, frase = 'Un attimo…') {
     rotella.querySelector('p').textContent = frase;
     dove.append(rotella);
   }, 350);
-  try { return await lavoro; } finally { clearTimeout(t); rotella?.remove(); }
+  try { return await lavoro; } catch (e) {
+    clearTimeout(t); rotella?.remove();
+    // (non per «non c'è» né per «entra»: lì Riprova non serve)
+    const inutile = e?.name === 'AbortError' || (e instanceof ErroreApi && (e.stato === 401 || e.stato === 404));
+    if (!inutile && dove.isConnected && !dove.children.length && e && typeof e === 'object') {
+      dove.append(nonCaricato());
+      e.mostrato = true;
+    }
+    throw e;
+  } finally { clearTimeout(t); rotella?.remove(); }
 }
 
 let zonaAvvisi = null;
 /** Un avviso breve in basso («Salvato»), che se ne va da solo. `tipo`: 'ok' o 'errore'. */
 export function avviso(frase, tipo = 'ok') {
   if (!zonaAvvisi) { zonaAvvisi = h('div', { class: 'g-avvisi', 'aria-live': 'polite' }); document.body.append(zonaAvvisi); }
-  const a = h('div', { class: `g-avviso g-avviso--${tipo}`, role: tipo === 'errore' ? 'alert' : 'status' }, frase);
+  const a = h('div', { class: `g-avviso g-avviso--${tipo}`, role: tipo === 'errore' ? 'alert' : 'status', dataset: { quando: String(Date.now()) } }, frase);
   zonaAvvisi.append(a);
   setTimeout(() => { a.classList.add('g-avviso--via'); setTimeout(() => a.remove(), 300); }, tipo === 'errore' ? 5000 : 2200);
 }
-/** Mostra l'errore di un'API (o di altro) con un avviso. */
+/**
+ * Cambiando schermata: via gli avvisi d'errore rimasti dalla schermata di prima (non quelli appena nati, che spiegano
+ * proprio il cambio: «Prima crea una categoria.»).
+ */
+export function togliErrori() {
+  const ora = Date.now();
+  for (const a of zonaAvvisi?.querySelectorAll('.g-avviso--errore') || []) if (ora - Number(a.dataset.quando) > 500) a.remove();
+}
+/** Mostra l'errore di un'API (o di altro) con un avviso (se non l'ha già detto il riquadro di attesa()). */
 export function errore(e) {
   if (e?.name === 'AbortError') return;
-  avviso(e?.frase || 'Qualcosa non ha funzionato. Riprova.', 'errore');
   if (!(e instanceof ErroreApi)) console.error(e);
+  if (!e?.mostrato) avviso(e?.frase || 'Qualcosa non ha funzionato. Riprova.', 'errore');
 }
+
+// ------------------------------------------------------------------ modifiche non salvate
+
+// Un modulo toccato (scritto, scelto, acceso o spento) resta «toccato» finché non si salva. Cambiando schermata, scheda
+// o filtro, con «Indietro», chiudendo una finestra o la pagina, prima si chiede.
+const toccati = new Set();
+/** Segue un modulo fatto a mano (modulo() lo fa da sé): `salvato(form)` dopo che si è salvato. */
+export function seguiModifiche(form) {
+  const tocca = () => toccati.add(form);
+  form.addEventListener('input', tocca);
+  form.addEventListener('change', tocca);
+  return form;
+}
+/**
+ * Il modulo è salvato (o non c'era niente da salvare): non si chiede più niente. Con un pezzo di pagina vale per tutti
+ * i moduli che contiene (un prodotto appena tolto: ciò che c'era scritto non serve più).
+ */
+export const salvato = (dove) => { for (const f of [...toccati]) if (dove.contains(f)) toccati.delete(f); };
+/** C'è un modulo toccato e non salvato (dentro `dove`, se dato)? */
+export function nonSalvato(dove = null) {
+  let si = false;
+  for (const f of toccati) {
+    // (una finestra appena chiusa resta nella pagina fino all'evento close: il suo modulo non conta più)
+    if (!f.isConnected || f.closest('dialog:not([open])')) toccati.delete(f);
+    else if (!dove || dove.contains(f)) si = true;
+  }
+  return si;
+}
+/**
+ * Prima di lasciare la schermata (o la finestra `dove`): se c'è qualcosa di non salvato chiede «Uscire senza
+ * salvare?». Risolve vero se si può andare (e ciò che era scritto non conta più).
+ */
+export async function lasciare(dove = null) {
+  if (!nonSalvato(dove)) return true;
+  const via = await conferma('Hai modifiche non salvate. Uscire senza salvare?', { si: 'Esci', no: 'Resta' });
+  if (via) for (const f of [...toccati]) if (!dove || dove.contains(f)) toccati.delete(f);
+  return via;
+}
+// ricaricare o chiudere la pagina: la domanda è quella del browser
+addEventListener('beforeunload', (e) => { if (nonSalvato()) { e.preventDefault(); e.returnValue = ''; } });
+
+// ------------------------------------------------------------------ finestre e tasto Indietro
+
+// Ogni finestra aperta ha una voce nella cronologia, con lo stesso indirizzo: il tasto Indietro del telefono (o del
+// browser) chiude la finestra in cima e non cambia schermata. Le voci si mettono e si tolgono in fila (history.back()
+// arriva dopo): una finestra che si chiude e un cambio di schermata subito dopo non si pestano i piedi. allinea()
+// riporta le voci al numero di finestre aperte, guardando com'è la cronologia quando tocca a lei.
+const aperte = [];
+let fila = Promise.resolve();
+let ritorno = null;
+const inFila = (lavoro) => (fila = fila.then(lavoro).catch((e) => console.error(e)));
+const livello = () => Number(history.state?.gLivello) || 0;
+const quante = () => aperte.filter((v) => v.d.open).length;
+function allinea() {
+  return inFila(async () => {
+    while (livello() < quante()) history.pushState({ gLivello: livello() + 1 }, '');
+    const via = livello() - quante();
+    if (via > 0) {
+      await new Promise((fatto) => {
+        const t = setTimeout(() => { ritorno = null; fatto(); }, 1000);
+        ritorno = () => { clearTimeout(t); ritorno = null; fatto(); };
+        history.go(-via);
+      });
+    }
+  });
+}
+addEventListener('popstate', () => {
+  if (ritorno) { ritorno(); return; }
+  // Indietro: si chiudono le finestre sopra la voce dove si è tornati; una con qualcosa di scritto prima chiede
+  const n = livello();
+  for (let i = aperte.length - 1; i >= 0 && quante() > n; i--) {
+    const v = aperte[i];
+    if (!v.d.open) continue;
+    if (nonSalvato(v.d)) { v.chiediChiudi(); break; }
+    v.d.close();
+  }
+  allinea();
+});
+// (pagina ricaricata con una finestra aperta: la sua voce non vale più; tornarci indietro ricaricherebbe la pagina)
+if (livello()) history.replaceState(null, '');
+// Il dito che chiude una finestra non tocca ciò che c'era sotto: con un doppio tocco su «Salva» il primo salva e chiude,
+// il secondo, nello stesso punto (entro 20 px) e subito dopo (entro 0,6 s dal primo), cadrebbe sulla barra in fondo e
+// cambierebbe schermata. Si perde; un tocco voluto su ciò che c'era sotto arriva più tardi, o altrove, e passa.
+// (anche prima che arrivi l'avviso «close»: la finestra è già chiusa ma ancora in elenco)
+let fantasma = null;
+addEventListener('click', (e) => {
+  if (!e.detail || e.target.closest?.('dialog[open]')) return;
+  const vicino = (t) => t && performance.now() < t.t + 600 && Math.hypot(e.clientX - t.x, e.clientY - t.y) <= 20;
+  if (!vicino(fantasma) && !aperte.some((v) => !v.d.open && vicino(v.tocco))) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+
+/**
+ * Apre un <dialog> come finestra: in cima a tutto, con la sua voce nella cronologia. Toccando fuori, con Esc o con
+ * Indietro si chiude, ma se dentro c'è qualcosa di scritto prima chiede. Restituisce { chiudi, chiediChiudi }.
+ */
+export function apri(d, { quandoChiude = () => {}, fuori = true } = {}) {
+  const v = { d };
+  v.chiediChiudi = async () => { if (d.open && (await lasciare(d))) d.close(); allinea(); };
+  if (fuori) d.addEventListener('click', (e) => { if (e.target === d) v.chiediChiudi(); });
+  d.addEventListener('cancel', (e) => { if (nonSalvato(d)) { e.preventDefault(); v.chiediChiudi(); } });
+  d.addEventListener('pointerdown', (e) => { v.tocco = { x: e.clientX, y: e.clientY, t: performance.now() }; }, true);
+  d.addEventListener('close', () => {
+    if (v.tocco) fantasma = v.tocco;
+    const i = aperte.indexOf(v);
+    if (i >= 0) aperte.splice(i, 1);
+    d.remove();
+    allinea();
+    quandoChiude();
+  });
+  document.body.append(d);
+  d.showModal();
+  aperte.push(v);
+  allinea();
+  return { chiudi: () => d.close(), chiediChiudi: v.chiediChiudi };
+}
+/** Chiude tutte le finestre aperte, senza chiedere (cambiando schermata). */
+export function chiudiFinestre() {
+  for (const v of [...aperte].reverse()) if (v.d.open) v.d.close();
+  allinea();
+}
+/** L'indirizzo di prima, rimesso senza cambiare schermata («Resta» dopo Indietro). */
+export const rimetti = (hash) => inFila(() => history.pushState(null, '', hash || location.pathname + location.search));
+/**
+ * Cambia schermata (`dove`: 'ordini/12'): prima chiede se c'è qualcosa di non salvato, chiude le finestre, poi cambia
+ * l'indirizzo, in fila dopo le voci delle finestre. Risolve vero se è andata.
+ */
+export async function vai(dove) {
+  if (!(await lasciare())) return false;
+  chiudiFinestre();
+  inFila(() => { location.hash = `#/${dove}`; });
+  return true;
+}
+// i link della pagina (#/…) passano da vai(): prima la domanda, e nessuna finestra resta aperta sopra
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.('a[href^="#/"]');
+  if (!a || a.target) return;
+  e.preventDefault();
+  vai(a.getAttribute('href').replace(/^#\/?/, ''));
+}, true);
 
 /**
  * Una domanda prima di un'azione che non si annulla («Eliminare questo prodotto?»). Risolve vero se si conferma.
- * `si`: la scritta del tasto (rosso se `pericolo`).
+ * `si`: la scritta del tasto (rosso se `pericolo`). Indietro o Esc: come «no».
  */
 export function conferma(domanda, { si = 'Sì', no = 'Annulla', pericolo = true, dettaglio = '' } = {}) {
   return new Promise((fatto) => {
@@ -153,28 +402,46 @@ export function conferma(domanda, { si = 'Sì', no = 'Annulla', pericolo = true,
         h('div', { class: 'g-dialogo__tasti' },
           h('button', { class: 'g-tasto g-tasto--chiaro', value: 'no' }, no),
           h('button', { class: `g-tasto ${pericolo ? 'g-tasto--pericolo' : ''}`, value: 'si' }, si))));
-    d.addEventListener('close', () => { d.remove(); fatto(d.returnValue === 'si'); });
-    document.body.append(d);
-    d.showModal();
+    apri(d, { fuori: false, quandoChiude: () => fatto(d.returnValue === 'si') });
   });
 }
 
 /**
- * Una finestra con dentro ciò che si vuole (un modulo, un elenco). Restituisce { chiudi, dentro }.
- * Si chiude con la X, con Esc o toccando fuori.
+ * Una finestra con dentro ciò che si vuole (un modulo, un elenco). Restituisce { chiudi, dentro, dialogo }.
+ * Si chiude con la X, con Esc, toccando fuori o con Indietro: se dentro c'è qualcosa di scritto, prima chiede. Sul
+ * telefono sale dal basso, e con la tastiera aperta resta sopra la tastiera (tasti in fondo compresi).
  */
 export function finestra(titolo, contenuto, { larga = false, quandoChiude = () => {} } = {}) {
   const dentro = h('div', { class: 'g-finestra__corpo' }, contenuto);
+  let f = null;
   const d = h('dialog', { class: `g-finestra${larga ? ' g-finestra--larga' : ''}`, 'aria-label': titolo },
     h('div', { class: 'g-finestra__testa' },
       h('h2', { class: 'g-finestra__titolo' }, titolo),
-      h('button', { class: 'g-x', type: 'button', 'aria-label': 'Chiudi', onclick: () => d.close() }, '×')),
+      h('button', { class: 'g-x', type: 'button', 'aria-label': 'Chiudi', onclick: () => f.chiediChiudi() }, '×')),
     dentro);
-  d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
-  d.addEventListener('close', () => { d.remove(); quandoChiude(); });
-  document.body.append(d);
-  d.showModal();
-  return { chiudi: () => d.close(), dentro, dialogo: d };
+  const via = sopraTastiera(d);
+  f = apri(d, { quandoChiude: () => { via(); quandoChiude(); } });
+  return { chiudi: f.chiudi, dentro, dialogo: d };
+}
+
+/**
+ * Sul telefono la tastiera non accorcia la pagina, solo la parte che si vede (visualViewport): la finestra si alza e
+ * si accorcia con lei, così il campo e i tasti in fondo restano in vista. Restituisce chi smette di seguirla.
+ */
+function sopraTastiera(d) {
+  const vv = window.visualViewport;
+  if (!vv) return () => {};
+  const segui = (e) => {
+    d.style.setProperty('--tastiera', `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`);
+    d.style.setProperty('--visibile', `${Math.round(vv.height)}px`);
+    // la tastiera si è appena aperta: il campo dove si scrive resta in vista, sopra i tasti in fondo
+    const a = document.activeElement;
+    if (e?.type === 'resize' && a && a !== d && d.contains(a) && a.matches('input, textarea, select')) requestAnimationFrame(() => a.scrollIntoView({ block: 'nearest' }));
+  };
+  vv.addEventListener('resize', segui);
+  vv.addEventListener('scroll', segui);
+  segui();
+  return () => { vv.removeEventListener('resize', segui); vv.removeEventListener('scroll', segui); };
 }
 
 // ------------------------------------------------------------------ pezzi di schermata
@@ -220,11 +487,34 @@ export function elenco(voci, { vuotoFrase = 'Ancora niente.' } = {}) {
   }));
 }
 
-/** Una fila di scelte (filtri): [{ id, nome, quanti }]; `scelta` l'id acceso; `cambia(id)` al tocco. */
+/**
+ * Una fila di scelte (filtri): [{ id, nome, quanti }]; `scelta` l'id acceso; `cambia(id)` al tocco (se c'è qualcosa
+ * di non salvato, prima si chiede). Sul telefono la fila scorre di lato: una sfumatura dice che ce n'è ancora, e la
+ * scelta accesa resta in vista.
+ */
 export function filtri(voci, scelta, cambia) {
-  return h('div', { class: 'g-filtri', role: 'tablist' }, voci.map((v) =>
-    h('button', { type: 'button', role: 'tab', class: 'g-filtro', 'aria-selected': v.id === scelta ? 'true' : 'false', onclick: () => cambia(v.id) },
-      v.nome, v.quanti !== undefined && v.quanti !== null ? h('span', { class: 'g-filtro__quanti' }, String(v.quanti)) : null)));
+  const f = h('div', { class: 'g-filtri', role: 'tablist' }, voci.map((v) =>
+    h('button', { type: 'button', role: 'tab', class: 'g-filtro', 'aria-selected': v.id === scelta ? 'true' : 'false', onclick: async () => { if (await lasciare()) cambia(v.id); } },
+      v.nome, v.quanti !== undefined && v.quanti !== null ? h('span', { class: 'g-filtro__quanti' }, typeof v.quanti === 'number' ? numero(v.quanti) : String(v.quanti)) : null)));
+  const sfuma = () => {
+    const resto = f.scrollWidth - f.clientWidth - f.scrollLeft;
+    f.classList.toggle('g-filtri--destra', resto > 2);
+    f.classList.toggle('g-filtri--sinistra', f.scrollLeft > 2);
+  };
+  f.addEventListener('scroll', sfuma, { passive: true });
+  let prima = true;
+  const guarda = new ResizeObserver(() => {
+    if (!f.isConnected) { guarda.disconnect(); return; }
+    if (prima) {
+      prima = false;
+      const s = f.querySelector('[aria-selected="true"]');
+      const oltre = s ? s.getBoundingClientRect().right - f.getBoundingClientRect().right : 0;
+      if (oltre > 0) f.scrollLeft += oltre + 32;
+    }
+    sfuma();
+  });
+  guarda.observe(f);
+  return f;
 }
 
 /** Una casella per cercare: chiama `cerca(testo)` mentre si scrive (dopo una breve pausa). */
@@ -242,7 +532,8 @@ export function cercatore(segnaposto, cerca, valore = '') {
  * dati), email, data, scelta (opzioni: [{ valore, nome }]), interruttore (sì/no), sezione (solo un titolo).
  * Facoltativi per campo: aiuto (una riga sotto), obbligatorio, max, min, segnaposto, largo (tutta la riga).
  * `salva(valori)` è una funzione async: se lancia ErroreApi con `campo`, l'errore va sotto quella casella.
- * Restituisce { el, valori(), segna(campo, frase) }.
+ * Toccato, il modulo resta «da salvare» finché `salva` non riesce: lasciandolo prima, si chiede (lasciare()).
+ * Restituisce { el, valori(), segna(campo, frase), salvato() } (salvato(): niente da salvare, non chiedere più).
  */
 export function modulo(campi, iniziali = {}, { salva, scritta = 'Salva', dopo = 'Salvato', tastiExtra = [] } = {}) {
   const caselle = new Map();
@@ -294,6 +585,7 @@ export function modulo(campi, iniziali = {}, { salva, scritta = 'Salva', dopo = 
   const bottone = h('button', { type: 'submit', class: 'g-tasto' }, scritta);
   const el = h('form', { class: 'g-modulo', novalidate: true }, h('div', { class: 'g-modulo__campi' }, righe),
     salva ? h('div', { class: 'g-modulo__tasti' }, tastiExtra, bottone) : null);
+  if (salva) seguiModifiche(el);
   el.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!salva || bottone.disabled) return;
@@ -309,6 +601,7 @@ export function modulo(campi, iniziali = {}, { salva, scritta = 'Salva', dopo = 
     bottone.textContent = 'Salvo…';
     try {
       await salva(valori());
+      salvato(el);
       avviso(dopo);
     } catch (err) {
       if (err instanceof ErroreApi && err.campo && segna(err.campo, err.frase)) caselle.get(err.campo).casella.focus();
@@ -318,7 +611,7 @@ export function modulo(campi, iniziali = {}, { salva, scritta = 'Salva', dopo = 
       bottone.textContent = prima;
     }
   });
-  return { el, valori, segna, caselle };
+  return { el, valori, segna, caselle, salvato: () => salvato(el) };
 }
 
 /** Un interruttore da solo (visibile sì/no in un elenco): `cambia(acceso)` è async; se fallisce torna com'era. */
@@ -334,7 +627,7 @@ export function interruttore(acceso, cambia, etichetta) {
 /** Scarica un file da un'API (l'esportazione per Excel): il browser lo salva con il suo nome. */
 export async function scaricaFile(percorso, nome) {
   const r = await fetch(`/gestione/api/${percorso}`, { headers: { 'X-Gestione': '1' }, credentials: 'same-origin' });
-  if (r.status === 401) { suUscita(); throw new ErroreApi('Entra con la tua email.', 401); }
+  if (r.status === 401) { chiudiFinestre(); suUscita(); throw new ErroreApi('Entra con la tua email.', 401); }
   if (!r.ok) throw new ErroreApi('Il file non si è scaricato. Riprova.', r.status);
   const url = URL.createObjectURL(await r.blob());
   const a = h('a', { href: url, download: nome });

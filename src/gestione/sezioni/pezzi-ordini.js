@@ -1,5 +1,5 @@
 // Backoffice, parte «ordini»: i pezzi in comune fra Ordini, Richieste e Vendite (src/gestione/sezioni/).
-import { h, api, avviso, errore, data, scaricaFile, tasto, pillola, metti } from '../kit.js';
+import { h, api, avviso, errore, data, scaricaFile, tasto, pillola, metti, seguiModifiche, salvato } from '../kit.js';
 
 /** La pillola PROVA, ben visibile: un ordine di prova non va cucito. */
 export const provaPillola = () => h('span', { class: 'g-pillola go-prova', title: 'Ordine di prova: nessun addebito' }, 'PROVA');
@@ -36,7 +36,7 @@ export function noteInterne(percorso, iniziali = []) {
   const sbaglio = h('p', { class: 'g-campo__errore', role: 'alert', hidden: true });
   const salva = h('button', { type: 'submit', class: 'g-tasto g-tasto--piccolo' }, 'Aggiungi nota');
   casella.addEventListener('input', () => { sbaglio.hidden = true; casella.removeAttribute('aria-invalid'); });
-  const modulo = h('form', { class: 'go-note__nuova g-campo', novalidate: true }, casella, sbaglio, h('div', { class: 'go-note__tasti' }, salva));
+  const modulo = seguiModifiche(h('form', { class: 'go-note__nuova g-campo', novalidate: true }, casella, sbaglio, h('div', { class: 'go-note__tasti' }, salva)));
   modulo.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (salva.disabled) return;
@@ -46,6 +46,7 @@ export function noteInterne(percorso, iniziali = []) {
     try {
       const r = await api(percorso, { corpo: { testo: casella.value } });
       casella.value = '';
+      salvato(modulo);
       disegna(r.note);
       avviso('Nota aggiunta');
     } catch (err) { errore(err); } finally {

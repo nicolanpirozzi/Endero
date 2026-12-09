@@ -2,14 +2,13 @@
 // Incassato e ordini pagati del periodo, confrontati con il periodo prima; media, camicie, tessuti e colli più scelti,
 // codici sconto, richieste per tipo. Gli ordini di prova stanno a parte, dietro «Mostra le prove»: mai mescolati.
 // Le barre sono disegnate con il CSS (ordini.css), senza librerie.
-import { h, api, attesa, testa, scheda, vuoto, filtri, errore, euro, metti, interruttore } from '../kit.js';
+import { h, api, attesa, testa, scheda, vuoto, filtri, errore, euro, numero, metti, interruttore, nonCaricato } from '../kit.js';
 import { ICONE } from './icone.js';
 import { ricordo } from './pezzi-ordini.js';
 
 const PERIODI = [{ id: '7', nome: '7 giorni' }, { id: '30', nome: '30 giorni' }, { id: 'mese', nome: 'Questo mese' }, { id: 'anno', nome: 'Quest\'anno' }];
 // (con la preposizione: «rispetto ai 7 giorni prima», «rispetto allo stesso punto del mese scorso»)
 const PRIMA = { 7: 'ai 7 giorni prima', 30: 'ai 30 giorni prima', mese: 'allo stesso punto del mese scorso', anno: 'allo stesso punto dell\'anno scorso' };
-const NUMERO = new Intl.NumberFormat('it-IT');
 const GIORNO = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', timeZone: 'Europe/Rome' });
 
 export default {
@@ -40,8 +39,8 @@ export default {
       metti(zonaTesta, testa('Vendite', { sotto: `${p.nome} · ${dal === al ? dal : `dal ${dal} al ${al}`}` }));
       metti(corpo, disegna(r));
     }
-    // (anche cambiando periodo: un errore diventa la frase, mai un errore lasciato a metà)
-    const ricarica = () => carica().catch((e) => { if (e?.name === 'AbortError') return; errore(e); metti(corpo, vuoto('I numeri non si sono caricati. Riprova.')); });
+    // (anche cambiando periodo: un errore diventa il riquadro «Non si è caricato.» con «Riprova», mai un errore lasciato a metà)
+    const ricarica = () => carica().catch((e) => { if (e?.name === 'AbortError') return; e.mostrato = true; errore(e); metti(corpo, nonCaricato(ricarica)); });
     disegnaFiltri();
     await ricarica();
   },
@@ -57,9 +56,9 @@ function disegna(r) {
     : r.altre.ordini ? h('p', { class: 'go-nota-piccola' }, `In più ${r.altre.ordini} ${r.altre.ordini === 1 ? 'ordine' : 'ordini'} di prova (${euro(r.altre.incassato)}), contati a parte: «Mostra le prove».`) : null;
   const riquadri = h('div', { class: 'go-cifre' },
     cifra('Incassato', euro(a.incassato), confronto(a.incassato, b.incassato, rispetto, euro)),
-    cifra('Ordini pagati', NUMERO.format(a.ordini), confronto(a.ordini, b.ordini, rispetto, (x) => NUMERO.format(x))),
+    cifra('Ordini pagati', numero(a.ordini), confronto(a.ordini, b.ordini, rispetto, (x) => numero(x))),
     cifra('Media per ordine', a.ordini ? euro(a.media) : '—', b.ordini ? `Prima: ${euro(b.media)}` : ''),
-    cifra('Camicie vendute', NUMERO.format(a.camicie), b.camicie ? `Prima: ${NUMERO.format(b.camicie)}` : ''));
+    cifra('Camicie vendute', numero(a.camicie), b.camicie ? `Prima: ${numero(b.camicie)}` : ''));
   if (!a.ordini && !b.ordini && !r.richieste.some((x) => x.n)) {
     return [avviso, riquadri, vuoto(prove ? 'Nessun ordine di prova in questo periodo.' : 'Nessuna vendita in questo periodo.')];
   }
@@ -117,7 +116,7 @@ function classifica(voci, { unita = ['', ''], campione = false, vuotoFrase = 'An
     return h('li', { class: 'go-classifica__voce' },
       campione ? h('img', { class: 'go-classifica__campione', src: `/camicia/tessuti/${encodeURIComponent(v.id)}.webp`, alt: '', loading: 'lazy', width: 36, height: 36 }) : null,
       h('span', { class: 'go-classifica__testo' },
-        h('span', { class: 'go-classifica__riga' }, h('span', { class: 'go-classifica__nome' }, v.nome), h('span', { class: 'go-classifica__n' }, `${NUMERO.format(v.n)} ${v.n === 1 ? unita[0] : unita[1]}`)),
+        h('span', { class: 'go-classifica__riga' }, h('span', { class: 'go-classifica__nome' }, v.nome), h('span', { class: 'go-classifica__n' }, `${numero(v.n)} ${v.n === 1 ? unita[0] : unita[1]}`)),
         h('span', { class: 'go-classifica__barra' }, pieno)));
   }));
 }

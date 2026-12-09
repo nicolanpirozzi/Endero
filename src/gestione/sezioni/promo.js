@@ -76,7 +76,7 @@ export default {
         // i numeri come sono scritti: i controlli li fa il Worker
         const corpoPut = { ...v, da: m.caselle.get('da').casella.value.trim(), sconto: m.caselle.get('sconto').casella.value.trim() };
         const prova = await api('configuratore/promo', { metodo: 'PUT', corpo: { ...corpoPut, prova: true } });
-        if (!prova.cambi.length) { avviso('Non hai cambiato niente.'); throw annulla(); }
+        if (!prova.cambi.length) { m.salvato(); avviso('Non hai cambiato niente.'); throw annulla(); }
         if (!(await confermaCambi('Salvare la promo?', prova.cambi))) throw annulla();
         const fatto = await api('configuratore/promo', { metodo: 'PUT', corpo: corpoPut });
         disegnaStato(fatto.promo, fatto.stato);

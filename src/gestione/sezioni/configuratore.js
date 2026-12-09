@@ -62,7 +62,7 @@ async function prezzi(corpo, segnale) {
       // (gli errori di prima vanno via: un controllo nuovo li rimette dove servono)
       for (const nome of m.caselle.keys()) m.segna(nome, '');
       const prova = await api('configuratore/prezzi', { metodo: 'PUT', corpo: { ...valori, prova: true } });
-      if (!prova.cambi.length) { avviso('Non hai cambiato niente.'); throw annulla(); }
+      if (!prova.cambi.length) { m.salvato(); avviso('Non hai cambiato niente.'); throw annulla(); }
       if (!(await confermaCambi('Salvare questi prezzi?', prova.cambi))) throw annulla();
       const fatto = await api('configuratore/prezzi', { metodo: 'PUT', corpo: valori });
       attuali = fatto.valori;

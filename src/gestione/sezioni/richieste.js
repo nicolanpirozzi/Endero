@@ -66,6 +66,7 @@ async function mostraRichiesta(dove, id, { segnale }) {
     r = await attesa(dove, api(`richieste/${encodeURIComponent(id)}`, { segnale }));
   } catch (e) {
     if (e?.name === 'AbortError') return;
+    if (e?.mostrato) { dove.prepend(testa('Richiesta', { indietro: 'richieste' })); return; }
     const manca = e instanceof ErroreApi && e.stato === 404;
     dove.append(testa('Richiesta', { indietro: 'richieste' }), vuoto(manca ? 'Questa richiesta non c\'è.' : 'La richiesta non si è aperta. Riprova.'));
     if (!manca) errore(e);
