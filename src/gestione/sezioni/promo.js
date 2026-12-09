@@ -16,6 +16,9 @@ const annulla = () => Object.assign(new Error('annullato'), { name: 'AbortError'
 // con la barra accesa la frase corta serve: sul telefono la frase intera non ci sta e si leggerebbe tagliata a metà
 // parola (revisione dal telefono del 2026-12-09; la stessa frase nel Worker, worker/gestione/configuratore.mjs)
 const BREVE_VUOTA = 'Da riempire: sul telefono la frase intera non ci sta.';
+// e se frase corta e invito corto insieme non ci stanno sulla riga del telefono, la frase si leggerebbe a metà
+// («Ordina 5…»: seconda verifica dal telefono del 2026-12-09). Si misura solo qui: il Worker non ha i caratteri
+const NON_CI_STA = 'Sul telefono non ci sta tutta: accorcia la frase corta o l\'invito corto.';
 
 /** Una riga sullo stato della promo, in parole. */
 function riassunto(p, stato) {
@@ -58,6 +61,10 @@ export default {
     const barraFinta = h('p', { class: 'gc-barra', 'aria-hidden': 'true' });
     // e la riga del telefono (larga al più 360 punti): sconto, frase corta e invito corto
     const barraTelefono = h('p', { class: 'gc-barra gc-barra--telefono', 'aria-hidden': 'true' });
+    // la stessa riga, larga come la barra del sito su un telefono di 360 punti e fuori dalla vista: dice se la frase
+    // corta ci sta tutta (l'anteprima sopra è larga quanto la scheda, sul telefono anche meno di 360)
+    const misura = h('p', { class: 'gc-barra gc-barra--telefono gc-barra--misura', 'aria-hidden': 'true' });
+    const avvisoTelefono = h('p', { class: 'gc-avviso-telefono', role: 'status', hidden: true }, NON_CI_STA);
     m = modulo([
       { tipo: 'sezione', etichetta: 'Promo' },
       { nome: 'attiva', etichetta: 'Promo accesa', tipo: 'interruttore', largo: true },
@@ -80,6 +87,7 @@ export default {
         const v = m.valori();
         for (const nome of m.caselle.keys()) m.segna(nome, '');
         if (v.barra && !v.breve) throw new ErroreApi(BREVE_VUOTA, 422, 'breve');
+        if (v.barra && nonCiSta()) throw new ErroreApi(NON_CI_STA, 422, 'breve');
         // i numeri come sono scritti: i controlli li fa il Worker
         const corpoPut = { ...v, da: m.caselle.get('da').casella.value.trim(), sconto: m.caselle.get('sconto').casella.value.trim() };
         const prova = await api('configuratore/promo', { metodo: 'PUT', corpo: { ...corpoPut, prova: true } });
@@ -104,11 +112,20 @@ export default {
         h('span', { class: 'gc-barra__scadenza' }, c('scadenza').value),
         h('span', { class: 'gc-barra__invito' }, c('invito').value));
       // (senza la frase corta il sito mostra la frase intera, con i puntini se non ci sta: src/parti/telaio.mjs)
-      metti(barraTelefono,
-        h('span', { class: 'gc-barra__sconto' }, `−${s || '…'}%`),
-        h('span', { class: 'gc-barra__breve' }, c('breve').value.trim() || c('testo').value),
-        h('span', { class: 'gc-barra__invito' }, c('invito_breve').value));
+      for (const riga of [barraTelefono, misura]) {
+        metti(riga,
+          h('span', { class: 'gc-barra__sconto' }, `−${s || '…'}%`),
+          h('span', { class: 'gc-barra__breve' }, c('breve').value.trim() || c('testo').value),
+          h('span', { class: 'gc-barra__invito' }, c('invito_breve').value));
+      }
       for (const b of [barraFinta, barraTelefono]) b.classList.toggle('gc-barra--spenta', !(c('barra').checked && c('attiva').checked));
+      avvisoTelefono.hidden = !(c('barra').checked && nonCiSta());
+    }
+    // la frase corta scritta, sulla riga del telefono, finisce con i puntini (vuota: lo dice già BREVE_VUOTA)
+    function nonCiSta() {
+      if (!misura.isConnected || !c('breve').value.trim()) return false;
+      const frase = misura.querySelector('.gc-barra__breve');
+      return !!frase && frase.scrollWidth > frase.clientWidth + 1;
     }
     let ultimo = {};
     function ricorda() { ultimo = { nome: c('nome').value, da: c('da').value.trim(), sconto: c('sconto').value.trim(), al: c('al').value }; }
@@ -131,7 +148,10 @@ export default {
     anteprima();
     // l'anteprima sta in fondo ai campi, sopra «Salva»
     m.el.insertBefore(h('div', { class: 'gc-anteprima' }, h('p', { class: 'gc-frase' }, 'Così la barra:'), barraFinta,
-      h('p', { class: 'gc-frase' }, 'Sul telefono:'), barraTelefono), m.el.querySelector('.g-modulo__tasti'));
+      h('p', { class: 'gc-frase' }, 'Sul telefono:'), barraTelefono, avvisoTelefono, misura), m.el.querySelector('.g-modulo__tasti'));
     metti(corpo, scheda('', stato), scheda('', m.el));
+    // (la misura vuole la riga nella pagina e i caratteri arrivati)
+    anteprima();
+    document.fonts?.ready.then(() => { if (misura.isConnected) anteprima(); });
   },
 };

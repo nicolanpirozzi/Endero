@@ -56,7 +56,7 @@ if (!existsSync(join(CARTELLA, 'pronto'))) {
 const segreto = existsSync(join(CARTELLA, 'segreto')) ? readFileSync(join(CARTELLA, 'segreto'), 'utf8') : randomBytes(24).toString('hex');
 writeFileSync(join(CARTELLA, 'segreto'), segreto);
 const figlio = spawn('npx', ['wrangler', 'dev', '--config', config, '--persist-to', CARTELLA, '--local', '--port', String(porta), '--ip', '127.0.0.1',
-  '--var', 'GESTIONE_LOCALE:1', '--var', `GESTIONE_SEGRETO:${segreto}`, '--show-interactive-dev-session=false'], { cwd: RADICE, stdio: ['ignore', 'pipe', 'pipe'] });
+  '--var', 'GESTIONE_LOCALE:1', '--var', `GESTIONE_SEGRETO:${segreto}`, '--show-interactive-dev-session=false'], { cwd: RADICE, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 const leggi = (dati) => {
   const t = String(dati);
   process.stdout.write(t);
@@ -65,7 +65,16 @@ const leggi = (dati) => {
 };
 figlio.stdout.on('data', leggi);
 figlio.stderr.on('data', leggi);
-const ferma = () => { figlio.kill('SIGINT'); setTimeout(() => process.exit(0), 500); };
+// npx, wrangler e workerd stanno in un gruppo loro: fermando il banco si ferma tutto il gruppo, così nessun workerd resta
+// acceso sulla porta (revisione del 2026-12-09). Prima con calma, dopo 5 secondi per forza.
+const alGruppo = (segnale) => { try { process.kill(-figlio.pid, segnale); } catch { /* già fermo */ } };
+let fermando = false;
+const ferma = () => {
+  if (fermando) return;
+  fermando = true;
+  alGruppo('SIGINT');
+  setTimeout(() => { alGruppo('SIGKILL'); rmSync(config, { force: true }); process.exit(0); }, 5000);
+};
 process.on('SIGINT', ferma);
 process.on('SIGTERM', ferma);
-figlio.on('exit', (c) => { rmSync(config, { force: true }); process.exit(c ?? 0); });
+figlio.on('exit', (c) => { alGruppo('SIGKILL'); rmSync(config, { force: true }); process.exit(c ?? 0); });

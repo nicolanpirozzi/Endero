@@ -37,6 +37,11 @@ database_id = "9cd0a738-00d2-4d2d-997a-bf0a12a43ac2"
 binding = "RISERVATO"
 id = "a44b8c9d71cf4ed8852df3bbf3f73c76"
 
+# le foto caricate dal backoffice (/gestione, sezione Prodotti)
+[[kv_namespaces]]
+binding = "FOTO"
+id = "4a736b55cd62494086a289ae97bf0650"   # endero-sito-foto
+
 [vars]
 EMAIL_MITTENTE = "Endero <noreply@endero.men>"
 EMAIL_RISPOSTE = "info@endero.men"

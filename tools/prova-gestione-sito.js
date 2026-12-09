@@ -702,6 +702,7 @@ async function proveDomande(page, telefono) {
   f = finestra(page);
   await f.waitFor();
   controlla('… e anche «Cambia la domanda»', (await casella(f, 'Risposta').inputValue()) === 'A partire da 85 €.', await casella(f, 'Risposta').inputValue());
+  controlla('… con la riga «Scrivi «A partire da 85 €» e il prezzo seguirà quello della camicia.»', (await f.locator('.g-campo__aiuto', { hasText: 'A partire da 85 €' }).count()) === 1);
   await casella(f, 'Risposta').click();
   await casella(f, 'Risposta').press('End');
   await casella(f, 'Risposta').pressSequentially(' IVA inclusa.', { delay: 10 });
@@ -719,6 +720,25 @@ async function proveDomande(page, telefono) {
   controlla(`… e l'elenco del backoffice: «${await risposta()}»`, (await risposta()) === 'A partire da 90 €. IVA inclusa.');
   reg = await registro(page, 'sito');
   controlla('registro: la risposta cambiata, con il prezzo e senza il segnaposto', reg.some((x) => x.startsWith('Domande Su misura: cambiata la risposta')) && !reg.some((x) => x.includes('{prezzo}')), reg.slice(0, 3).join(' | '));
+  // la pagina delle domande aperta da prima che il prezzo cambi (revisione del codice, 2026-12-09): spostando una domanda
+  // torna la cifra vecchia, che deve restare prezzo e non diventare testo fisso
+  const prezzoDaApi = async (base) => {
+    const p = await apiJson(page, 'GET', 'configuratore/prezzi');
+    const inEuro = new Set(p.voci.filter((v) => v.tipo === 'euro').map((v) => v.nome));
+    const r = await api(page, 'PUT', 'configuratore/prezzi', Object.fromEntries(Object.entries(p.valori).map(([k, v]) => [k, k === 'base' ? base : inEuro.has(k) ? v / 100 : v])));
+    return r.ok();
+  };
+  controlla('prezzo di partenza cambiato a 95 € con la pagina delle domande ancora aperta', await prezzoDaApi(95));
+  await premi(page.locator('.g-domande__voce').first().locator('[data-giu]'), telefono);
+  await page.locator('.g-avviso', { hasText: 'Spostata' }).first().waitFor({ timeout: 5000 }).catch(() => {});
+  controlla(`… spostata una domanda: l'elenco dice «${await risposta()}»`, (await risposta()) === 'A partire da 95 €. IVA inclusa.');
+  ok = await aspettaPagina(page, '/camicie-su-misura/', (x) => sullaPagina(x, 'A partire da 95 €. IVA inclusa.'));
+  controlla('… e la pagina pubblica «A partire da 95 €. IVA inclusa.»', ok);
+  controlla('… e segue ancora il prezzo (90 €)', await prezzoDaApi(90) && await aspettaPagina(page, '/camicie-su-misura/', (x) => sullaPagina(x, 'A partire da 90 €. IVA inclusa.')));
+  await page.reload();
+  await page.locator('.g-domande__voce').first().waitFor();
+  await premi(page.locator('.g-domande__voce').nth(1).locator('[data-su]'), telefono);
+  await page.waitForTimeout(800);
   // tutto com'era: le domande di partenza, poi i prezzi
   await page.getByRole('button', { name: 'Torna alle domande di partenza' }).click();
   await page.locator('dialog.g-dialogo[open]').getByRole('button', { name: 'Torna' }).click();

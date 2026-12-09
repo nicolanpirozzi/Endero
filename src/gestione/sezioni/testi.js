@@ -128,9 +128,13 @@ async function domande(dove, id, segnale) {
   const corpo = h('div');
   dove.append(corpo);
   let pagina;
+  // il prezzo di partenza con cui il Worker ha scritto le risposte: torna con ogni salvataggio, così una cifra rimasta
+  // vecchia (prezzo cambiato mentre questa pagina era aperta) si riconosce ancora come prezzo
+  let prezzo;
   try {
     const d = await attesa(corpo, api('sito/domande', { segnale }));
     pagina = d.pagine.find((p) => p.id === id);
+    prezzo = d.prezzo;
   } catch (e) { errore(e); return; }
   if (!pagina) { metti(corpo, testa('Domande frequenti', { indietro: 'testi' }), vuoto('Questa pagina non ha domande frequenti.')); return; }
   let voci = pagina.voci;
@@ -144,8 +148,8 @@ async function domande(dove, id, segnale) {
     occupato = true;
     lista.setAttribute('aria-busy', 'true');
     try {
-      const r = await api(`sito/domande/${id}`, { metodo: 'PUT', corpo: { voci: nuove } });
-      voci = r.voci; cambiate = r.cambiate ?? cambiate;
+      const r = await api(`sito/domande/${id}`, { metodo: 'PUT', corpo: { voci: nuove, prezzo } });
+      voci = r.voci; cambiate = r.cambiate ?? cambiate; prezzo = r.prezzo ?? prezzo;
       disegna();
       avviso(r.cambiati ? frase : NIENTE);
       return true;
@@ -178,8 +182,8 @@ async function domande(dove, id, segnale) {
         try {
           if (occupato) throw new ErroreApi('Un attimo: sto ancora salvando.', 0);
           occupato = true;
-          const r = await api(`sito/domande/${id}`, { metodo: 'PUT', corpo: { voci: nuove } });
-          voci = r.voci; cambiate = r.cambiate ?? cambiate;
+          const r = await api(`sito/domande/${id}`, { metodo: 'PUT', corpo: { voci: nuove, prezzo } });
+          voci = r.voci; cambiate = r.cambiate ?? cambiate; prezzo = r.prezzo ?? prezzo;
         } catch (err) {
           // l'errore della voce `posto` va sotto la sua casella
           const m2 = err instanceof ErroreApi && /^(domanda|risposta)-(\d+)$/.exec(err.campo);
@@ -191,14 +195,16 @@ async function domande(dove, id, segnale) {
     });
     rigaLunga(m.caselle.get('domanda').casella);
     const f = finestra(i === null ? 'Nuova domanda' : 'Cambia la domanda', h('div', {},
-      m.el, v.link ? h('p', { class: 'g-campo__aiuto' }, `Sotto la risposta resta il link «${v.link.testo}».`) : null), { larga: true });
+      m.el,
+      prezzo && id !== 'rivenditori' ? h('p', { class: 'g-campo__aiuto' }, `Scrivi «A partire da ${prezzo} €» e il prezzo seguirà quello della camicia.`) : null,
+      v.link ? h('p', { class: 'g-campo__aiuto' }, `Sotto la risposta resta il link «${v.link.testo}».`) : null), { larga: true });
     m.caselle.get('domanda').casella.focus();
   };
   const partenza = async () => {
     if (!(await conferma('Tornare alle domande di partenza?', { si: 'Torna', dettaglio: 'Quelle cambiate qui si perdono.' }))) return;
     try {
       const r = await api(`sito/domande/${id}`, { metodo: 'DELETE' });
-      voci = r.voci; cambiate = false; disegna(); avviso(SALVATO);
+      voci = r.voci; cambiate = false; prezzo = r.prezzo ?? prezzo; disegna(); avviso(SALVATO);
     } catch (e) { errore(e); }
   };
   function disegna() {

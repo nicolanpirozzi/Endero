@@ -457,6 +457,14 @@ async function puntoSchermo(page, x, y) {
     controlla('foto spostata: il titolo scritto resta', (await titoloDati.inputValue()) === 'Camicia di prova a righe SCRITTO');
     s = await aspetta(async () => { const x = await sito(page, '/collezione/maglieria/'); return lookDi(x.html).at(-1) === foto2 ? x : null; });
     controlla('sito: la foto spostata prima è quella del lookbook', Boolean(s));
+    // la prima spostata dopo: anche così cambia la foto del lookbook, e l'avviso lo dice (seconda verifica dal telefono
+    // del 2026-12-09: diceva «Spostata»); poi di nuovo com'era
+    await page.click('.c-foto__voce >> nth=0 >> .c-freccia[aria-label$="sposta dopo"]');
+    controlla('la prima foto spostata dopo: «Nuova foto del lookbook»', /Nuova foto del lookbook/.test(await aspettaAvviso(page, /Nuova foto del lookbook|Spostata/)));
+    await aspetta(async () => (await api('GET', `catalogo/prodotti/${nuovo}`)).json.foto[0]?.nome === foto1, 6000);
+    await page.click('.c-foto__voce >> nth=1 >> .c-freccia[aria-label$="sposta prima"]');
+    await aspettaAvviso(page, /Nuova foto del lookbook/);
+    await aspetta(async () => (await api('GET', `catalogo/prodotti/${nuovo}`)).json.foto[0]?.nome === foto2, 6000);
     await page.waitForSelector('.c-foto__voce >> nth=1');
     await page.click('.c-foto__voce >> nth=1 >> .c-foto__togli');
     await page.waitForSelector('.g-dialogo');

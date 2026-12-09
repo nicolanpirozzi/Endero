@@ -12,8 +12,8 @@
 //   DELETE /gestione/api/sito/chiusure/<id>
 //   GET    /gestione/api/sito/testi                → { pagine: [{ id, nome, indirizzo, testi: [{ id, etichetta, dove, min, max, area, valore, partenza }] }] }
 //   PUT    /gestione/api/sito/testi                { valori: { <id>: 'testo' } }   (solo quelli dell'elenco; uguale alla partenza: torna com'era)
-//   GET    /gestione/api/sito/domande              → { pagine: [{ id, nome, indirizzo, voci, cambiate }] }
-//   PUT    /gestione/api/sito/domande/<pagina>     { voci: [{ domanda, risposta, link? }] }
+//   GET    /gestione/api/sito/domande              → { prezzo, pagine: [{ id, nome, indirizzo, voci, cambiate }] }
+//   PUT    /gestione/api/sito/domande/<pagina>     { voci: [{ domanda, risposta, link? }], prezzo }  (prezzo: quello letto con il GET)
 //   DELETE /gestione/api/sito/domande/<pagina>     (tornano quelle di partenza)
 //   (nelle risposte il prezzo di partenza dopo «A partire da» si salva come segnaposto e si legge con il prezzo in vigore:
 //   applica-configuratore.mjs, PREZZO)
@@ -307,12 +307,14 @@ async function domande(r, id) {
   // «Prezzo di partenza»; a chi guarda, il prezzo in vigore, come sul sito. Salvando, la cifra in vigore o quella dei
   // file scritta dopo «A partire da» torna segnaposto (anche quella delle domande di partenza, per confrontarle)
   const prezzo = await prezzoInVigore(env);
-  const segnaposto = (voci) => voci.map((v) => ({ ...v, risposta: conSegnaposto(v.risposta, [prezzo, prezziDi(contesto.testiConfiguratore).base]) }));
+  // `letto`: il prezzo con cui la pagina ha mostrato le risposte. Se nel frattempo «Prezzo di partenza» è cambiato, una
+  // pagina aperta da prima rimanda la cifra vecchia: torna segnaposto anche quella (revisione del codice, 2026-12-09)
+  const segnaposto = (voci, letto) => voci.map((v) => ({ ...v, risposta: conSegnaposto(v.risposta, [prezzo, letto, prezziDi(contesto.testiConfiguratore).base]) }));
   const leggibili = (voci) => voci.map((v) => ({ ...v, risposta: conPrezzo(v.risposta, prezzo) }));
   const partenzaDi = (p) => segnaposto(domandeDi(base, p));
   const attuali = (p) => (Array.isArray(salvate[p]) && salvate[p].length ? salvate[p] : partenzaDi(p));
   if (metodo === 'GET' && !id) {
-    return json({ ok: true, pagine: DOMANDE.map((p) => ({ id: p.id, nome: p.nome, indirizzo: p.indirizzo, voci: leggibili(attuali(p.id)), cambiate: Array.isArray(salvate[p.id]) && salvate[p.id].length > 0 })) });
+    return json({ ok: true, prezzo, pagine: DOMANDE.map((p) => ({ id: p.id, nome: p.nome, indirizzo: p.indirizzo, voci: leggibili(attuali(p.id)), cambiate: Array.isArray(salvate[p.id]) && salvate[p.id].length > 0 })) });
   }
   const pagina = DOMANDE.find((p) => p.id === id);
   if (!pagina) return nonTrovato();
@@ -321,23 +323,23 @@ async function domande(r, id) {
     const d = await corpoJson(r.request, 128 * 1024);
     const x = controllaVoci(d?.voci);
     if (x.errore) return errore(x.errore, 422, x.campo);
-    const voci = segnaposto(x.voci);
-    if (JSON.stringify(voci) === JSON.stringify(prima)) return json({ ok: true, voci: leggibili(prima), cambiati: 0 });
+    const voci = segnaposto(x.voci, Number.isInteger(d?.prezzo) && d.prezzo > 0 && d.prezzo < 100000 ? d.prezzo : null);
+    if (JSON.stringify(voci) === JSON.stringify(prima)) return json({ ok: true, prezzo, voci: leggibili(prima), cambiati: 0 });
     const nuove = { ...salvate };
     if (JSON.stringify(voci) === JSON.stringify(partenzaDi(id))) delete nuove[id]; else nuove[id] = voci;
     await scriviImpostazione(env, 'domande', nuove, r.gestore.email);
     await r.tocca();
     await r.registra({ cosa: 'sito', rif: `domande:${id}`, frase: `Domande ${pagina.nome}: ${cosaCambia(prima, voci)}`, prima: leggibili(prima), dopo: leggibili(voci) });
-    return json({ ok: true, voci: leggibili(voci), cambiati: 1, cambiate: !!nuove[id] });
+    return json({ ok: true, prezzo, voci: leggibili(voci), cambiati: 1, cambiate: !!nuove[id] });
   }
   if (metodo === 'DELETE') {
-    if (!salvate[id]) return json({ ok: true, voci: leggibili(prima), cambiati: 0 });
+    if (!salvate[id]) return json({ ok: true, prezzo, voci: leggibili(prima), cambiati: 0 });
     const nuove = { ...salvate };
     delete nuove[id];
     await scriviImpostazione(env, 'domande', nuove, r.gestore.email);
     await r.tocca();
     await r.registra({ cosa: 'sito', rif: `domande:${id}`, frase: `Domande ${pagina.nome}: tornate quelle di partenza`, prima: leggibili(prima), dopo: leggibili(partenzaDi(id)) });
-    return json({ ok: true, voci: leggibili(partenzaDi(id)), cambiati: 1 });
+    return json({ ok: true, prezzo, voci: leggibili(partenzaDi(id)), cambiati: 1 });
   }
   return errore('Non trovato.', 404);
 }

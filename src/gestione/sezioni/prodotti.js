@@ -278,7 +278,7 @@ async function schermataProdotto(dove, id, { segnale, vai }) {
     occupato = true;
     const nomi = d.foto.map((f) => f.nome);
     [nomi[i], nomi[i + verso]] = [nomi[i + verso], nomi[i]];
-    try { await api(`catalogo/prodotti/${enc(id)}/foto/ordine`, { corpo: { foto: nomi } }); avviso(i + verso === 0 ? 'Nuova foto del lookbook' : 'Spostata'); } catch (e) { errore(e); }
+    try { await api(`catalogo/prodotti/${enc(id)}/foto/ordine`, { corpo: { foto: nomi } }); avviso(nomi[0] !== d.foto[0]?.nome ? 'Nuova foto del lookbook' : 'Spostata'); } catch (e) { errore(e); }
     await aggiorna();
     occupato = false;
   }

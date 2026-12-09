@@ -411,12 +411,30 @@ function riservatoBanco(valore) {
       await scrivi(page, 'Frase corta sul telefono', '', tel);
       riga = await rigaTel();
       controlla('frase corta vuota: la riga del telefono mostra la frase intera con i puntini, come il sito', riga.parti[1] === (await casella(page, 'Frase').inputValue()) && riga.tagliata && riga.dentro && riga.alta < 48, JSON.stringify(riga));
+      // (la riga non va a capo: dentro il modulo allargava la pagina oltre lo schermo; seconda verifica dal telefono)
+      controlla('frase corta vuota: la pagina resta larga quanto lo schermo', await senzaStriscia(page));
       await premi(salva(page), tel);
       await page.waitForTimeout(400);
       const sotto = await erroreDi(page, 'Frase corta sul telefono');
       controlla(`frase corta vuota con la barra accesa, Salva: «${sotto}», niente conferma`, sotto === 'Da riempire: sul telefono la frase intera non ci sta.' && !(await finestra(page).count()));
       await scrivi(page, 'Frase corta sul telefono', 'su 5 camicie', tel);
       controlla('riscritta: l\'avviso sotto la casella sparisce', !(await erroreDi(page, 'Frase corta sul telefono')));
+      // frase corta e invito corto entro i massimi, ma insieme sul telefono non ci stanno («Ordina 5…»): lo dice sotto
+      // la riga del telefono e non salva (seconda verifica dal telefono del 2026-12-09)
+      const avvisoTel = page.locator('.gc-avviso-telefono');
+      const NON_CI_STA = 'Sul telefono non ci sta tutta: accorcia la frase corta o l\'invito corto.';
+      controlla('«su 5 camicie» e «Configura»: nessun avviso sul telefono', await avvisoTel.isHidden());
+      await scrivi(page, 'Frase corta sul telefono', 'Ordina 5 camicie, sconto extra', tel);
+      await scrivi(page, 'Invito corto sul telefono', 'Configura la camicia', tel);
+      controlla(`frase e invito corti lunghi insieme: «${await avvisoTel.textContent()}»`, await avvisoTel.isVisible() && (await avvisoTel.textContent()) === NON_CI_STA);
+      controlla('… la pagina resta larga quanto lo schermo', await senzaStriscia(page));
+      await premi(salva(page), tel);
+      await page.waitForTimeout(400);
+      const lungo = await erroreDi(page, 'Frase corta sul telefono');
+      controlla(`… Salva: «${lungo}» sotto la frase corta, niente conferma`, lungo === NON_CI_STA && !(await finestra(page).count()));
+      await scrivi(page, 'Frase corta sul telefono', 'su 5 camicie', tel);
+      await scrivi(page, 'Invito corto sul telefono', 'Configura', tel);
+      controlla('… rimessi corti: l\'avviso sparisce', await avvisoTel.isHidden() && !(await erroreDi(page, 'Frase corta sul telefono')));
     }
     await scrivi(page, 'Sconto (%)', '95', tel);
     await premi(salva(page), tel);

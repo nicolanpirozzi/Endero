@@ -74,6 +74,10 @@
 
 /* l'anteprima della barra, come quella del sito: fondo color filo, «−30%» nel riquadro blu */
 .gc-anteprima {
+  position: relative;
+  /* (elemento della griglia del modulo: senza, la riga del telefono, che non va a capo, allargava la pagina oltre lo
+     schermo; seconda verifica dal telefono del 2026-12-09) */
+  min-width: 0;
   margin: 8px 0 18px;
 }
 
@@ -144,7 +148,7 @@
    sola; sconto e invito interi, la frase con i puntini se non ci sta */
 .gc-barra--telefono {
   flex-wrap: nowrap;
-  gap: 0 10px;
+  gap: 0 12px;
   box-sizing: border-box;
   width: 100%;
   max-width: 360px;
@@ -183,7 +187,18 @@
   text-underline-offset: 4px;
 }
 
-/* (la freccia dell'invito, che sul sito è un'icona larga 12 punti) */
+/* (il punto filza prima dell'invito e la freccia dopo, che sul sito è un'icona larga 12 punti) */
+.gc-barra--telefono .gc-barra__invito::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 1px;
+  margin-right: 10px;
+  vertical-align: middle;
+  background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 6px);
+  opacity: 0.5;
+}
+
 .gc-barra--telefono .gc-barra__invito::after {
   content: "→";
   display: inline-block;
@@ -191,3 +206,21 @@
   margin-left: 4px;
   text-decoration: none;
 }
+
+/* la copia per misurare: larga come la barra del sito su un telefono di 360 punti, fuori dalla vista */
+.gc-barra--misura {
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  width: 360px;
+  max-width: none;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.gc-avviso-telefono {
+  margin: 8px 0 0;
+  color: var(--errore);
+  font-size: 14px;
+}
+
