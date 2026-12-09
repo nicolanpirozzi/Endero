@@ -8,6 +8,7 @@
 const { chromium, devices } = require('playwright');
 const { readFileSync, existsSync } = require('node:fs');
 const { join } = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { tmpdir } = require('node:os');
 
 const BASE = (process.argv[2] || 'http://127.0.0.1:8790').replace(/\/$/, '');
@@ -33,6 +34,13 @@ const leggiCodice = () => { try { return readFileSync(join(CARTELLA, 'codice.txt
 // l'ultima volta che si è chiesto un codice per EMAIL: un altro entro il minuto ha «Aspetta un minuto» (e nessun codice)
 let chiestoAlle = 0;
 const aspettaIlMinuto = () => attendi(Math.max(0, chiestoAlle + 61000 - Date.now()));
+// sul banco: azzera il conto delle richieste d'accesso dalla stessa rete (20 in dieci minuti), che le prove dell'accesso
+// consumano quasi tutto; i conti per email e per giorno restano
+function azzeraContoRete() {
+  if (!existsSync(join(CARTELLA, 'codice.txt'))) return;
+  execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', CARTELLA, '--config', '.wrangler-banco.toml', '--command',
+    "DELETE FROM tentativi WHERE chiave LIKE 'g:%' AND chiave NOT LIKE 'g:s:%' AND chiave <> 'g:codici' AND length(chiave) = 34"], { cwd: join(__dirname, '..'), stdio: 'ignore' });
+}
 
 /** Entra con l'email e il codice. Restituisce la pagina dentro. */
 async function entra(page) {
@@ -112,7 +120,7 @@ async function provaKit(browser) {
     const chiede = async () => { await domanda.waitFor({ state: 'visible', timeout: 2500 }).catch(() => {}); return (await domanda.count()) ? (await domanda.textContent()).includes(DOMANDA) : false; };
     const fuori = () => page.mouse.click(8, 8).then(() => {}); // (il computer: un clic sullo sfondo, in alto a sinistra)
     const toccaFuori = () => (telefono ? page.touchscreen.tap(opzioni.viewport.width / 2, 12) : fuori());
-    if (!sessione) { await entra(page); sessione = await contesto.storageState(); } else await page.goto(`${BASE}/gestione/`, { waitUntil: 'networkidle' });
+    if (!sessione) { azzeraContoRete(); await entra(page); sessione = await contesto.storageState(); } else await page.goto(`${BASE}/gestione/`, { waitUntil: 'networkidle' });
     controlla(`${formato}: dentro`, await page.isVisible('.g-guscio'));
     // un testo della pagina iniziale, da cambiare di una lettera (e poi rimettere com'era)
     const testo = page.locator('.g-testi-campo textarea, .g-testi-campo input').first();
