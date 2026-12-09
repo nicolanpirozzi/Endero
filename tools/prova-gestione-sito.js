@@ -156,6 +156,17 @@ async function provePure() {
   const opzioni = [{ id: 'italiano', nome: 'Italiano' }, { id: 'francese', nome: 'Francese' }, { id: 'mezzo_francese', nome: 'Mezzo francese' }, { id: 'coreano', nome: 'Coreano' }];
   controlla('i colli nominati in «Dal francese al coreano»', JSON.stringify(a.colliNominati('Dal francese al coreano', opzioni).sort()) === '["coreano","francese"]', JSON.stringify(a.colliNominati('Dal francese al coreano', opzioni)));
   controlla('«mezzo francese» non conta anche come «francese»', JSON.stringify(a.colliNominati('Anche il mezzo francese', opzioni)) === '["mezzo_francese"]', JSON.stringify(a.colliNominati('Anche il mezzo francese', opzioni)));
+  // la riga dei colli in pagina iniziale (verifica del 2026-12-09): riscritta con il nome nuovo di un collo, si vede,
+  // anche quando il nome nuovo contiene quello di prima («Coreano classico»)
+  const nascosta = (frase, spenti, nomi) => a.rigaColliNascosta(frase, opzioni, new Set(spenti), nomi);
+  controlla('riga dei colli: nessun collo cambiato, si vede', !nascosta('Dal francese al coreano', [], {}));
+  controlla('riga dei colli: nomina un collo spento, non si vede', nascosta('Dal francese al coreano', ['coreano'], {}));
+  controlla('riga dei colli: nomina un collo con il nome di prima, non si vede', nascosta('Dal francese al coreano', [], { coreano: 'Collo alla coreana' }));
+  controlla('riga dei colli: con il nome nuovo, si vede', !nascosta('Dal francese al collo alla coreana', [], { coreano: 'Collo alla coreana' }));
+  controlla('riga dei colli: con un nome nuovo che contiene quello di prima, si vede', !nascosta('Dal francese al coreano classico', [], { coreano: 'Coreano classico' }));
+  controlla('riga dei colli: il nome di prima accanto a quello nuovo, non si vede', nascosta('Coreano classico e coreano', [], { coreano: 'Coreano classico' }));
+  controlla('riga dei colli: il nome nuovo di un collo spento, non si vede', nascosta('Dal francese al coreano classico', ['coreano'], { coreano: 'Coreano classico' }));
+  controlla('riga dei colli: «mezzo francese» spento non nasconde «francese»', !nascosta('Dal francese al coreano', ['mezzo_francese'], {}));
 }
 
 // ------------------------------------------------------------------ azienda

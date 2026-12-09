@@ -495,6 +495,7 @@ button {
 .testata__marchio {
   display: flex;
   align-items: center;
+  min-width: 56px;
   min-height: 44px;
   color: inherit;
 }
@@ -504,10 +505,15 @@ button {
   height: auto;
 }
 
+/* Il logo cede spazio ai tasti, ma non sotto i 56 px: con scritte più lunghe (cambiate dal backoffice) sul telefono
+   spariva (verifica del 2026-12-09). Oltre, si stringe la scritta del tasto e finisce con i puntini (testata a icone,
+   sotto). Con le scritte di partenza la testata resta com'era, punto per punto. */
 .testata__azioni {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 4px;
+  max-width: calc(100% - 56px - 12px);
 }
 
 .testata__menu {
@@ -3729,6 +3735,8 @@ body:has([data-modulo]:focus-within) .pillola-fissa,
 
 .testata__icona {
   gap: 7px;
+  /* (si stringe quando i tasti non ci stanno accanto al logo: .testata__azioni) */
+  min-width: 0;
 }
 
 .testata__giro {
@@ -3740,6 +3748,14 @@ body:has([data-modulo]:focus-within) .pillola-fissa,
 .testata__scritta {
   display: block;
   white-space: nowrap;
+}
+
+/* dove si vede la scritta breve (telefono, schermi a tocco): troppo lunga per lo spazio, finisce con i puntini */
+@media not all and (min-width: 810px) and (hover: hover) and (pointer: fine) {
+  .testata__scritta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 .testata__prima {
@@ -4824,6 +4840,10 @@ html.dialogo-aperto {
 
   .testata {
     gap: 8px;
+  }
+
+  .testata__azioni {
+    max-width: calc(100% - 56px - 8px);
   }
 }
 

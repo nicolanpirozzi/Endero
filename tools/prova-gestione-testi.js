@@ -491,6 +491,232 @@ async function proveDomande(page, telefono) {
   await page.screenshot({ path: join(CARTELLA, `testi-${formato}-configuratore.png`), fullPage: true });
 }
 
+// ------------------------------------------------------------------ verifica del 2026-12-09
+
+/** Un tocco vero del dito al centro di `loc` (non locator.tap, che prima fa scorrere la pagina), o un clic. */
+async function tocca(page, loc, telefono) {
+  await loc.scrollIntoViewIfNeeded();
+  if (!telefono) { await loc.click(); return; }
+  const b = await loc.boundingBox();
+  await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+  await page.waitForTimeout(250);
+}
+/** Scrive in una casella come una persona: la tocca, la svuota, scrive. */
+async function scrivi(page, casella, testo, telefono) {
+  await tocca(page, casella, telefono);
+  await casella.fill('');
+  await page.keyboard.type(testo, { delay: 5 });
+}
+/** La testata di una pagina del sito (/chi-siamo/) a una larghezza: logo, tasti fuori dallo schermo, scritte tagliate. */
+async function misuraTestata(browser, opzioni) {
+  const c = await browser.newContext({ ...opzioni, reducedMotion: 'reduce' });
+  const p = await c.newPage();
+  await p.goto(`${BASE}/chi-siamo/`, { waitUntil: 'networkidle' });
+  await p.evaluate(() => document.fonts.ready);
+  const m = await p.evaluate(() => {
+    const logo = document.querySelector('.testata .testata__marchio svg').getBoundingClientRect().width;
+    const destra = Math.max(...[...document.querySelectorAll('.testata__azioni > *')].filter((x) => x.offsetParent).map((x) => x.getBoundingClientRect().right));
+    const tagliate = [...document.querySelectorAll('.testata .testata__scritta')].filter((x) => x.offsetParent && x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent);
+    return { logo: Math.round(logo), fuori: Math.round(destra - innerWidth), tagliate, menu: document.querySelector('.testata__menu')?.textContent };
+  });
+  await c.close();
+  return m;
+}
+
+/**
+ * Le scritte dei tasti in cima vanno in coppia (pagine-1): sul telefono si vede solo la fine, quindi la breve deve
+ * essere la fine dell'intera. Una casella alla volta non si potevano cambiare: ora stanno nella stessa finestra.
+ */
+async function proveCoppie(page, telefono) {
+  const formato = telefono ? 'telefono' : 'computer';
+  console.log(`\nle scritte dei tasti in cima, in coppia (${formato})`);
+  await page.goto(`${BASE}/gestione/#/testi/tutte`);
+  await page.locator('.g-testo').first().waitFor();
+  const breve = 'sito:testata.collezione_breve', intera = 'sito:testata.collezione';
+  await tocca(page, riga(page, breve), telefono);
+  let f = finestra(page);
+  await f.waitFor();
+  let caselle = f.locator('textarea');
+  controlla('la scritta breve apre la finestra con tutte e due, prima l\'intera', (await caselle.count()) === 2
+    && (await caselle.nth(0).inputValue()) === 'Scopri la Collezione' && (await caselle.nth(1).inputValue()) === 'Collezione');
+  controlla('… con la riga che spiega la coppia', (await f.textContent()).includes('sul telefono solo la breve'));
+  // la breve che non è la fine dell'intera: l'errore sotto la breve, niente al Worker
+  await scrivi(page, caselle.nth(0), 'Guarda i capi', telefono);
+  await scrivi(page, caselle.nth(1), 'Vetrina', telefono);
+  await tocca(page, f.locator('button[type=submit]'), telefono);
+  await page.waitForTimeout(300);
+  const statoDi = async (id) => testiDi(await paginaApi(page, 'tutte')).find((t) => t.id === id);
+  controlla(`una breve che non è la fine dell'intera: «${await errore(f)}», sotto la breve, niente salvato`,
+    /fine della scritta intera/.test(await errore(f)) && (await caselle.nth(1).getAttribute('aria-invalid')) === 'true' && !(await statoDi(intera)).cambiato);
+  // il caso della verifica: «Guarda i capi» / «Capi», insieme, con un Salva
+  await scrivi(page, caselle.nth(1), 'Capi', telefono);
+  await tocca(page, f.locator('button[type=submit]'), telefono);
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  let ok = await aspettaPagina(page, '/chi-siamo/', (h) => h.includes('<span class="testata__prima">Guarda i </span>capi</span>'));
+  controlla('«Guarda i capi» e «Capi» insieme: salvate, sul sito la testata le ha', ok && (await statoDi(intera)).cambiato && (await statoDi(breve)).cambiato);
+  const reg = await registro(page);
+  controlla(`registro: una voce sola per la coppia («${(reg[0] || '').slice(0, 80)}»)`, /^Testi cambiati \(2\)/.test(reg[0] || ''));
+  // «Torna al testo di partenza», dalla riga dell'intera: rimette tutte e due
+  await tocca(page, riga(page, intera), telefono);
+  f = finestra(page);
+  await f.waitFor();
+  caselle = f.locator('textarea');
+  await tocca(page, f.getByRole('button', { name: 'Torna al testo di partenza' }), telefono);
+  controlla('«Torna al testo di partenza» rimette tutte e due le caselle', (await caselle.nth(0).inputValue()) === 'Scopri la Collezione' && (await caselle.nth(1).inputValue()) === 'Collezione');
+  await tocca(page, f.locator('button[type=submit]'), telefono);
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  ok = await aspettaPagina(page, '/chi-siamo/', (h) => h.includes('<span class="testata__prima">Scopri la </span>Collezione</span>'));
+  controlla('… e Salva: sul sito di nuovo quelle di partenza, nessuna delle due cambiata', ok && !(await statoDi(intera)).cambiato && !(await statoDi(breve)).cambiato);
+}
+
+/**
+ * Sul telefono il logo spariva con scritte più lunghe (pagine-2): ora le scritte dei tasti accanto al logo hanno un
+ * limite e una riga che lo dice, e il logo non scende sotto i 56 punti (la scritta troppo lunga finisce con i puntini).
+ */
+async function proveTestataStretta(page, browser) {
+  console.log('\nla testata sul telefono con le scritte più lunghe');
+  await page.goto(`${BASE}/gestione/#/testi/tutte`);
+  await page.locator('.g-testo').first().waitFor();
+  await tocca(page, riga(page, 'sito:testata.camicia_breve'), false);
+  const f = finestra(page);
+  await f.waitFor();
+  const caselle = f.locator('textarea');
+  const campoBreve = f.locator('[data-campo-testo="sito:testata.camicia_breve"]');
+  controlla('la scritta breve della camicia: «Sul telefono c\'è poco spazio accanto al logo»', (await campoBreve.textContent()).includes('Sul telefono c\'è poco spazio accanto al logo'));
+  controlla('… e il contatore arriva a 15', /\/15$/.test(await campoBreve.locator('.g-testi-conta').textContent()));
+  await scrivi(page, caselle.nth(0), 'Crea la tua camicia su misura', false);
+  await scrivi(page, caselle.nth(1), 'camicia su misura', false);
+  controlla('… 17 lettere: il contatore lo segna', (await campoBreve.locator('.g-testi-conta--fuori').count()) === 1);
+  await f.locator('button[type=submit]').click();
+  controlla(`… e Salva non va: «${await errore(f)}»`, /Al più 15 caratteri/.test(await errore(f)));
+  // al limite: si salva, e sul telefono la testata ha il logo e le scritte intere da 390 punti in su
+  await scrivi(page, caselle.nth(0), 'Ordina la tua camicia!', false);
+  await scrivi(page, caselle.nth(1), 'la tua camicia!', false);
+  await f.locator('button[type=submit]').click();
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  await tocca(page, riga(page, 'sito:testata.menu'), false);
+  const g = finestra(page);
+  await g.waitFor();
+  controlla('«Menu»: la riga del poco spazio, al più 7', (await g.textContent()).includes('poco spazio accanto al logo') && /\/7$/.test(await g.locator('.g-testi-conta').textContent()));
+  await scrivi(page, g.locator('textarea'), 'Tutte le pagine', false);
+  await g.locator('button[type=submit]').click();
+  controlla(`«Tutte le pagine» (15) nel tasto del menu: «${await errore(g)}»`, /Al più 7 caratteri/.test(await errore(g)));
+  await scrivi(page, g.locator('textarea'), 'Sezioni', false);
+  await g.locator('button[type=submit]').click();
+  await g.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  controlla('le scritte al limite sul sito', await aspettaPagina(page, '/chi-siamo/', (h) => h.includes('>Sezioni</a>') && h.includes('<span class="testata__prima">Ordina </span>la tua camicia!</span>')));
+  const iphone = await misuraTestata(browser, devices['iPhone 14']);
+  controlla(`iPhone 14: il logo resta (${iphone.logo} px), niente fuori, scritte intere`, iphone.logo >= 56 && iphone.fuori <= 0 && !iphone.tagliate.length && iphone.menu === 'Sezioni', JSON.stringify(iphone));
+  const se = await misuraTestata(browser, { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  controlla(`320 punti: il logo resta (${se.logo} px), niente fuori dal margine`, se.logo >= 56 && se.fuori <= -16, JSON.stringify(se));
+  const tab = await misuraTestata(browser, { viewport: { width: 810, height: 1080 }, hasTouch: true, deviceScaleFactor: 2 });
+  controlla(`tablet a tocco, 810 punti: il logo resta (${tab.logo} px)`, tab.logo >= 56 && tab.fuori <= 0, JSON.stringify(tab));
+  // (com'erano)
+  const r = await api(page, 'PUT', 'sito/testi', { valori: { 'sito:testata.camicia': null, 'sito:testata.camicia_breve': null, 'sito:testata.menu': null } });
+  controlla('… e tornano quelle di partenza', r.ok && await aspettaPagina(page, '/chi-siamo/', (h) => h.includes('>Menu</a>')));
+  const dopo = await misuraTestata(browser, devices['iPhone 14']);
+  controlla(`iPhone 14, scritte di partenza: il logo com'era (${dopo.logo} px)`, dopo.logo === 91 && !dopo.tagliate.length, JSON.stringify(dopo));
+}
+
+/**
+ * Una parola lunga in un testo corto (pagine-3): nei titoli grandi sul telefono va a capo a metà. La finestra lo dice
+ * mentre si scrive, senza fermare il salvataggio.
+ */
+async function proveParolaLunga(page, telefono) {
+  console.log(`\nuna parola lunga in un titolo (${telefono ? 'telefono' : 'computer'})`);
+  const p = await paginaApi(page, 'chi-siamo');
+  const t = testiDi(p).find((x) => x.tipo === 'testo' && !x.area && /titolo$/.test(x.id) && x.max >= 30);
+  controlla('Chi siamo ha un titolo da provare', !!t, testiDi(p).map((x) => `${x.id} ${x.tipo} ${x.max}`).join(', '));
+  if (!t) return;
+  await page.goto(`${BASE}/gestione/#/testi/chi-siamo`);
+  await riga(page, t.id).waitFor();
+  await tocca(page, riga(page, t.id), telefono);
+  const f = finestra(page);
+  await f.waitFor();
+  const avviso = f.locator('[data-parola-lunga]');
+  controlla(`«${t.nome}», com'è: nessun avviso`, await avviso.isHidden());
+  await scrivi(page, f.locator('textarea'), 'La personalizzazione', telefono);
+  controlla(`… «La personalizzazione»: «${(await avviso.textContent()).slice(0, 60)}…»`, await avviso.isVisible() && (await avviso.textContent()).startsWith('«personalizzazione» è una parola lunga'));
+  controlla('… e Salva resta un tasto che va (è un consiglio)', await f.locator('button[type=submit]').isEnabled());
+  await scrivi(page, f.locator('textarea'), pulito(t.valore), telefono);
+  controlla('… rimesso com\'era: l\'avviso sparisce', await avviso.isHidden());
+  await tocca(page, f.locator('.g-x'), telefono);
+  await f.waitFor({ state: 'detached', timeout: 4000 }).catch(() => {});
+}
+
+/**
+ * I nomi dei dettagli e delle iniziali della scheda del su misura si cambiano in un posto solo, «Camicia su misura»
+ * (trasversale-1): qui non ci sono più. La riga dei colli che il sito nasconde lo dice, e con il nome nuovo di un
+ * collo, anche se contiene quello di prima, si vede di nuovo.
+ */
+async function proveNomiAltrove(page) {
+  console.log('\nnomi dei dettagli: un posto solo');
+  let home = await paginaApi(page, 'home');
+  const su = home.sezioni.find((s) => s.id === 'su-misura');
+  controlla('Su misura: nessun «Nome del dettaglio» né il nome delle iniziali fra i testi', !su.testi.some((t) => /dettagli_nomi|iniziali\.nome$/.test(t.id)), su.testi.map((t) => t.id).join(', '));
+  controlla('… e la riga in cima dice dove si cambiano', su.nota.includes('Camicia su misura') && su.nota.includes('Personalizzazioni e colli'));
+  const RIGA = 'home:porta_su_misura.scelte.colli.dettaglio';
+  let r = await api(page, 'PATCH', 'configuratore/scelte', { collo: 'coreano', nome: 'Coreano classico' });
+  controlla('collo «Coreano» rinominato «Coreano classico»', r.ok, JSON.stringify(r));
+  home = await paginaApi(page, 'home');
+  const riga0 = testiDi(home).find((t) => t.id === RIGA);
+  controlla(`la riga dei colli («${riga0.valore}») ora non si vede: lo dice`, /non si vede/.test(riga0.nonSiVede || ''), riga0.nonSiVede);
+  await page.goto(`${BASE}/gestione/#/testi/home`);
+  await riga(page, RIGA).waitFor();
+  controlla('… la riga ha «Non si vede»', (await riga(page, RIGA).locator('.g-pillola', { hasText: 'Non si vede' }).count()) === 1);
+  await tocca(page, riga(page, RIGA), false);
+  const f = finestra(page);
+  await f.waitFor();
+  controlla('… e la finestra dice perché', (await f.textContent()).includes('nomina un collo spento, o con il nome di prima'));
+  await scrivi(page, f.locator('textarea'), 'Dal francese al coreano classico', false);
+  await f.locator('button[type=submit]').click();
+  await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  const ok = await aspettaPagina(page, '/', (h) => h.includes('Dal francese al coreano classico'));
+  controlla('riscritta con il nome nuovo (che contiene quello di prima): sul sito si vede', ok);
+  await riga(page, RIGA).locator('.g-pillola', { hasText: 'Cambiato' }).waitFor({ timeout: 4000 }).catch(() => {});
+  controlla('… e la riga non dice più «Non si vede»', !(await riga(page, RIGA).locator('.g-pillola', { hasText: 'Non si vede' }).count()));
+  // le iniziali spente: i testi del loro riquadro non si vedono, e lo dicono
+  r = await api(page, 'PATCH', 'configuratore/scelte', { personalizzazione: 'iniziali', accesa: false });
+  home = await paginaApi(page, 'home');
+  const ini = testiDi(home).filter((t) => /iniziali\.(esempio|dettaglio)$/.test(t.id));
+  controlla('iniziali spente: i due testi del loro riquadro dicono che non si vedono', r.ok && ini.length === 2 && ini.every((t) => /iniziali sono spente/.test(t.nonSiVede || '')), JSON.stringify(ini.map((t) => t.nonSiVede)));
+  // (com'era)
+  await api(page, 'PATCH', 'configuratore/scelte', { personalizzazione: 'iniziali', accesa: true });
+  const coreano = (await api(page, 'GET', 'configuratore/scelte')).colli.find((c) => c.id === 'coreano');
+  r = await api(page, 'PATCH', 'configuratore/scelte', { collo: 'coreano', nome: coreano.partenza });
+  controlla('il collo torna al nome di partenza', r.ok && r.colli.find((c) => c.id === 'coreano').nome === coreano.partenza, JSON.stringify(r).slice(0, 300));
+  await api(page, 'PUT', 'sito/testi', { valori: { [RIGA]: null } });
+  home = await paginaApi(page, 'home');
+  controlla('tutto com\'era: nessun testo che «non si vede»', !testiDi(home).some((t) => t.nonSiVede), testiDi(home).filter((t) => t.nonSiVede).map((t) => t.id).join(', '));
+  controlla('… e sul sito la riga dei colli di partenza', await aspettaPagina(page, '/', (h) => h.includes('Dal francese al coreano<')));
+}
+
+/**
+ * I paragrafi delle condizioni di vendita che il sito scrive da solo (prezzi, sconti, consegna, ritiro, bottone;
+ * trasversale-2) non sono fra i testi: cambiati a mano non seguirebbero più «Camicia su misura». La parte lo dice.
+ */
+async function proveCondizioni(page) {
+  console.log('\ncondizioni di vendita: i paragrafi che scrive il sito');
+  const p = await paginaApi(page, 'condizioni');
+  const testi = testiDi(p);
+  const frasi = ['Il prezzo di una camicia', 'Puoi ritirare la camicia in laboratorio', 'Oppure la spediamo.', 'Per ordini più grandi e per il bottone personalizzato',
+    'I giorni si contano da quando il sarto', 'Online puoi ordinare fino a', 'Spediamo in Italia e negli altri Paesi'];
+  const dentro = testi.filter((t) => frasi.some((x) => t.partenza.includes(x)));
+  controlla(`nessun paragrafo con prezzi, consegna, ritiro o bottone fra i ${testi.length} testi`, testi.length > 10 && !dentro.length, dentro.map((t) => t.id).join(', '));
+  const conNota = p.sezioni.filter((s) => (s.nota || '').startsWith('I paragrafi con prezzi, sconti e consegne qui non ci sono'));
+  controlla(`le parti che li hanno lo dicono (${conNota.map((s) => s.nome).join(', ')})`, conNota.length >= 2);
+  // il Worker: il paragrafo dei prezzi, mandato a mano, non si salva (e la pagina resta com'era)
+  const c = JSON.parse(readFileSync(join(__dirname, '../worker/generato/contesto.json'), 'utf8'));
+  const sezioni = c.testi.legale.condizioni.sezioni;
+  const i = sezioni.findIndex((x) => (x.paragrafi || []).some((y) => y.startsWith('Il prezzo di una camicia')));
+  const j = sezioni[i].paragrafi.findIndex((y) => y.startsWith('Il prezzo di una camicia'));
+  const id = `legale:condizioni.sezioni.${i}.paragrafi.${j}`;
+  const r = await api(page, 'PUT', 'sito/testi', { valori: { [id]: 'Paragrafo dei prezzi cambiato a mano.' } });
+  controlla(`… e il Worker non prende il paragrafo dei prezzi mandato a mano (${id})`, r.ok && r.cambiati === 0 && !testi.some((t) => t.id === id), JSON.stringify(r));
+  controlla('… sul sito resta quello che scrive il sito', !(await html(page, '/condizioni-di-vendita/')).includes('Paragrafo dei prezzi cambiato a mano.'));
+}
+
 // ------------------------------------------------------------------ via
 
 (async () => {
@@ -507,9 +733,10 @@ async function proveDomande(page, telefono) {
     page.on('pageerror', (e) => errori.push(String(e)));
     page.on('console', (m) => { if (m.type() === 'error' && !/status of (401|404|422)/.test(m.text())) errori.push(m.text()); });
     await entra(page);
-    const prove = telefono ? [proveSchermate, proveDomande, proveRicontrolla] : [proveMolti, proveControlli, proveSchermate, proveDomande, proveRicontrolla];
+    const prove = telefono ? [proveSchermate, proveDomande, proveRicontrolla, proveCoppie, proveParolaLunga]
+      : [proveMolti, proveControlli, proveSchermate, proveDomande, proveRicontrolla, proveCoppie, proveTestataStretta, proveParolaLunga, proveNomiAltrove, proveCondizioni];
     for (const prova of prove) {
-      try { await prova(page, telefono); } catch (e) { controlla(`${prova.name}: si è fermata`, false, e.stack || e); }
+      try { await prova(page, prova === proveTestataStretta ? browser : telefono); } catch (e) { controlla(`${prova.name}: si è fermata`, false, e.stack || e); }
     }
     controlla('nessun errore nella console', !errori.length, errori.join(' | '));
     await contesto.close();

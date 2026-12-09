@@ -25,10 +25,10 @@
 import contesto from '../generato/contesto.json';
 import { json, errore, nonTrovato, corpoJson, testo, impostazione, scriviImpostazione } from './base.mjs';
 import { aziendaDa, controllaAzienda, coppie, sostitutore, sostituisciTutto, applicaAzienda, CAMPI_AZIENDA, NOMI_AZIENDA } from './azienda.mjs';
-import { PAGINE, TESTI, DOMANDE, GRUPPI, LINK_DOMANDE, MAX_DOMANDE, domandeDi, salvatoDi } from './sito-testi.mjs';
+import { PAGINE, TESTI, DOMANDE, GRUPPI, LINK_DOMANDE, MAX_DOMANDE, BREVI, domandeDi, salvatoDi } from './sito-testi.mjs';
 import { GIORNI, settimanaDa, scriviOrari, chiusureDa, giornoInItalia, scriviChiusura } from '../../src/parti/orari.mjs';
-import { CHIAVI, prezziDi, prezziLetti } from '../../src/configuratore/impostazioni.mjs';
-import { conSegnaposto, conPrezzo } from './applica-configuratore.mjs';
+import { CHIAVI, prezziDi, prezziLetti, scelteLette } from '../../src/configuratore/impostazioni.mjs';
+import { conSegnaposto, conPrezzo, rigaColliNascosta } from './applica-configuratore.mjs';
 
 const ORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const GIORNO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -211,9 +211,30 @@ function statoDi(t, salvati, azienda) {
   return { partenza, valore: cambiato ? s.testo : partenza, salvato: s ? s.testo : null, cambiato, ricontrolla, daConfermare: /\[\[|\]\]/.test(t.partenza) };
 }
 
-const perPagina = (t, stato) => ({
-  id: t.id, nome: t.nome, tipo: t.tipo, min: t.min, max: t.max, area: t.area, facoltativo: t.facoltativo, ancheIn: t.ancheIn, ...stato,
+const perPagina = (t, stato, fuori = {}) => ({
+  id: t.id, nome: t.nome, tipo: t.tipo, min: t.min, max: t.max, area: t.area, stretto: t.stretto, coppia: t.coppia || null, facoltativo: t.facoltativo,
+  ancheIn: t.ancheIn, nonSiVede: fuori[t.id] || '', ...stato,
 });
+
+// I testi della scheda del su misura in pagina iniziale che ora il sito non mostra per una scelta fatta in «Camicia su
+// misura» (worker/gestione/applica-configuratore.mjs, src/pagine/home.mjs): accanto al testo la pagina lo dice, così
+// non sembra un errore (verifica del 2026-12-09).
+const RIGA_COLLI = 'home:porta_su_misura.scelte.colli.dettaglio';
+const INIZIALI = ['home:porta_su_misura.scelte.iniziali.esempio', 'home:porta_su_misura.scelte.iniziali.dettaglio'];
+const OPZIONI_COLLO = contesto.testiConfiguratore?.scheda?.camicia?.campi?.find((x) => x.nome === 'collo')?.opzioni || [];
+
+/** { id: frase } dei testi che ora sul sito non si vedono; `valore(id)` è il testo com'è sul sito. */
+async function nonSiVedono(env, valore) {
+  const scelte = scelteLette(await impostazione(env, CHIAVI.scelte), contesto.testiConfiguratore);
+  const fuori = {};
+  if (TESTI.has(RIGA_COLLI) && rigaColliNascosta(valore(RIGA_COLLI), OPZIONI_COLLO, new Set(scelte.colli_spenti), scelte.nomi.colli)) {
+    fuori[RIGA_COLLI] = 'Ora sul sito non si vede: nomina un collo spento, o con il nome di prima, in Camicia su misura. Scrivila con i colli di adesso.';
+  }
+  if (scelte.personalizzazioni_spente.includes('iniziali')) {
+    for (const id of INIZIALI) if (TESTI.has(id)) fuori[id] = 'Ora sul sito non si vede: le iniziali sono spente in Camicia su misura.';
+  }
+  return fuori;
+}
 
 /** L'elenco delle pagine, con quanti testi hanno, quanti sono cambiati e quanti da ricontrollare. */
 async function indiceTesti(r) {
@@ -240,12 +261,13 @@ async function paginaTesti(r, id) {
   const salvati = (await impostazione(r.env, 'testi')) || {};
   const azienda = await aziendaNeiTesti(r.env);
   const gruppo = GRUPPI.find((g) => g.id === p.gruppo);
+  const fuori = await nonSiVedono(r.env, (x) => statoDi(TESTI.get(x), salvati, azienda).valore);
   return json({
     ok: true,
     pagina: {
       id: p.id, nome: p.nome, indirizzo: p.indirizzo, apri: p.apri, gruppo: p.gruppo, avviso: gruppo?.avviso || '', dominio: contesto.sito.dominio,
       google: p.google.map((t) => perPagina(t, statoDi(t, salvati, azienda))),
-      sezioni: p.sezioni.map((s) => ({ ...s, testi: s.testi.map((t) => perPagina(t, statoDi(t, salvati, azienda))) })),
+      sezioni: p.sezioni.map((s) => ({ ...s, testi: s.testi.map((t) => perPagina(t, statoDi(t, salvati, azienda), fuori)) })),
     },
   });
 }
@@ -261,10 +283,6 @@ function controllaTesto(t, v) {
   if (t.tipo === 'google_titolo' && !/endero/i.test(v)) return 'Il titolo deve dire «Endero».';
   return '';
 }
-
-// sul telefono i tasti della testata mostrano solo la fine della scritta (src/parti/telaio.mjs, testata): la scritta
-// breve deve essere la fine di quella intera
-const BREVI = [['sito:testata.collezione', 'sito:testata.collezione_breve'], ['sito:testata.rivenditori', 'sito:testata.rivenditori_breve'], ['sito:testata.camicia', 'sito:testata.camicia_breve']];
 
 /**
  * Salva i testi: { valori: { <id>: 'testo' } }. `null` torna al testo di partenza; un testo uguale a quello di partenza
@@ -305,12 +323,13 @@ async function salvaTesti(r) {
     const uguale = titoli.find((x) => x.id !== c.t.id && dopo(x.id).toLowerCase() === dopo(c.t.id).toLowerCase());
     if (uguale) return errore(`Questo titolo c'è già: ${nomePagina(uguale)}, «${uguale.nome}».`, 422, c.t.id);
   }
+  // le scritte dei tasti in cima, in coppia (sito-testi.mjs, BREVI): la finestra del backoffice le manda insieme
   for (const [intera, corta] of BREVI) {
     if (!cambi.some((c) => c.t.id === intera || c.t.id === corta) || !TESTI.has(intera) || !TESTI.has(corta)) continue;
     const a = dopo(intera), b = dopo(corta);
     if (!a.toLowerCase().endsWith(b.toLowerCase())) {
       const quale = cambi.some((c) => c.t.id === corta) ? corta : intera;
-      return errore(`Sul telefono si vede solo la fine della scritta: «${b}» deve essere la fine di «${a}».`, 422, quale);
+      return errore(`Sul telefono si vede solo la fine della scritta intera: deve finire con «${b}» (ora è «${a}»).`, 422, quale);
     }
   }
   await scriviImpostazione(env, 'testi', nuovi, r.gestore.email);

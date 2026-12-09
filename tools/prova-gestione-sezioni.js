@@ -313,7 +313,8 @@ async function proveComputer(page) {
 
   // un riquadro con un ritaglio solo
   const r2 = await carica(page, false, 'home:categorie.riquadri.0.immagine', await immagine(page, 2400, 1800, 'image/jpeg', '#7a2d1c'), 'Maglione a trecce blu su una sedia');
-  controlla('riquadro della collezione: un ritaglio, poi la descrizione', JSON.stringify(r2.passi) === JSON.stringify(['1 di 2 · Schermi larghi']), JSON.stringify(r2.passi));
+  // (un ritaglio solo vale per tutti gli schermi: il passo si chiama «Ritaglio», non «Schermi larghi»)
+  controlla('riquadro della collezione: un ritaglio, poi la descrizione', JSON.stringify(r2.passi) === JSON.stringify(['1 di 2 · Ritaglio']), JSON.stringify(r2.passi));
   controlla('sito: il riquadro ha la foto nuova', await aspettaPagina(page, '/', (h) => /alt="Maglione a trecce blu su una sedia"/.test(h)));
 
   // «Cosa si vede»
@@ -397,6 +398,78 @@ async function proveTelefono(page) {
   for (let i = 0; i < 20 && !via; i++) { via = (await page.request.get(`${BASE}/foto/sezioni/${id}-o-960.jpg`)).status() === 404; if (!via) await attendi(500); }
   controlla('… la foto caricata non c\'è più', via);
   controlla('telefono: niente strisce di lato, alla fine', await senzaStriscia(page));
+}
+
+// ------------------------------------------------------------------ 3b. il ritaglio sul telefono: frasi e chiusura
+
+/** Un tocco vero del dito al centro di `loc` (non locator.tap, che prima fa scorrere la pagina). */
+async function dito(page, loc) {
+  const b = await loc.boundingBox();
+  await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+  await page.waitForTimeout(400);
+}
+
+/** «Cambia foto» su un riquadro della pagina aperta, con una foto `w` × `h`: la finestra del ritaglio. */
+async function apriRitaglio(page, riquadro, w, h) {
+  const scheda = page.locator(`[data-riquadro="${riquadro}"]`);
+  await scheda.scrollIntoViewIfNeeded();
+  const tasto = scheda.getByRole('button', { name: /^(Cambia foto|Carica la foto)$/ });
+  const [scelta] = await Promise.all([page.waitForEvent('filechooser', { timeout: 6000 }), dito(page, tasto)]);
+  await scelta.setFiles({ name: 'IMG_2042.JPG', mimeType: 'image/jpeg', buffer: await immagine(page, w, h, 'image/jpeg', '#5a3d6e') });
+  const f = finestra(page);
+  await f.locator('.c-ritaglio').waitFor();
+  await page.waitForTimeout(300);
+  return f;
+}
+
+/**
+ * Verifica del 2026-12-09: la finestra del ritaglio diceva «in due passi» e contava «1 di 3»; nel passo «Telefono»
+ * l'avviso della foto piccola parlava degli schermi grandi; e dopo aver spostato la foto con il dito la X (o un tocco
+ * fuori) chiudeva solo al secondo tocco. Qui con il dito vero: una foto di 1000 × 1250 è piccola per tutti e due i
+ * ritagli della foto in cima al su misura (fino a 2000 di larghezza e 1080 sul telefono), ma basta per caricarla.
+ */
+async function proveRitaglioTelefono(page) {
+  console.log('\nTelefono: il ritaglio, frasi e chiusura dopo aver trascinato');
+  await apriPagina(page, 'su-misura');
+  let f = await apriRitaglio(page, 'su-misura:eroe.immagine', 1000, 1250);
+  const titolo = ((await f.locator('.g-finestra__titolo').textContent()) || '').trim();
+  controlla(`il titolo non conta i passi: «${titolo}»`, titolo === 'Ritaglia la foto');
+  const passo = async () => ((await f.locator('.c-ritaglio__passo').textContent()) || '').trim();
+  const nota = async () => ((await f.locator('.c-ritaglio__nota:not([hidden])').textContent({ timeout: 1500 }).catch(() => '')) || '').trim();
+  const p1 = await passo(), n1 = await nota();
+  controlla(`passo 1 «${p1}»: «${n1}»`, p1 === '1 di 3 · Schermi larghi' && n1 === 'La foto è piccola: sugli schermi larghi sarà un po\' meno nitida.');
+  await trascina(page, f.locator('.c-ritaglio'), true);
+  await dito(page, f.getByRole('button', { name: 'Avanti' }));
+  const p2 = await passo(), n2 = await nota();
+  controlla(`passo 2 «${p2}»: «${n2}»`, p2 === '2 di 3 · Telefono' && n2 === 'La foto è piccola: sul telefono sarà un po\' meno nitida.');
+  // spostata la foto con il dito, la X chiude al primo tocco
+  await trascina(page, f.locator('.c-ritaglio'), true);
+  await page.waitForTimeout(300);
+  await dito(page, f.locator('.g-x'));
+  const restaX = await page.locator('dialog.g-finestra[open]').count();
+  controlla('dopo aver spostato la foto con il dito, la X chiude al primo tocco', !restaX);
+  if (restaX) await dito(page, f.locator('.g-x'));
+  // … e anche un tocco fuori dalla finestra
+  f = await apriRitaglio(page, 'su-misura:eroe.immagine', 1000, 1250);
+  await trascina(page, f.locator('.c-ritaglio'), true);
+  await page.waitForTimeout(300);
+  const d = await f.boundingBox();
+  await page.touchscreen.tap(195, Math.max(5, d.y - 20));
+  await page.waitForTimeout(400);
+  const restaFuori = await page.locator('dialog.g-finestra[open]').count();
+  controlla(`dopo aver spostato la foto con il dito, un tocco fuori chiude al primo tocco (finestra da y=${Math.round(d.y)})`, d.y > 30 && !restaFuori);
+  if (restaFuori) await dito(page, f.locator('.g-x'));
+  // un tocco sulla X senza aver trascinato: si chiude (com'era)
+  f = await apriRitaglio(page, 'su-misura:eroe.immagine', 1000, 1250);
+  await dito(page, f.locator('.g-x'));
+  controlla('senza trascinare, la X chiude al primo tocco', !(await page.locator('dialog.g-finestra[open]').count()));
+  // un riquadro con un ritaglio solo: il passo è «Ritaglio» e l'avviso parla degli schermi grandi
+  await apriPagina(page, 'home');
+  f = await apriRitaglio(page, 'home:categorie.riquadri.1.immagine', 1000, 800);
+  const p3 = await passo(), n3 = await nota(), t3 = ((await f.locator('.g-finestra__titolo').textContent()) || '').trim();
+  controlla(`un ritaglio solo: «${t3}», «${p3}», «${n3}»`, t3 === 'Ritaglia la foto' && p3 === '1 di 2 · Ritaglio' && n3 === 'La foto è piccola: sugli schermi grandi sarà un po\' meno nitida.');
+  await dito(page, f.locator('.g-x'));
+  controlla('… e la X chiude', !(await page.locator('dialog.g-finestra[open]').count()));
 }
 
 // ------------------------------------------------------------------ 4. tutto nascosto, tutte le foto cambiate
@@ -542,6 +615,7 @@ async function proveRitorno(page) {
   guarda(tel);
   await entra(tel, 'secondo@esempio.it');
   try { await proveTelefono(tel); } catch (e) { controlla('telefono: la prova si è fermata', false, e.stack || e); }
+  try { await proveRitaglioTelefono(tel); } catch (e) { controlla('telefono, ritaglio: la prova si è fermata', false, e.stack || e); }
   await telefono.close();
 
   try { await proveTutto(page); } catch (e) { controlla('tutto nascosto: la prova si è fermata', false, e.stack || e); }

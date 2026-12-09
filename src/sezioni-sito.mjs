@@ -147,16 +147,19 @@ export const PAGINE = [
       }),
       sezione({
         id: 'su-misura', nome: 'Su misura', parte: 'home', radici: ['porta_su_misura'],
-        escludi: ['porta_su_misura.invito'], facoltativi: ['porta_su_misura.testo', 'porta_su_misura.occhiello', 'porta_su_misura.scelte.*.dettaglio', 'porta_su_misura.scelte.tessuti.prima'],
+        // (i nomi dei dettagli e quello delle iniziali si cambiano in un posto solo, «Camicia su misura»: il configuratore
+        // li scrive sopra a questi, worker/gestione/applica-configuratore.mjs; verifica del 2026-12-09)
+        escludi: ['porta_su_misura.invito', 'porta_su_misura.scelte.dettagli_nomi', 'porta_su_misura.scelte.iniziali.nome'],
+        facoltativi: ['porta_su_misura.testo', 'porta_su_misura.occhiello', 'porta_su_misura.scelte.*.dettaglio', 'porta_su_misura.scelte.tessuti.prima'],
         etichette: {
           'porta_su_misura.scelte.titolo': 'Scheda: titolo', 'porta_su_misura.scelte.tessuti.prima': 'Tessuti: parola prima del numero',
           'porta_su_misura.scelte.tessuti.nome': 'Tessuti: nome', 'porta_su_misura.scelte.tessuti.dettaglio': 'Tessuti: riga',
           'porta_su_misura.scelte.colli.nome': 'Colli: nome', 'porta_su_misura.scelte.colli.dettaglio': 'Colli: riga',
-          'porta_su_misura.scelte.iniziali.esempio': 'Iniziali: esempio ricamato', 'porta_su_misura.scelte.iniziali.nome': 'Iniziali: nome', 'porta_su_misura.scelte.iniziali.dettaglio': 'Iniziali: riga',
+          'porta_su_misura.scelte.iniziali.esempio': 'Iniziali: esempio ricamato', 'porta_su_misura.scelte.iniziali.dettaglio': 'Iniziali: riga',
           'porta_su_misura.scelte.misure.nome': 'Misure: nome', 'porta_su_misura.scelte.misure.dettaglio': 'Misure: riga',
           'porta_su_misura.scelte.dettagli': 'Titolo sopra gli altri dettagli', 'porta_su_misura.in_sede.testo': 'Link per prenotare in sede',
         },
-        nota: 'I numeri (tessuti, colli, misure) li conta il sito. Il tasto grande è quello della pagina Su misura, «Crea la tua camicia».',
+        nota: 'I numeri (tessuti, colli, misure) li conta il sito. I nomi dei dettagli e delle iniziali si cambiano in Camicia su misura, «Personalizzazioni e colli». Il tasto grande è quello della pagina Su misura, «Crea la tua camicia».',
         nascondibile: { effetto: 'Sparisce dalla pagina iniziale. La pagina Su misura e il configuratore restano.' },
       }),
       sezione({

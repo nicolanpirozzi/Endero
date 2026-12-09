@@ -125,6 +125,7 @@ function riga(t, apri) {
   const daConfermare = t.daConfermare && !t.cambiato && !t.ricontrolla;
   const segni = [
     t.ricontrolla ? pillola('Ricontrolla', 'giallo') : null,
+    t.nonSiVede ? pillola('Non si vede', 'giallo') : null,
     t.cambiato ? pillola('Cambiato', 'blu') : null,
     daConfermare ? pillola('Da confermare', 'giallo') : null,
     t.ancheIn.length ? h('span', { class: 'g-testo__anche' }, `Si vede anche in: ${t.ancheIn.join(', ')}`) : null,
@@ -147,87 +148,137 @@ function controlla(t, v) {
   return '';
 }
 
-/** La finestra di un testo: la casella con il contatore, «Torna al testo di partenza», Salva. */
-function apriTesto(t, p, sezione, ricarica) {
+// Una parola più lunga di così, in un testo corto (titoli, nomi, tasti), sul telefono può andare a capo a metà o uscire
+// dal suo riquadro (verifica del 2026-12-09, «Personalizzazione» nei titoli grandi): la finestra lo dice, senza
+// fermare il salvataggio. Le parole più lunghe dei testi di partenza hanno 13 lettere.
+const PAROLA_LUNGA = /\p{L}{14,}/u;
+
+/** Una casella della finestra di un testo `t`: il contatore, l'errore sotto, gli aiuti. */
+function campoTesto(t, p) {
   const cid = `t-${t.id.replace(/[^a-z0-9]+/gi, '-')}`;
-  const partenza = pulito(t.partenza);
+  const c = { t, partenza: pulito(t.partenza), allaPartenza: false };
   // da ricontrollare: nella casella il testo salvato (sul sito ora c'è quello di partenza nuovo)
-  const iniziale = t.ricontrolla ? pulito(t.salvato) : pulito(t.valore);
-  const daConfermare = t.daConfermare && !t.cambiato && !t.ricontrolla;
-  const casella = rigaLunga(h('textarea', {
+  c.iniziale = t.ricontrolla ? pulito(t.salvato) : pulito(t.valore);
+  c.daConfermare = t.daConfermare && !t.cambiato && !t.ricontrolla;
+  c.casella = rigaLunga(h('textarea', {
     id: cid, class: t.area ? 'g-testo__casella--area' : null, maxlength: t.max + 40, autocomplete: 'off', spellcheck: 'true',
     'aria-describedby': `${cid}-errore ${cid}-aiuto`,
-  }, iniziale));
+  }, c.iniziale));
   const conta = h('span', { class: 'g-testi-conta', 'aria-live': 'polite' });
   const err = h('p', { class: 'g-campo__errore', id: `${cid}-errore`, hidden: true });
-  const torna = h('button', { type: 'button', class: 'g-link g-testi-torna' }, 'Torna al testo di partenza');
-  const prova = /^google_/.test(t.tipo) && p.gruppo !== 'servizio' ? h('div', { class: 'g-testo__prova' }) : null;
-  let allaPartenza = false;
-  const valore = () => comeSalvato(casella.value);
-  const misura = () => {
-    const n = valore().length;
+  // (una parola lunga: un consiglio, che cambia mentre si scrive)
+  const lunga = t.tipo === 'testo' && !t.area ? h('p', { class: 'g-testo__nota g-testo__nota--giallo', hidden: true, dataset: { parolaLunga: '' } }) : null;
+  c.valore = () => comeSalvato(c.casella.value);
+  c.misura = () => {
+    const v = c.valore(), n = v.length;
     conta.textContent = `${n}/${t.max}`;
     conta.classList.toggle('g-testi-conta--fuori', n > t.max || (n > 0 && n < t.min) || (!n && !t.facoltativo));
-    torna.hidden = valore() === partenza && (allaPartenza || (!t.cambiato && !t.ricontrolla));
-    if (prova) metti(prova, anteprimaGoogle(p, { [t.id]: valore() }));
+    const parola = lunga && (v.match(PAROLA_LUNGA) || [])[0];
+    if (lunga) { lunga.hidden = !parola; lunga.textContent = parola ? `«${parola}» è una parola lunga: sul telefono può andare a capo a metà. Se puoi, usane una più corta.` : ''; }
   };
-  const segna = (frase) => {
+  c.segna = (frase) => {
     err.textContent = frase; err.hidden = !frase;
-    if (frase) casella.setAttribute('aria-invalid', 'true'); else casella.removeAttribute('aria-invalid');
+    if (frase) c.casella.setAttribute('aria-invalid', 'true'); else c.casella.removeAttribute('aria-invalid');
   };
-  casella.addEventListener('input', () => { segna(''); allaPartenza = allaPartenza && valore() === partenza; misura(); });
-  torna.addEventListener('click', () => {
-    allaPartenza = true;
-    casella.value = partenza;
-    casella.dispatchEvent(new Event('input', { bubbles: true }));
-    adatta(casella);
-    casella.focus();
-  });
+  // ciò che si manda: null torna al testo di partenza
+  c.invio = () => (c.allaPartenza && c.valore() === c.partenza ? null : c.valore());
+  // niente da salvare: lo stesso testo (un testo da confermare o da ricontrollare, salvato così com'è, vale come conferma)
+  c.niente = () => (c.invio() === null ? !t.cambiato && !t.ricontrolla : c.valore() === c.iniziale && !t.ricontrolla && !c.daConfermare);
   const aiuti = [
+    t.nonSiVede ? h('p', { class: 'g-testo__nota g-testo__nota--giallo' }, t.nonSiVede) : null,
     t.ricontrolla ? h('p', { class: 'g-testo__nota g-testo__nota--giallo' }, h('strong', {}, 'Il testo di partenza è cambiato: ricontrollalo.'),
-      ` Sul sito ora c'è: «${partenza || 'niente'}». Salva per rimettere il tuo, o torna al testo di partenza.`) : null,
-    daConfermare ? h('p', { class: 'g-testo__nota g-testo__nota--giallo' }, h('strong', {}, 'Da confermare.'), ' Rileggilo e salva: così è confermato.') : null,
+      ` Sul sito ora c'è: «${c.partenza || 'niente'}». Salva per rimettere il tuo, o torna al testo di partenza.`) : null,
+    c.daConfermare ? h('p', { class: 'g-testo__nota g-testo__nota--giallo' }, h('strong', {}, 'Da confermare.'), ' Rileggilo e salva: così è confermato.') : null,
     t.facoltativo ? h('p', { class: 'g-testo__nota' }, 'Puoi lasciarlo vuoto: sul sito non si vede.') : null,
+    t.stretto ? h('p', { class: 'g-testo__nota' }, 'Sul telefono c\'è poco spazio accanto al logo: tienila corta.') : null,
     t.ancheIn.length ? h('p', { class: 'g-testo__nota' }, `Si vede anche in: ${t.ancheIn.join(', ')}. Lì si cambia a parte.`) : null,
     t.tipo === 'google_titolo' && p.gruppo !== 'servizio' ? h('p', { class: 'g-testo__nota' }, 'Deve dire «Endero», ed essere diverso da quello delle altre pagine.') : null,
     t.tipo === 'google_descrizione' ? h('p', { class: 'g-testo__nota' }, 'Google la mostra sotto il titolo.') : null,
+    lunga,
   ];
+  c.nodo = h('div', { class: 'g-campo g-campo--largo', dataset: { campoTesto: t.id } },
+    h('div', { class: 'g-testi-riga' }, h('label', { for: cid, class: 'g-campo__etichetta' }, t.nome), conta),
+    c.casella, err,
+    h('div', { id: `${cid}-aiuto` }, aiuti));
+  c.casella.addEventListener('input', () => { c.segna(''); c.allaPartenza = c.allaPartenza && c.valore() === c.partenza; });
+  return c;
+}
+
+/**
+ * La finestra di un testo: la casella con il contatore, «Torna al testo di partenza», Salva. Le scritte dei tasti in
+ * cima che vanno in coppia (`t.coppia`: l'intera e la breve, che sul telefono deve esserne la fine) stanno insieme
+ * nella stessa finestra, con un Salva solo che le manda insieme: una alla volta non si potevano cambiare (verifica del
+ * 2026-12-09). «Torna al testo di partenza» rimette tutte e due.
+ */
+function apriTesto(t, p, sezione, ricarica) {
+  const tutti = [...p.google, ...p.sezioni.flatMap((x) => x.testi)];
+  const coppia = t.coppia ? [t.coppia.intera, t.coppia.breve].map((id) => tutti.find((x) => x.id === id)) : [];
+  const ts = coppia.length === 2 && coppia.every(Boolean) ? coppia : [t];
+  const inCoppia = ts.length === 2;
+  const campi = ts.map((x) => campoTesto(x, p));
+  const questo = campi.find((c) => c.t.id === t.id) || campi[0];
+  const torna = h('button', { type: 'button', class: 'g-link g-testi-torna' }, 'Torna al testo di partenza');
+  const prova = /^google_/.test(t.tipo) && p.gruppo !== 'servizio' ? h('div', { class: 'g-testo__prova' }) : null;
+  const misura = () => {
+    for (const c of campi) c.misura();
+    torna.hidden = campi.every((c) => c.valore() === c.partenza && (c.allaPartenza || (!c.t.cambiato && !c.t.ricontrolla)));
+    if (prova) metti(prova, anteprimaGoogle(p, { [t.id]: questo.valore() }));
+  };
+  for (const c of campi) c.casella.addEventListener('input', misura);
+  torna.addEventListener('click', () => {
+    for (const c of campi) {
+      c.allaPartenza = true;
+      c.casella.value = c.partenza;
+      c.casella.dispatchEvent(new Event('input', { bubbles: true }));
+      adatta(c.casella);
+    }
+    questo.casella.focus();
+  });
+  // (le due scritte in coppia: come si leggono, con quelle di partenza come esempio)
+  const spiega = inCoppia ? h('p', { class: 'g-testo__nota' },
+    `Al computer si legge la scritta intera, sul telefono solo la breve: la breve deve essere la fine dell'intera, come «${campi[0].partenza}» e «${campi[1].partenza}».`) : null;
   const salva = h('button', { type: 'submit', class: 'g-tasto' }, 'Salva');
   const form = seguiModifiche(h('form', { class: 'g-modulo g-testo__modulo', novalidate: true },
     h('div', { class: 'g-modulo__campi' },
-      h('div', { class: 'g-campo g-campo--largo' },
-        h('div', { class: 'g-testi-riga' }, h('label', { for: cid, class: 'g-campo__etichetta' }, t.nome), conta),
-        casella, err,
-        h('div', { id: `${cid}-aiuto` }, aiuti),
-        torna, prova)),
+      spiega ? h('div', { class: 'g-campo g-campo--largo' }, spiega) : null,
+      campi.map((c) => c.nodo),
+      h('div', { class: 'g-campo g-campo--largo' }, torna, prova)),
     h('div', { class: 'g-modulo__tasti' }, salva)));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (salva.disabled) return;
-    const v = valore();
-    let invio = v;
-    if (allaPartenza && v === partenza) invio = null;
-    else {
-      const frase = controlla(t, v);
-      if (frase) { segna(frase); casella.focus(); return; }
+    let sbaglio = null;
+    for (const c of campi) {
+      const frase = c.invio() === null ? '' : controlla(c.t, c.valore());
+      c.segna(frase);
+      if (frase && !sbaglio) sbaglio = c;
     }
-    // niente da salvare: lo stesso testo (un testo da confermare o da ricontrollare, salvato così com'è, vale come conferma)
-    const niente = invio === null ? !t.cambiato && !t.ricontrolla : v === iniziale && !t.ricontrolla && !daConfermare;
-    if (niente) { salvato(form); f.chiudi(); avviso(NIENTE); return; }
+    // la coppia: la breve è la fine dell'intera (come la guarda il Worker, worker/gestione/sito.mjs)
+    if (!sbaglio && inCoppia) {
+      const [intera, breve] = campi.map((c) => (c.invio() === null ? c.partenza : c.valore()));
+      if (!intera.toLowerCase().endsWith(breve.toLowerCase())) {
+        sbaglio = campi[1];
+        sbaglio.segna(`Sul telefono si vede solo questa: deve essere la fine della scritta intera («${intera}»).`);
+      }
+    }
+    if (sbaglio) { sbaglio.casella.focus(); return; }
+    const daMandare = campi.filter((c) => !c.niente());
+    if (!daMandare.length) { salvato(form); f.chiudi(); avviso(NIENTE); return; }
     salva.disabled = true; salva.textContent = 'Salvo…';
     try {
-      await api('sito/testi', { metodo: 'PUT', corpo: { valori: { [t.id]: invio } } });
+      await api('sito/testi', { metodo: 'PUT', corpo: { valori: Object.fromEntries(daMandare.map((c) => [c.t.id, c.invio()])) } });
       salvato(form);
       f.chiudi();
       avviso(SALVATO);
       ricarica(t.id).catch(errore);
     } catch (er) {
-      if (er instanceof ErroreApi && er.campo === t.id) { segna(er.frase); casella.focus(); } else errore(er);
+      const c = er instanceof ErroreApi && campi.find((x) => x.t.id === er.campo);
+      if (c) { c.segna(er.frase); c.casella.focus(); } else errore(er);
     } finally { salva.disabled = false; salva.textContent = 'Salva'; }
   });
   const f = finestra(sezione, form, { larga: t.area || !!prova });
   misura();
-  casella.focus();
+  questo.casella.focus();
 }
 
 // ------------------------------------------------------------------ le domande frequenti di una pagina

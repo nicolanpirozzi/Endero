@@ -13,7 +13,7 @@
 //                            cambiato; vuoto: la pagina non ha più domande frequenti).
 import contesto from '../generato/contesto.json';
 import { PAGINE as SEZIONI, PARTI, GRUPPI, LINK_DOMANDE, RIQUADRI } from '../../src/sezioni-sito.mjs';
-import { frasiVendita } from '../../src/pagine/condizioni.mjs';
+import { riscrittoDalSito } from '../../src/pagine/condizioni.mjs';
 import { aziendaDa } from './azienda.mjs';
 
 export { PARTI, GRUPPI, LINK_DOMANDE };
@@ -56,8 +56,11 @@ const CHIAVI_FUORI = new Set(['href', 'file', 'fuoco', 'id', 'icona', 'interesse
   'orizzontale', 'grande', 'largo', 'fuori', 'richiamo_dopo', 'nome_vecchio', 'immagine', 'link', 'cifra']);
 // i dati dell'azienda (si cambiano in «Sito e azienda»): un testo che è solo quello non sta qui
 const AZIENDA = new Set(Object.values(aziendaDa(contesto.sito)).filter(Boolean));
-// le frasi delle condizioni di vendita con i numeri in vigore, rifatte dal sito (src/pagine/condizioni.mjs)
-const FRASI_VENDITA = Object.values(frasiVendita(contesto.testiConfiguratore, contesto.promo)).filter(Boolean);
+// i paragrafi delle condizioni di vendita che il sito riscrive da solo (src/pagine/condizioni.mjs): prezzi, sconti, promo,
+// spedizioni, consegna, ritiro, bottone. Restano fuori: cambiati a mano non seguirebbero più «Camicia su misura»
+const riscritto = (v) => riscrittoDalSito(v, contesto.testiConfiguratore, contesto.promo);
+/** La riga in cima a una parte delle condizioni che ha di questi paragrafi. */
+const NOTA_CONDIZIONI = 'I paragrafi con prezzi, sconti e consegne qui non ci sono: li scrive il sito da solo, con ciò che è in Camicia su misura.';
 
 /** Vero se il valore `v` alla chiave `k` è un testo da mostrare nel backoffice. */
 function eTesto(k, v, percorso) {
@@ -66,7 +69,7 @@ function eTesto(k, v, percorso) {
   // link e indirizzi, html (i paragrafi con un collegamento), segnaposto ({{antispam|…}}, {giorno}, {titolo})
   if (/^(\/|#|https?:|mailto:|tel:)/.test(v) || /[<>{}]/.test(v)) return false;
   if (AZIENDA.has(v.trim())) return false;
-  if (percorso.startsWith('condizioni.') && FRASI_VENDITA.some((f) => v.includes(f))) return false;
+  if (percorso.startsWith('condizioni.') && riscritto(v)) return false;
   return true;
 }
 
@@ -156,16 +159,23 @@ const TIPI = {
   descrizione_sito: { min: 70, max: 300 },
 };
 
-/** Il testo `percorso` della parte `parte`: tipo, limiti, una o più righe. */
+// Le scritte dei tasti in cima, accanto al logo, che si vedono sul telefono (e sugli schermi a tocco): al più queste
+// lettere. Più lunghe, sul telefono il logo si stringeva fino a sparire (verifica del 2026-12-09): ora non cede oltre
+// una certa misura (src/stili/sito.css, testata) e la scritta troppo lunga si taglia; con questi limiti sta intera da
+// 390 punti (iPhone 14) in su. Le scritte intere si vedono solo al computer, con il mouse.
+const STRETTE = { 'testata.menu': 7, 'testata.camicia_breve': 15, 'testata.collezione_breve': 12, 'testata.rivenditori_breve': 12, 'menu.chiudi': 10 };
+
+/** Il testo `percorso` della parte `parte`: tipo, limiti, una o più righe, `stretto` (tasto in cima sul telefono). */
 function misure(pagina, parte, percorso, valore) {
   let tipo = 'testo';
   if (/(^|\.)meta\.titolo$/.test(percorso)) tipo = 'google_titolo';
   else if (/(^|\.)meta\.descrizione$/.test(percorso)) tipo = pagina.gruppo === 'servizio' ? 'descrizione' : 'google_descrizione';
   else if (parte === 'sito' && percorso === 'descrizione') tipo = 'descrizione_sito';
   const n = valore.length;
+  const stretto = parte === 'sito' && STRETTE[percorso] ? STRETTE[percorso] : 0;
   // circa il doppio del testo di partenza (mai meno di 20)
-  const limiti = TIPI[tipo] || { min: 2, max: Math.max(20, Math.ceil((n * 2) / 10) * 10) };
-  return { tipo, min: limiti.min, max: Math.max(limiti.max, n), area: tipo === 'google_descrizione' || tipo === 'descrizione_sito' || n > 60 };
+  const limiti = TIPI[tipo] || (stretto ? { min: 2, max: stretto } : { min: 2, max: Math.max(20, Math.ceil((n * 2) / 10) * 10) });
+  return { tipo, min: limiti.min, max: Math.max(limiti.max, n), area: tipo === 'google_descrizione' || tipo === 'descrizione_sito' || n > 60, stretto: !!stretto };
 }
 
 const confronta = (modelli, percorso) => modelli.some((m) => modello(m).test(percorso));
@@ -176,7 +186,11 @@ function sezioniDi(p, base) {
     if (!s.perOgni) return [s];
     const elenco = leggi(PARTI[s.parte](base), s.perOgni);
     if (!Array.isArray(elenco)) return [];
-    return elenco.map((x, i) => ({ ...s, id: `${s.id}-${i + 1}`, nome: `${s.nome} ${i + 1} · ${String(x?.titolo || '').replace(/\[\[|\]\]/g, '')}`, radici: [`${s.perOgni}.${i}`], perOgni: '' }));
+    return elenco.map((x, i) => ({
+      ...s, id: `${s.id}-${i + 1}`, nome: `${s.nome} ${i + 1} · ${String(x?.titolo || '').replace(/\[\[|\]\]/g, '')}`, radici: [`${s.perOgni}.${i}`], perOgni: '',
+      // (una parte delle condizioni con paragrafi che il sito scrive da solo lo dice: altrimenti sembrano spariti)
+      nota: s.perOgni === 'condizioni.sezioni' && (x?.paragrafi || []).some(riscritto) ? NOTA_CONDIZIONI : s.nota,
+    }));
   });
 }
 
@@ -252,6 +266,13 @@ function costruisci(base) {
   return pagine;
 }
 
+/**
+ * Le scritte dei tasti in cima che vanno in coppia, [intera, breve]: sul telefono si vede solo la fine della scritta
+ * (src/parti/telaio.mjs, testata), quindi quella breve deve essere la fine di quella intera. Nel backoffice si cambiano
+ * insieme, nella stessa finestra (src/gestione/sezioni/testi.js), e il Worker le controlla insieme (sito.mjs).
+ */
+export const BREVI = [['sito:testata.collezione', 'sito:testata.collezione_breve'], ['sito:testata.rivenditori', 'sito:testata.rivenditori_breve'], ['sito:testata.camicia', 'sito:testata.camicia_breve']];
+
 const ALT_DEI_RIQUADRI = new Set([...RIQUADRI.values()].map((r) => `${r.parte}:${r.percorso}.alt`));
 
 const TESTI_DI = (pagine) => pagine.flatMap((p) => [...p.google, ...p.sezioni.flatMap((s) => s.testi)]);
@@ -259,8 +280,14 @@ const TESTI_DI = (pagine) => pagine.flatMap((p) => [...p.google, ...p.sezioni.fl
 /** Le pagine con i loro testi (fatte dai testi dei file). */
 export const PAGINE = costruisci(contesto);
 
-/** Tutti i testi, per id: { id, parte, percorso, pagina, sezione, nome, etichetta, tipo, min, max, area, facoltativo, partenza, ancheIn }. */
+/**
+ * Tutti i testi, per id: { id, parte, percorso, pagina, sezione, nome, etichetta, tipo, min, max, area, stretto, facoltativo,
+ * partenza, ancheIn, coppia? }. `coppia`: { intera, breve } per le scritte dei tasti in cima (BREVI).
+ */
 export const TESTI = new Map(PAGINE.flatMap((p) => [...p.google, ...p.sezioni.flatMap((s) => s.testi)].map((t) => [t.id, t])));
+for (const [intera, breve] of BREVI) {
+  if (TESTI.has(intera) && TESTI.has(breve)) for (const id of [intera, breve]) TESTI.get(id).coppia = { intera, breve };
+}
 
 /** Il testo `id` nel contesto `c`. */
 export function testoDi(c, id) {

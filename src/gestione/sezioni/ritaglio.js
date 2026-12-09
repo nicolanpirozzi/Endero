@@ -12,7 +12,9 @@ import { h, attesa, finestra, tasto, errore } from '../kit.js';
  * @param {string} url            il suo indirizzo blob: (si libera alla chiusura)
  * @param {(tagli: object[], testo: string) => Promise} invia  fa il lavoro (con la rotella); i tagli { sx, sy, sw, sh }, uno per passo
  * @param {() => void} fatto      dopo, a finestra chiusa
- * @param {object} o.passi        [{ forma, nome?, minima, massima? }]: larghezza su altezza; la larghezza più piccola e più grande del ritaglio
+ * @param {object} o.passi        [{ forma, nome?, dove?, minima, massima? }]: larghezza su altezza; dove si vede («sul telefono»,
+ *                                per l'avviso della foto piccola: senza, «sugli schermi grandi»); la larghezza più piccola e
+ *                                più grande del ritaglio
  * @param {number} o.zoomMassimo
  * @param {object} o.descrizione  { etichetta, aiuto, max } per l'ultimo passo, o null
  */
@@ -56,7 +58,10 @@ export function ritaglia(img, url, invia, fatto, { passi, zoomMassimo = 3, descr
     blocca();
   });
   // trascinare: il puntatore resta alla cornice anche se esce (così il clic finale non chiude la finestra)
-  let presa = null, trascinato = false;
+  // `lasciato`: quando è finito l'ultimo trascinamento. Con il mouse subito dopo arriva un clic, che non deve chiudere la
+  // finestra; con il dito quel clic non arriva, e il tocco dopo (sulla X o fuori) deve chiuderla al primo colpo
+  // (verifica del 2026-12-09: serviva un secondo tocco)
+  let presa = null, trascinato = false, lasciato = -Infinity;
   quadro.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     presa = { id: e.pointerId, px: e.clientX, py: e.clientY, x, y };
@@ -71,7 +76,13 @@ export function ritaglia(img, url, invia, fatto, { passi, zoomMassimo = 3, descr
     x = presa.x + dx; y = presa.y + dy;
     blocca();
   });
-  const lascia = (e) => { if (presa && e.pointerId === presa.id) { presa = null; quadro.classList.remove('c-ritaglio--presa'); } };
+  const lascia = (e) => {
+    if (!presa || e.pointerId !== presa.id) return;
+    presa = null;
+    quadro.classList.remove('c-ritaglio--presa');
+    if (trascinato) lasciato = performance.now();
+    trascinato = false;
+  };
   quadro.addEventListener('pointerup', lascia);
   quadro.addEventListener('pointercancel', lascia);
   quadro.addEventListener('keydown', (e) => {
@@ -88,7 +99,7 @@ export function ritaglia(img, url, invia, fatto, { passi, zoomMassimo = 3, descr
   // ---- i passi
   const frase = h('p', { class: 'c-frase' }, 'Trascina la foto per scegliere la parte da tenere.');
   const passoNome = h('p', { class: 'c-ritaglio__passo', hidden: quanti < 2 });
-  const avvisoNitida = h('p', { class: 'c-ritaglio__nota', hidden: true }, 'La foto è piccola: sugli schermi grandi sarà un po\' meno nitida.');
+  const avvisoNitida = h('p', { class: 'c-ritaglio__nota', hidden: true });
   const zoomRiga = h('label', { class: 'c-ritaglio__zoom' }, h('span', {}, 'Ingrandisci'), lente);
   const scrivi = descrizione ? h('textarea', { id: `descrizione-${Math.random().toString(36).slice(2, 8)}`, class: 'c-ritaglio__descrizione', rows: '3', maxlength: String(descrizione.max || 250), autocomplete: 'off', spellcheck: 'true' }) : null;
   const errDescrizione = h('p', { class: 'g-campo__errore', role: 'alert', hidden: true }, 'Scrivi cosa si vede nella foto: serve a chi non la vede e a Google.');
@@ -134,6 +145,7 @@ export function ritaglia(img, url, invia, fatto, { passi, zoomMassimo = 3, descr
       quadro.classList.toggle('c-ritaglio--larga', p.forma > 1);
       // la parte più grande della foto con questa forma: se è più stretta del ritaglio più grande, sarà meno nitida
       avvisoNitida.hidden = !(p.massima && Math.min(W, H * p.forma) < p.massima);
+      avvisoNitida.textContent = `La foto è piccola: ${p.dove || 'sugli schermi grandi'} sarà un po' meno nitida.`;
       const prima = tagli[n];
       fw = 0; fh = 0;
       if (prima?.fw) {
@@ -151,7 +163,8 @@ export function ritaglia(img, url, invia, fatto, { passi, zoomMassimo = 3, descr
   // mentre la foto parte non si chiude (Esc, la X o un tocco fuori)
   f.dialogo.addEventListener('cancel', (e) => { if (occupata) e.preventDefault(); });
   f.dialogo.addEventListener('click', (e) => {
-    if (trascinato || occupata) { if (e.target === f.dialogo || e.target.closest?.('.g-x')) e.stopImmediatePropagation(); trascinato = false; }
+    const dopoTrascinato = performance.now() - lasciato < 400;
+    if (dopoTrascinato || occupata) { if (e.target === f.dialogo || e.target.closest?.('.g-x')) e.stopImmediatePropagation(); lasciato = -Infinity; }
   }, true);
   const osserva = new ResizeObserver(() => { if (n < passi.length) misura(false); });
   vaiA(0);
