@@ -284,7 +284,8 @@
 
 .g-testo {
   display: grid;
-  gap: 3px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 12px;
   width: 100%;
   min-height: 48px;
   padding: 11px 10px;
@@ -307,6 +308,21 @@
 
 .g-testo:active {
   background: var(--blu-velo);
+}
+
+/* a destra una freccia: la riga si tocca */
+.g-testo > * {
+  grid-column: 1;
+}
+
+.g-testo::after {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+  color: var(--blu-tenue);
+  font-size: 20px;
+  line-height: 1;
+  content: "›";
 }
 
 .g-testo:focus-visible {

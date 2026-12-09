@@ -69,8 +69,9 @@ export const GRUPPI = [
   { id: 'legali', nome: 'Pagine legali', avviso: 'Testi approvati dal consulente. Se li cambi, faglieli rileggere.' },
 ];
 
-// i campi dei moduli: i nomi dei campi e le scelte che il Worker controlla restano come sono
-const CAMPI_MODULO = ['modulo.nome', 'modulo.telefono', 'modulo.email', 'modulo.giorno', 'modulo.fascia', 'modulo.note', 'modulo.campi'];
+// i campi dei moduli: i nomi dei campi e le scelte che il Worker controlla restano come sono; e `fatto_titolo`, che
+// nessuna pagina mostra (dopo l'invio si vede solo `fatto_testo`)
+const CAMPI_MODULO = ['modulo.nome', 'modulo.telefono', 'modulo.email', 'modulo.giorno', 'modulo.fascia', 'modulo.note', 'modulo.campi', 'modulo.fatto_titolo'];
 const sezione = (s) => ({ escludi: [], etichette: {}, liste: {}, facoltativi: [], ancheIn: [], nota: '', domande: '', nascondibile: null, foto: [], ...s });
 // la parte di un modulo che si cambia: titolo, schede, tasti e messaggi (non i nomi dei campi, né le scelte)
 const modulo = (radice) => CAMPI_MODULO.map((x) => `${radice}.${x}`);
@@ -172,7 +173,7 @@ export const PAGINE = [
         ancheIn: ['Pagina iniziale · La collezione (la foto grande)'],
         nota: 'Le foto, le categorie e i prodotti si cambiano in Prodotti.',
       }),
-      sezione({ id: 'prodotto', nome: 'Pagina di un prodotto', parte: 'collezione', radici: ['scheda.colori', 'scheda.taglie'], etichette: { 'scheda.colori': 'Titolo sopra i colori', 'scheda.taglie': 'Titolo sopra le taglie' } }),
+      sezione({ id: 'prodotto', nome: 'Pagina di un prodotto', parte: 'collezione', radici: ['scheda.colori', 'scheda.taglie'], etichette: { 'scheda.colori': 'Titolo sopra i colori', 'scheda.taglie': 'Titolo sopra le taglie' }, nota: 'Si vedono solo nei prodotti che hanno colori o taglie.' }),
       sezione({ id: 'invito', nome: 'In fondo: il su misura', parte: 'collezione', radici: ['invito'], facoltativi: ['invito.testo', 'invito.occhiello'], etichette: { 'invito.link.testo': 'Testo del link' } }),
     ],
   },
@@ -224,12 +225,12 @@ export const PAGINE = [
       sezione({
         id: 'sede', nome: 'La sede', parte: 'dove-siamo', radici: ['sede'], escludi: ['sede.pannello.orari'], facoltativi: ['sede.testo'],
         etichette: { 'sede.pannello.titolo': 'Riquadro: titolo', 'sede.pannello.orari_titolo': 'Riquadro: titolo degli orari', 'sede.pannello.contatti_titolo': 'Riquadro: titolo dei contatti', 'sede.pannello.indicazioni': 'Riquadro: link per le indicazioni', 'sede.pannello.chiusure.titolo': 'Riquadro: titolo delle chiusure', 'sede.pannello.chiusure.oggi': 'Riquadro: quando oggi è chiuso' },
-        nota: 'Indirizzo, orari e chiusure si cambiano in Sito e azienda.',
+        nota: 'Indirizzo, orari e chiusure si cambiano in Azienda e orari. Le frasi delle chiusure si vedono solo quando c\'è una chiusura.',
       }),
       sezione({
         id: 'contatti', nome: 'Scrivici', parte: 'dove-siamo', radici: ['contatti'], escludi: modulo('contatti'),
         liste: { 'contatti.voci': 'Contatto' },
-        nota: 'Numero ed email si cambiano in Sito e azienda.',
+        nota: 'Numero ed email si cambiano in Azienda e orari.',
       }),
     ],
   },
@@ -259,7 +260,7 @@ export const PAGINE = [
         id: 'piede', nome: 'Piè di pagina', parte: 'sito', radici: ['piede'], escludi: ['piede.sede.righe', 'piede.sede.orari'],
         liste: { 'piede.colonne': 'Colonna', 'piede.colonne.*.voci': 'Link' },
         etichette: { 'piede.legale': 'Riga in fondo', 'piede.sede.titolo': 'Sede: titolo (si legge, non si vede)', 'piede.sede.indicazioni': 'Sede: link per le indicazioni', 'piede.colonne.0.titolo': 'Colonna 1: titolo (si legge, non si vede)', 'piede.colonne.1.titolo': 'Colonna 2: titolo (si legge, non si vede)' },
-        nota: 'Indirizzo e orari si cambiano in Sito e azienda.',
+        nota: 'Indirizzo e orari si cambiano in Azienda e orari.',
       }),
     ],
   },
