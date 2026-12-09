@@ -55,7 +55,7 @@ function voce(r) {
 export function nomePagina(percorso) {
   const p = String(percorso || '').split(/[?#]/)[0];
   if (!p.startsWith('/')) return '';
-  const pagina = PAGINE.filter((x) => p === x.indirizzo || (x.indirizzo !== '/' && p.startsWith(x.indirizzo)))
+  const pagina = PAGINE.filter((x) => x.gruppo !== 'tutte' && (p === x.indirizzo || (x.indirizzo !== '/' && p.startsWith(x.indirizzo))))
     .sort((a, b) => b.indirizzo.length - a.indirizzo.length)[0];
   return pagina?.nome || '';
 }

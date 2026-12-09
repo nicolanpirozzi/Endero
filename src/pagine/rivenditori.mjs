@@ -42,6 +42,7 @@ export default function paginaRivenditori({ sito, testi: r, nastro: fatti, risor
 </main>`;
   const d = sito.dominio;
   const url = d + PERCORSO;
+  const confermate = r.domande.voci.filter((v) => !/\[\[/.test(v.domanda + v.risposta));
   const dati = [
     ...datiBase(sito, r.meta),
     ...r.servizi.map((s, i) => ({
@@ -49,10 +50,11 @@ export default function paginaRivenditori({ sito, testi: r, nastro: fatti, risor
       name: s.nome, serviceType: s.nome, description: piano(s.descrizione), url: `${url}#${r.capitoli[i]?.id || ''}`,
       provider: { '@id': `${d}/#sede` }, audience: { '@type': 'BusinessAudience', audienceType: 'Negozi e brand di abbigliamento' },
     })),
-    {
+    // (senza domande confermate niente FAQPage: dal backoffice si possono togliere tutte)
+    ...(confermate.length ? [{
       '@context': 'https://schema.org', '@type': 'FAQPage',
-      mainEntity: r.domande.voci.filter((v) => !/\[\[/.test(v.domanda + v.risposta)).map((v) => ({ '@type': 'Question', name: v.domanda, acceptedAnswer: { '@type': 'Answer', text: v.risposta } })),
-    },
+      mainEntity: confermate.map((v) => ({ '@type': 'Question', name: v.domanda, acceptedAnswer: { '@type': 'Answer', text: v.risposta } })),
+    }] : []),
   ];
   return pagina({ sito, meta: r.meta, percorso: PERCORSO, corpo, risorse, anteprima, dati, classe: 'pagina-rivenditori', briciole: [briciola(sito, PERCORSO)] });
 }

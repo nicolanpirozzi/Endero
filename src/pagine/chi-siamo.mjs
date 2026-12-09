@@ -22,7 +22,7 @@ export default function paginaCultura({ sito, testi: c, nastro, richiamo, risors
     </article>`).join('\n    ');
   const corpo = `<main>
   ${eroePagina(c.eroe, sito)}
-  ${nastroFermo(nastro, { dopo: c.fatti.richiamo_dopo, testo: richiamo.testo, href: richiamo.href })}
+  ${nastroFermo(nastro, { posto: c.fatti.richiamo_posto ?? nastro.indexOf(c.fatti.richiamo_dopo), testo: richiamo.testo, href: richiamo.href })}
   <div class="corpo">
     <section class="sezione">
       ${intesta(c.introduzione)}

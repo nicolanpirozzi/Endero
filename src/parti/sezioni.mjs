@@ -40,11 +40,12 @@ export function nastro(voci) {
 /**
  * Il nastro dei fatti, fermo: stessa fascia e stesse parole, ma i fatti stanno in fila e uno di loro
  * può portare un link sotto (in Cultura e artigianato: "Diventa rivenditore" sotto "2.500 negozi serviti").
+ * Il link va sotto il fatto al posto `richiamo.posto` (da 0): dal backoffice i fatti si cambiano, il posto resta.
  */
 export function nastroFermo(voci, richiamo) {
   return `<section class="nastro nastro--fermo" aria-label="Endero in breve">
     <ul class="nastro__fatti">
-      ${voci.map((v) => `<li><span>${esc(v)}</span>${richiamo && v === richiamo.dopo ? `<a class="collegamento" href="${esc(richiamo.href)}">${esc(richiamo.testo)}${icona.freccia}</a>` : ''}</li>`).join('\n      ')}
+      ${voci.map((v, i) => `<li><span>${esc(v)}</span>${richiamo && i === richiamo.posto ? `<a class="collegamento" href="${esc(richiamo.href)}">${esc(richiamo.testo)}${icona.freccia}</a>` : ''}</li>`).join('\n      ')}
     </ul>
   </section>`;
 }
@@ -304,8 +305,9 @@ export function storia(s, sito, { id = 'storia', gruppo = 'storia' } = {}) {
   </section>`;
 }
 
-// 11 · Domande frequenti: si aprono anche senza JavaScript.
+// 11 · Domande frequenti: si aprono anche senza JavaScript. Senza domande (tolte tutte dal backoffice) la sezione non c'è.
 export function domande(d, { gruppo = 'su-misura' } = {}) {
+  if (!d?.voci?.length) return '';
   return `<section class="sezione domande"${agr(gruppo)}>
     <h2 class="titolo">${t(d.titolo)}</h2>
     <div class="domande__elenco">
