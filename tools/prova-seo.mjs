@@ -205,20 +205,25 @@ const tutteLePagine = pagine.map((p) => p.html).join('\n');
 const soloInMappa = fotoMappa.map((u) => u.slice(dominio.length)).filter((u) => !tutteLePagine.includes(`src="${u}"`));
 vero('nella mappa ogni foto ha lo stesso indirizzo che ha nella sua pagina', soloInMappa.length === 0, soloInMappa.slice(0, 3).join(' '));
 // le misure si chiamano allo stesso modo ovunque: nel riquadro del configuratore e nella scheda del su misura (se un
-// nome cambia, per esempio «Taglia» in «Giro collo», cambia in tutti e due)
+// nome cambia, per esempio «Taglia» in «Giro collo», cambia in tutti e due). Questo e i controlli sotto guardano
+// sezioni che il backoffice può nascondere («Mostra sul sito»): si fanno se la sezione c'è (sulle pagine fatte dal
+// Worker, controllate con node tools/prova-seo.mjs <cartella>, può mancare)
 const htmlDi = (percorso) => pagine.find((p) => p.percorso === percorso)?.html || '';
 const configuratore = htmlDi('/camicie-su-misura/configuratore/');
 const nelRiquadro = [...(configuratore.slice(configuratore.indexOf('configura__gruppo--misure')).split('</fieldset>')[0] || '').matchAll(/<label class="misura__nome"[^>]*>([^<]+)<\/label>/g)].map((m) => senzaTag(m[1]));
 {
   const html = htmlDi('/camicie-su-misura/');
+  if (html.includes('class="vetro scheda-misure')) {
   const nellaScheda = [...(html.slice(html.indexOf('class="vetro scheda-misure')).split('</section>')[0] || '').matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => senzaTag(m[1]));
   vero('/camicie-su-misura/: la scheda misure ha le stesse voci del configuratore', nelRiquadro.length >= 10 && nellaScheda.join('|') === nelRiquadro.join('|'), nellaScheda.filter((v) => !nelRiquadro.includes(v)).join(', ') || `${nellaScheda.length} voci contro ${nelRiquadro.length}`);
+  }
 }
 // la scheda della pagina iniziale (2026-11-27) dice quanto si sceglie nel configuratore: i numeri devono essere quelli
 // veri. Colli e misure contati nella pagina del configuratore, i tessuti in tessuti.json («oltre» la decina sotto)
 {
   const home = htmlDi('/');
-  const scheda = (home.slice(home.indexOf('class="vetro scheda-misure scheda-misure--camicia personalizza"')).split('</section>')[0] || '');
+  const inizio = home.indexOf('class="vetro scheda-misure scheda-misure--camicia personalizza"');
+  const scheda = inizio < 0 ? '' : (home.slice(inizio).split('</section>')[0] || '');
   // dentro il solo riquadro (un riquadro senza numero non prende quello del riquadro dopo); il punto delle migliaia via
   const riquadro = (classe) => (scheda.split(`personalizza__riquadro--${classe}"`)[1] || '').split('</li>')[0];
   const numero = (classe) => Number(((riquadro(classe).match(/personalizza__numero">([\d.]+)</) || [])[1] || '0').replace(/\./g, ''));
@@ -229,6 +234,7 @@ const nelRiquadro = [...(configuratore.slice(configuratore.indexOf('configura__g
   const colliVeri = (configuratore.match(/<select[^>]*name="collo"[\s\S]*?<\/select>/) || [''])[0].match(/<option value="[^"]+"/g)?.length || 0;
   const elenco = (() => { try { return JSON.parse(readFileSync(join(RADICE, 'contenuti/it/tessuti.json'), 'utf8')).tessuti; } catch { return []; } })();
   const tessutiVeri = elenco.length;
+  if (scheda) {
   vero('/: la scheda del su misura conta i colli del configuratore', colliVeri >= 2 && numero('colli') === colliVeri, `${numero('colli')} contro ${colliVeri}`);
   vero('/: la scheda del su misura conta le misure del configuratore', numero('misure') === nelRiquadro.length, `${numero('misure')} contro ${nelRiquadro.length}`);
   vero('/: «oltre» un numero di tessuti più piccolo di quelli veri, di non più di dieci (sotto i 20 nessun numero)',
@@ -241,6 +247,7 @@ const nelRiquadro = [...(configuratore.slice(configuratore.indexOf('configura__g
   const parole = senzaTag(riquadro('colli') + riquadro('iniziali')).toLowerCase();
   const citati = [...['francese', 'coreano'].filter((n) => parole.includes(n) && !colli.includes(n)), ...['polso', 'collo', 'cuore'].filter((n) => parole.includes(`sul ${n}`) && !posizioni.some((x) => x.includes(n)))];
   vero('/: le righe della scheda citano colli e posizioni delle iniziali che il configuratore ha davvero', citati.length === 0, citati.join(', '));
+  }
 }
 // nessun segnaposto rimasto con le parentesi: nel testo visibile i [[ ]] diventano il giallo da confermare
 for (const p of pagine) {
@@ -260,9 +267,10 @@ vero('i dati per Google hanno ragione sociale e partita IVA', organizzazione.vat
 for (const percorso of ['/privacy/', '/cookie/']) vero(`${percorso}: non è più una bozza`, !/legale__avviso|[Bb]ozza/.test(htmlDi(percorso)) && !/\{\{|\}\}/.test(htmlDi(percorso)));
 // l'antispam dei moduli è stato deciso (Cloudflare Turnstile): senza la sua chiave nel build, i moduli non lo hanno
 if (!/data-turnstile/.test(htmlDi('/camicie-su-misura/'))) chiudi('Antispam dei moduli (Cloudflare Turnstile): il build pubblico va fatto con TURNSTILE_SITE_KEY, e il Worker con TURNSTILE_SECRET. Allora l\'informativa lo nomina da sé.');
-// le pagine di categoria si raggiungono dalla pagina iniziale e dalla collezione
+// le pagine di categoria si raggiungono dalla pagina iniziale (se la sua sezione della collezione c'è) e dalla collezione
 const categorie = pagine.filter((p) => /pagina-categoria/.test(p.html)).map((p) => p.percorso);
 for (const da of ['/', '/collezione/']) {
+  if (da === '/' && !/\bid="collezione"/.test(htmlDi('/'))) continue;
   const sue = pagine.find((p) => p.percorso === da)?.link || [];
   vero(`${da} porta a tutte le pagine di categoria`, categorie.length >= 4 && categorie.every((c) => sue.includes(c)), categorie.filter((c) => !sue.includes(c)).join(' '));
 }
