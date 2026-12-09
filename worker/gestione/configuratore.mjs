@@ -8,12 +8,15 @@
 //         (con «prova»: true, nei PUT, solo i controlli e i cambi in parole, senza salvare: la conferma prima di Salva)
 //   GET   /gestione/api/configuratore/scelte    → { personalizzazioni: [{ nome, etichetta, accesa }], colli: [{ id, nome, acceso }] }
 //   PATCH /gestione/api/configuratore/scelte    { personalizzazione, accesa } oppure { collo, acceso }
-//   GET   /gestione/api/configuratore/tessuti   → { categorie, colori, disegni, tessuti: [{ id, nome, categoria, colore, disegno, acceso }] }
+//   GET   /gestione/api/configuratore/tessuti   → { categorie, colori, disegni, tessuti: [{ id, nome, categoria, colore, disegno, acceso, cartella? }] }
 //   PATCH /gestione/api/configuratore/tessuti   { ids: [id, …], acceso }
 //   GET   /gestione/api/configuratore/promo     → { promo: { attiva, nome, da, sconto, dal, al, barra, … }, stato }
 //   PUT   /gestione/api/configuratore/promo     { attiva, nome, da, sconto, dal, al, barra, etichetta, testo, breve, scadenza, invito, invito_breve }
-// I nomi veri dei tessuti non stanno qui né nel repository: si vedono quelli del sito (tessuti.json).
+// I nomi veri dei tessuti non stanno qui né nel repository: l'elenco dei tessuti li legge dall'archivio RISERVATO (voce
+// riservato/tessuti, come la scheda dell'ordine: worker/gestione/ordini.mjs) e li manda solo al backoffice, come
+// «cartella» («articolo · codice»), per vederli e cercarli. Senza l'archivio (sito di prova, banco) restano quelli del sito.
 import { json, errore, corpoJson, testo } from './base.mjs';
+import { riservato } from '../ordine.mjs';
 import testiFile from '../../contenuti/it/configuratore.json';
 import promoFile from '../../contenuti/it/promo.json';
 import catalogo from '../../contenuti/it/tessuti.json';
@@ -128,9 +131,17 @@ async function tessuti(r) {
   const s = await salvate(env);
   const spenti = new Set(tessutiLetti(s[CHIAVI.tessuti]).spenti.filter((id) => TESSUTI.has(id)));
   if (metodo === 'GET') {
+    const veri = (await riservato(env, 'riservato/tessuti')) || {};
+    const cartella = (id) => {
+      const v = veri && typeof veri === 'object' ? veri[id] : null;
+      return v && typeof v === 'object' ? [v.articolo, v.codice].map((x) => testo(x, 80)).filter(Boolean).join(' · ') : '';
+    };
     return json({
       ok: true, categorie: catalogo.categorie, colori: catalogo.colori, disegni: catalogo.disegni,
-      tessuti: catalogo.tessuti.map((t) => ({ id: t.id, nome: t.nome, categoria: t.categoria, colore: t.colore, disegno: t.disegno, acceso: !spenti.has(t.id) })),
+      tessuti: catalogo.tessuti.map((t) => {
+        const c = cartella(t.id);
+        return { id: t.id, nome: t.nome, categoria: t.categoria, colore: t.colore, disegno: t.disegno, acceso: !spenti.has(t.id), ...(c ? { cartella: c } : {}) };
+      }),
     });
   }
   if (metodo !== 'PATCH' && metodo !== 'POST') return errore('Non trovato.', 404);

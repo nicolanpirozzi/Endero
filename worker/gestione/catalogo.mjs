@@ -2,7 +2,7 @@
 // foto della collezione. Le API stanno su /gestione/api/catalogo/… (vedi worker/gestione/index.mjs per `r`):
 //
 //   GET    catalogo                              tutto: categorie e prodotti, con le miniature
-//   POST   catalogo/prodotti                     un prodotto nuovo { titolo, categoria }
+//   POST   catalogo/prodotti                     un prodotto nuovo { titolo, categoria }, spento finché non lo si accende
 //   POST   catalogo/prodotti/ordine              l'ordine { ids }
 //   GET    catalogo/prodotti/<id>                un prodotto, con le sue foto
 //   PATCH  catalogo/prodotti/<id>                cambia titolo, descrizione, categoria, prezzo, taglie, colori, visibile, grande
@@ -116,14 +116,17 @@ function indirizzoFoto(nome, foto, voglio = 400) {
 }
 const fotoEsiste = (nome, foto) => (FOTO_CARICATA.test(nome) ? foto.has(nome) : Boolean(ARCHIVIO.indice[nome]));
 
-/** Perché un prodotto non è sul sito, in poche parole ('' se c'è). */
+/**
+ * Perché un prodotto non è sul sito, in poche parole ('' se c'è). Prima la foto: un prodotto nuovo nasce spento, e
+ * finché non ha foto è quella che manca; «Nascosto» vuol dire che con la foto è pronto e basta accenderlo.
+ */
 function perche(p, dati, sito) {
   if (sito.prodotti.has(p.id)) return '';
+  if (!p.foto.some((f) => fotoEsiste(f, dati.foto))) return 'Senza foto';
   if (!p.visibile) return 'Nascosto';
   const c = dati.categorie.find((x) => x.id === p.categoria);
   if (!c) return 'Senza categoria';
   if (!c.visibile) return 'Categoria nascosta';
-  if (!p.foto.some((f) => fotoEsiste(f, dati.foto))) return 'Senza foto';
   return 'Non è sul sito';
 }
 
@@ -351,7 +354,8 @@ async function nuovoProdotto(r) {
   if (no) return no;
   const id = await nomeNuovo(env, 'prodotti', v.titolo);
   const coda = await env.DB.prepare('SELECT COALESCE(MAX(ordine), -1) AS n FROM prodotti WHERE categoria = ?').bind(v.categoria).first();
-  const p = { titolo: v.titolo, categoria: v.categoria, descrizione: v.descrizione || '', prezzo: v.prezzo ?? null, taglie: v.taglie || [], colori: v.colori || [], visibile: v.visibile ?? true, grande: v.grande ?? false };
+  // (nasce spento: va sul sito quando lo si accende, dopo aver messo le foto)
+  const p = { titolo: v.titolo, categoria: v.categoria, descrizione: v.descrizione || '', prezzo: v.prezzo ?? null, taglie: v.taglie || [], colori: v.colori || [], visibile: v.visibile ?? false, grande: v.grande ?? false };
   await env.DB.prepare('INSERT INTO prodotti (id, titolo, descrizione, categoria, visibile, ordine, prezzo, taglie, colori, foto, grande) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \'[]\', ?10)')
     .bind(id, p.titolo, p.descrizione, p.categoria, p.visibile ? 1 : 0, (coda?.n ?? -1) + 1, p.prezzo, JSON.stringify(p.taglie), JSON.stringify(p.colori), p.grande ? 1 : 0).run();
   const nomeC = categorie.find((c) => c.id === p.categoria)?.nome || p.categoria;

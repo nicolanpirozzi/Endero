@@ -5,6 +5,7 @@
 import { h, api, attesa, testa, tasto, pillola, scheda, modulo, errore, avviso, metti } from '../kit.js';
 import { ICONE } from './icone.js';
 import { confermaCambi } from './configuratore.js';
+import { NIENTE, rigaLunga, adatta } from './comune.js';
 
 const STATI = { spenta: ['Spenta', 'grigio'], programmata: ['Programmata', 'giallo'], in_corso: ['In corso', 'verde'], finita: ['Finita', 'grigio'] };
 const GIORNO = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -63,7 +64,7 @@ export default {
       { tipo: 'sezione', etichetta: 'Barra in cima al sito' },
       { nome: 'barra', etichetta: 'Barra accesa', tipo: 'interruttore', aiuto: 'Si vede solo mentre la promo è in corso.', largo: true },
       { nome: 'etichetta', etichetta: 'Etichetta', tipo: 'testo', max: max.etichetta || 30 },
-      { nome: 'testo', etichetta: 'Frase', tipo: 'testo', max: max.testo || 90, largo: true },
+      { nome: 'testo', etichetta: 'Frase', tipo: 'area', righe: 1, max: max.testo || 90, largo: true },
       { nome: 'scadenza', etichetta: 'Scadenza', tipo: 'testo', max: max.scadenza || 30 },
       { nome: 'breve', etichetta: 'Frase corta sul telefono', tipo: 'testo', max: max.breve || 30, aiuto: 'Facoltativa.' },
       { nome: 'invito', etichetta: 'Invito al configuratore', tipo: 'testo', max: max.invito || 40 },
@@ -76,7 +77,7 @@ export default {
         // i numeri come sono scritti: i controlli li fa il Worker
         const corpoPut = { ...v, da: m.caselle.get('da').casella.value.trim(), sconto: m.caselle.get('sconto').casella.value.trim() };
         const prova = await api('configuratore/promo', { metodo: 'PUT', corpo: { ...corpoPut, prova: true } });
-        if (!prova.cambi.length) { avviso('Non hai cambiato niente.'); throw annulla(); }
+        if (!prova.cambi.length) { avviso(NIENTE); throw annulla(); }
         if (!(await confermaCambi('Salvare la promo?', prova.cambi))) throw annulla();
         const fatto = await api('configuratore/promo', { metodo: 'PUT', corpo: corpoPut });
         disegnaStato(fatto.promo, fatto.stato);
@@ -84,6 +85,8 @@ export default {
       },
     });
     const c = (n) => m.caselle.get(n).casella;
+    // (la frase della barra è lunga: va a capo e si rilegge intera)
+    rigaLunga(c('testo'));
 
     // la barra come si vedrà (in piccolo), e i testi che seguono nome, numeri e data quando dicevano quelli di prima
     function anteprima() {
@@ -108,6 +111,7 @@ export default {
       if (numero(ora.sconto) && numero(ultimo.sconto) && ora.sconto !== ultimo.sconto) sostituisci(['testo', 'breve'], new RegExp(`\\b${ultimo.sconto}%`), `${ora.sconto}%`);
       if (ora.al !== ultimo.al && ora.al && (!c('scadenza').value || c('scadenza').value === `Fino al ${giorno(ultimo.al)}`)) c('scadenza').value = `Fino al ${giorno(ora.al)}`;
       ultimo = { ...ora, da: numero(ora.da) ? ora.da : ultimo.da, sconto: numero(ora.sconto) ? ora.sconto : ultimo.sconto, al: ora.al || ultimo.al };
+      adatta(c('testo'));
       anteprima();
     };
     m.el.addEventListener('input', segui);

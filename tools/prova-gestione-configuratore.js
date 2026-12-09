@@ -3,6 +3,9 @@
 // con prima e dopo, doppio clic su Salva), personalizzazioni e colli, tessuti (ricerca, filtro, accendere e spegnere
 // uno o tutti quelli del filtro), promo e barra. Dopo ogni salvataggio guarda il sito pubblico: la pagina del
 // configuratore, la pagina iniziale, e il Worker (/api/ordine, /api/codice) seguono. Alla fine rimette tutto com'era.
+// Dalla revisione d'uso del 2026-12-09: prezzi con la tastiera delle cifre («Euro interi.»), «Niente da salvare», i
+// tessuti senza il codice del sito accanto al nome (solo dove due nomi sono uguali) e, nel backoffice, il nome della
+// cartella colori dall'archivio riservato, che si vede e si cerca (nel banco solo nomi inventati, poi tolti).
 //
 //   BANCO=/tmp/endero-banco-c node tools/gestione-banco.mjs 8793 --nuovo      (in un altro terminale)
 //   BANCO=/tmp/endero-banco-c node tools/prova-gestione-configuratore.js http://127.0.0.1:8793
@@ -10,6 +13,7 @@ const { chromium, devices } = require('playwright');
 const { readFileSync, existsSync } = require('node:fs');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
+const { execFileSync } = require('node:child_process');
 
 const BASE = (process.argv[2] || 'http://127.0.0.1:8793').replace(/\/$/, '');
 const CARTELLA = process.env.BANCO || join(tmpdir(), 'endero-banco');
@@ -89,6 +93,7 @@ const erroreDi = (page, etichetta) => page.evaluate((e) => {
   return err && !err.hidden ? err.textContent : '';
 }, etichetta);
 const casella = (page, etichetta) => page.getByLabel(etichetta, { exact: false }).first();
+const campoDi = (page, etichetta) => page.locator('.g-campo').filter({ has: page.locator('.g-campo__etichetta', { hasText: etichetta }) }).first();
 async function scrivi(page, etichetta, valore, telefono) {
   const c = casella(page, etichetta);
   await premi(c, telefono);
@@ -103,6 +108,11 @@ async function avviso(page, frase) {
   return (await page.$$eval('.g-avviso:not(.g-avviso--via)', (a) => a.map((x) => x.textContent))).join(' | ');
 }
 const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+/** Scrive (con `valore`) o toglie la voce riservato/tessuti nell'archivio riservato locale del banco: solo nomi inventati. */
+function riservatoBanco(valore) {
+  execFileSync('npx', ['wrangler', 'kv', 'key', valore ? 'put' : 'delete', 'riservato/tessuti', ...(valore ? [JSON.stringify(valore)] : []),
+    '--binding', 'RISERVATO', '--local', '--persist-to', CARTELLA, '--config', join(RADICE, '.wrangler-banco.toml')], { cwd: RADICE, stdio: 'pipe' });
+}
 
 // ------------------------------------------------------------------ la prova
 
@@ -139,6 +149,9 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     controlla('«Camicia su misura»: titolo e tre schede', (await page.textContent('.g-titolo')) === 'Camicia su misura' && (await page.$$('.g-schermata .g-filtro')).length === 3);
     controlla('prezzi: 17 caselle, la partenza dice 80', (await page.$$('.g-schermata .g-modulo input')).length === 17 && (await casella(page, 'Prezzo di partenza').inputValue()) === '80');
     controlla('prezzi: nessuna striscia di lato', await senzaStriscia(page));
+    const tastiere = await page.$$eval('.g-schermata .g-modulo input', (i) => i.map((x) => x.getAttribute('inputmode')));
+    controlla('prezzi: tutte le caselle con la tastiera delle cifre (niente virgola)', tastiere.length === 17 && tastiere.every((t) => t === 'numeric'), tastiere.join(','));
+    controlla('prezzi: sotto il primo prezzo «Euro interi.»', (await campoDi(page, 'Prezzo di partenza').locator('.g-campo__aiuto').textContent()) === 'Euro interi.');
     await page.screenshot({ path: join(CARTELLA, `configuratore-prezzi-${formato}.png`), fullPage: true });
 
     // casella vuota
@@ -162,7 +175,7 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     controlla('… e niente è stato salvato', api.valori.base === 8000 && api.valori.sconto_0 === 10 && api.valori.massimo_pezzi === 100, JSON.stringify(api.valori));
     // niente cambiato
     await premi(salva(page), tel);
-    controlla('Salva senza cambi: «Non hai cambiato niente.»', /Non hai cambiato niente/.test(await avviso(page, /Non hai cambiato niente/)) && !(await finestra(page).count()));
+    controlla('Salva senza cambi: «Niente da salvare: è tutto com\'era.»', /Niente da salvare: è tutto com'era\./.test(await avviso(page, /Niente da salvare/)) && !(await finestra(page).count()));
 
     const nuovo = tel ? '88' : '85';
     await scrivi(page, 'Prezzo di partenza', nuovo, tel);
@@ -265,6 +278,31 @@ const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scr
     await page.screenshot({ path: join(CARTELLA, `configuratore-tessuti-${formato}.png`) });
     const uno = tutti[0];
     const cerca = page.locator('.g-cerca');
+    // il codice del sito (t0101) accanto al nome solo dove due nomi sono uguali
+    const nomi = new Map();
+    for (const t of tutti) nomi.set(t.nome, (nomi.get(t.nome) || 0) + 1);
+    const righeT = await page.$$eval('.gc-tessuti .g-elenco__voce', (v) => v.map((x) => [x.querySelector('.g-elenco__titolo')?.textContent || '', x.querySelector('.g-elenco__sotto')?.textContent || '']));
+    const codiceSbagliato = righeT.filter(([n, sotto]) => /\bt\d{4}\b/.test(sotto) !== (nomi.get(n) > 1));
+    controlla(`tessuti: il codice accanto al nome solo per i nomi doppi (${[...nomi.values()].filter((x) => x > 1).length} nomi doppi)`, righeT.length === tutti.length && !codiceSbagliato.length, codiceSbagliato.slice(0, 3).map((x) => x.join(' / ')).join(' | '));
+    if (!tel) {
+      // il nome della cartella colori (archivio riservato): accanto al nome del sito, e si cerca. Qui un nome inventato.
+      riservatoBanco({ [uno.id]: { articolo: 'Articolo Finto', codice: 'F-001' } });
+      await page.reload();
+      await page.getByRole('tab', { name: 'Tessuti' }).click();
+      await page.waitForSelector('.gc-tessuti .g-elenco__voce');
+      controlla('cartella colori: la ricerca lo dice', (await cerca.getAttribute('placeholder')) === 'Cerca per nome o cartella colori');
+      await cerca.pressSequentially('articolo finto', { delay: 20 });
+      await page.waitForTimeout(500);
+      const trovati = await page.$$eval('.gc-tessuti .g-elenco__voce', (v) => v.map((x) => x.textContent));
+      controlla(`cartella colori: «articolo finto» trova il suo tessuto, con il nome accanto (${trovati.length})`, trovati.length === 1 && trovati[0].includes(uno.nome) && trovati[0].includes('Articolo Finto · F-001'), trovati.join(' | '));
+      await cerca.fill('');
+      riservatoBanco(null);
+      await page.reload();
+      await page.getByRole('tab', { name: 'Tessuti' }).click();
+      await page.waitForSelector('.gc-tessuti .g-elenco__voce');
+      controlla('senza l\'archivio riservato: nessun nome di cartella, la ricerca di sempre', !(await page.textContent('.gc-tessuti')).includes('Articolo Finto') && (await cerca.getAttribute('placeholder')) === 'Cerca un tessuto'
+        && !(await apiG(page, 'configuratore/tessuti')).tessuti.some((t) => t.cartella));
+    }
     await premi(cerca, tel);
     await cerca.pressSequentially(uno.id, { delay: 20 });
     await page.waitForTimeout(500);

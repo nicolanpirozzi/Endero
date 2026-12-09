@@ -408,6 +408,14 @@ async function proveTesti(page, telefono) {
   const salva = page.locator('.g-modulo button[type=submit]');
   const partenza = home.testi.find((t) => t.id === 'home:meta.titolo').valore;
   controlla(`il titolo di adesso: «${partenza}», contatore ${await campo(page, 'Titolo su Google').locator('.g-testi-conta').textContent()}`, (await titolo.inputValue()) === partenza);
+  // il titolo in una casella che va a capo e cresce: lungo, si rilegge intero; Invio salva e non va a capo
+  await titolo.fill('Camicie su misura e abbigliamento uomo, un titolo lungo per rileggerlo tutto · Endero');
+  const misura = await titolo.evaluate((t) => ({ tag: t.tagName, intera: t.scrollHeight <= t.clientHeight + 1, alta: t.clientHeight }));
+  controlla(`Titolo su Google: una casella che va a capo e si legge intera (${misura.alta} px)`, misura.tag === 'TEXTAREA' && misura.intera && (!telefono || misura.alta > 60));
+  await titolo.press('End');
+  await titolo.press('Enter');
+  controlla('Invio nel titolo: niente a capo, prova a salvare (troppo lungo: lo dice)', !(await titolo.inputValue()).includes('\n') && /Al più 60/.test(await sbaglio(page, 'Titolo su Google')));
+  await titolo.fill(partenza);
 
   // casi sbagliati
   await titolo.fill('x'.repeat(61) + ' Endero');

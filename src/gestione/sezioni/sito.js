@@ -4,6 +4,7 @@
 import { h, api, attesa, testa, tasto, scheda, modulo, finestra, conferma, avviso, errore, metti, ErroreApi } from '../kit.js';
 import { GIORNI, NOMI_GIORNI, scriviOrari, scriviChiusura } from '../../parti/orari.mjs';
 import { ICONE } from './icone.js';
+import { NIENTE } from './comune.js';
 
 const FRASI_CHIUSURA = { giorno: 'Chiusi il {giorno}', periodo: 'Chiusi dal {dal} al {al}', fino: 'Chiusi fino al {al}', oggi: 'Oggi siamo chiusi' };
 const lasciaStare = () => Object.assign(new Error(''), { name: 'AbortError' });   // (annullato: modulo() non dice niente)
@@ -65,7 +66,7 @@ function azienda(dove, valori) {
       // (i numeri come testo: la partita IVA comincia anche con 0)
       const v = Object.fromEntries([...m.caselle].map(([k, { casella }]) => [k, casella.value.trim()]));
       const { cambi } = await api('sito/azienda', { metodo: 'PUT', corpo: { ...v, prova: true } });
-      if (!cambi.length) { avviso('Niente da salvare: è tutto com\'era.'); throw lasciaStare(); }
+      if (!cambi.length) { avviso(NIENTE); throw lasciaStare(); }
       if (!(await confermaCambi('Controlla prima di salvare', cambi))) throw lasciaStare();
       const r = await api('sito/azienda', { metodo: 'PUT', corpo: v });
       // i valori come li ha scritti il sito (P.IVA senza spazi, provincia in maiuscolo…)
@@ -163,7 +164,7 @@ function orari(dove, iniziale) {
     salva.disabled = true; salva.textContent = 'Salvo…';
     try {
       const r = await api('sito/orari', { metodo: 'PUT', corpo: { settimana: s } });
-      avviso(r.cambiati ? 'Salvato. Le pagine sono già aggiornate.' : 'Niente da salvare: è tutto com\'era.');
+      avviso(r.cambiati ? 'Salvato. Le pagine sono già aggiornate.' : NIENTE);
     } catch (err) {
       if (err instanceof ErroreApi && righe.has(err.campo)) { sbaglio(err.campo, err.frase); righe.get(err.campo).primo().focus(); } else errore(err);
     } finally { salva.disabled = false; salva.textContent = 'Salva gli orari'; }
