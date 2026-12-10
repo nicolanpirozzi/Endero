@@ -1000,15 +1000,21 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.locator('#campo-torace').blur();
     v = await avviso(page, 'torace');
     controlla(`${formato}: torace 500 → uscendo «${v.testo}»`, v.testo === 'Scrivi un numero fino a 100.' && v.invalido, JSON.stringify(v));
-    // dal 2026-12-10 nessun minimo (proprietario: «Elimina le min»): lo zero no, con la sua frase; un numero piccolo va
-    await page.fill('#campo-torace', '0');
-    await page.locator('#campo-torace').blur();
-    v = await avviso(page, 'torace');
-    controlla(`${formato}: torace 0 → «${v.testo}»`, v.testo === 'Scrivi un numero più grande di zero.' && v.invalido, JSON.stringify(v));
+    // dal 2026-12-10 nessun minimo (proprietario: «Elimina le min»): un numero piccolo va; lo zero no, con la sua frase,
+    // e ciò che non si legge come numero ha la sua («,5», «41 cm»). Il torace resta sbagliato (zero) fino alla
+    // correzione in fondo, che prova che l'avviso sparisce mentre si scrive.
     await page.fill('#campo-torace', '3');
     await page.locator('#campo-torace').blur();
     v = await avviso(page, 'torace');
     controlla(`${formato}: torace 3 va (nessun minimo)`, !v.testo && !v.invalido, JSON.stringify(v));
+    await page.fill('#campo-torace', ',5');
+    await page.locator('#campo-torace').blur();
+    v = await avviso(page, 'torace');
+    controlla(`${formato}: torace «,5» → «${v.testo}»`, v.testo === 'Scrivi solo il numero, per esempio 41,5.' && v.invalido, JSON.stringify(v));
+    await page.fill('#campo-torace', '0');
+    await page.locator('#campo-torace').blur();
+    v = await avviso(page, 'torace');
+    controlla(`${formato}: torace 0 → «${v.testo}»`, v.testo === 'Scrivi un numero più grande di zero.' && v.invalido, JSON.stringify(v));
     // i massimi arrotondati alla decina sopra (2026-12-10): il massimo stesso va, e anche il mezzo centimetro sotto, con
     // la virgola o con il punto
     await page.fill('#campo-spallina', '30,5');

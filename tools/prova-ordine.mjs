@@ -224,6 +224,15 @@ for (const [nome, va, no] of [['spallina', ['30', '30,0', '29,99', '0,01'], ['30
 for (const v of ['0', '0,0', '0.00', '-1', '-0,5']) controlla(`spallina «${v}» no`, !!errori(ordineCon({ spallina: v })).spallina, errori(ordineCon({ spallina: v })).spallina);
 controlla('l\'avviso sopra il massimo dice solo il massimo', errori(ordineCon({ spallina: '45' })).spallina === 'Scrivi un numero fino a 30.', errori(ordineCon({ spallina: '45' })).spallina);
 controlla('zero con la virgola: la frase dello zero', errori(ordineCon({ polso: '0,0' })).polso === 'Scrivi un numero più grande di zero.', errori(ordineCon({ polso: '0,0' })).polso);
+// ogni frase è vera per ciò che si è scritto (revisione del 2026-12-10: senza minimo, «-1» o «,5» ricevevano «fino a 30»)
+for (const [v, frase] of [['-1', 'zero'], ['-0', 'zero'], ['-0,5', 'zero'], ['−3', 'zero'], ['0,', 'zero'], ['00', 'zero'],
+  ['1000', 'max'], ['30,01', 'max'], ['100,001', 'max'], ['999', 'max'],
+  [',5', 'numero'], ['.5', 'numero'], ['41 cm', 'numero'], ['0,001', 'numero'], ['29,999', 'numero'], ['+5', 'numero'], ['tanto', 'numero'], ['1/2', 'numero'], ['Infinity', 'numero']]) {
+  const atteso = { zero: 'Scrivi un numero più grande di zero.', max: 'Scrivi un numero fino a 30.', numero: 'Scrivi solo il numero, per esempio 41,5.' }[frase];
+  const avviso = errori(ordineCon({ spallina: v })).spallina;
+  controlla(`spallina «${v}»: «${atteso}»`, avviso === atteso, avviso);
+}
+controlla('vuota: «Scrivi questa misura.», non la frase del numero', errori(ordineCon({ spallina: '  ' })).spallina === 'Scrivi questa misura.', errori(ordineCon({ spallina: '  ' })).spallina);
 for (const [v, giusto] of [['41,5', true], ['41.5', true], ['41,25', true], ['41,255', false], ['41 cm', false], ['NaN', false], ['Infinity', false], ['4e1', false], ['-41', false], ['', false], ['0x29', false]]) {
   controlla(`giro collo «${v}» ${giusto ? 'va' : 'no'}`, giusto ? !errori(ordineCon({ giro_collo: v })).giro_collo : !!errori(ordineCon({ giro_collo: v })).giro_collo);
 }

@@ -1083,7 +1083,7 @@ const FORMATI = [
   }
   // e) dopo «Continua» (tocco di Safari: il campo resta attivo) la pagina scorre morbida, senza salti, e correggendo il
   // numero una cifra alla volta, col tasto cancella, non sobbalza (l'avviso misurato mentre entrava, 3 punti più su)
-  for (const [alto, nome, sbagliato, giusto] of [[364, 'giro_collo', '50', '41'], [430, 'giro_collo', '50', '41'], [364, 'torace', '200', '54']]) {
+  for (const [alto, nome, sbagliato, giusto] of [[364, 'giro_collo', '51', '41'], [430, 'giro_collo', '51', '41'], [364, 'torace', '200', '54']]) {
     const a = await nuovo(FORMATI.find((f) => f[0] === 'telefono')[1]), { page } = a;
     await a.contesto.addInitScript(tastieraFinta);
     await a.contesto.addInitScript(comeSafari);
