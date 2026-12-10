@@ -31,7 +31,9 @@ if (!cartella) {
   const contestoPrima = cera && existsSync(CONTESTO) ? readFileSync(CONTESTO) : null;
   if (cera) renameSync(DIST, PRIMA);
   try {
-    execFileSync('node', ['build/costruisci.mjs', '--pubblico'], { cwd: RADICE, stdio: 'ignore' });
+    // (con SUGGERIMENTI_INDIRIZZO=1 il build --pubblico si ferma senza SUGGERIMENTI_SITO_OK=1, il secondo sì per
+    // endero.men: qui è una copia da controllare, che si butta, quindi lo si dà)
+    execFileSync('node', ['build/costruisci.mjs', '--pubblico'], { cwd: RADICE, stdio: 'ignore', env: { ...process.env, SUGGERIMENTI_SITO_OK: '1' } });
     daTogliere = mkdtempSync(join(tmpdir(), 'endero-seo-'));
     cartella = join(daTogliere, 'dist');
     cpSync(DIST, cartella, { recursive: true });
