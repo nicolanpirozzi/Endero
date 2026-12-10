@@ -690,7 +690,7 @@ async function parteBrowser() {
         await chiusa();
         controlla('indirizzo salvato: la consegna mostra la via nuova', /^Salvato/.test(await avviso(page)) && /Via Nuova Inventata 3/.test(await page.textContent('.go-ordine')));
         await modifica('Misure della camicia');
-        controlla('misure: tastiera con la virgola e «Da … a …» sotto', (await casella('Torace (cm)').getAttribute('inputmode')) === 'decimal' && /Da 30 a 95/.test(await page.textContent(FINESTRA)));
+        controlla('misure: tastiera con la virgola e «Fino a …» sotto (nessun minimo dal 2026-12-10)', (await casella('Torace (cm)').getAttribute('inputmode')) === 'decimal' && /Fino a 100/.test(await page.textContent(FINESTRA)) && !/Da \d+ a/.test(await page.textContent(FINESTRA)));
         await scrivi('Torace (cm)', '999');
         await salva();
         await page.waitForTimeout(500);

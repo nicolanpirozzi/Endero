@@ -999,18 +999,27 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.fill('#campo-torace', '500');
     await page.locator('#campo-torace').blur();
     v = await avviso(page, 'torace');
-    controlla(`${formato}: torace 500 → uscendo «${v.testo}»`, /tra 30 e 95\b/.test(v.testo) && v.invalido, JSON.stringify(v));
-    // i massimi del proprietario (2026-12-08) hanno il mezzo centimetro: l'avviso lo scrive con la virgola, e il
-    // massimo stesso si può scrivere sia con la virgola sia con il punto
-    await page.fill('#campo-spallina', '25');
+    controlla(`${formato}: torace 500 → uscendo «${v.testo}»`, v.testo === 'Scrivi un numero fino a 100.' && v.invalido, JSON.stringify(v));
+    // dal 2026-12-10 nessun minimo (proprietario: «Elimina le min»): lo zero no, con la sua frase; un numero piccolo va
+    await page.fill('#campo-torace', '0');
+    await page.locator('#campo-torace').blur();
+    v = await avviso(page, 'torace');
+    controlla(`${formato}: torace 0 → «${v.testo}»`, v.testo === 'Scrivi un numero più grande di zero.' && v.invalido, JSON.stringify(v));
+    await page.fill('#campo-torace', '3');
+    await page.locator('#campo-torace').blur();
+    v = await avviso(page, 'torace');
+    controlla(`${formato}: torace 3 va (nessun minimo)`, !v.testo && !v.invalido, JSON.stringify(v));
+    // i massimi arrotondati alla decina sopra (2026-12-10): il massimo stesso va, e anche il mezzo centimetro sotto, con
+    // la virgola o con il punto
+    await page.fill('#campo-spallina', '30,5');
     await page.locator('#campo-spallina').blur();
     v = await avviso(page, 'spallina');
-    controlla(`${formato}: spallina 25 → «${v.testo}», con la virgola`, v.testo === 'Scrivi un numero tra 5 e 24,5.' && v.invalido, JSON.stringify(v));
-    for (const x of ['24,5', '24.5']) {
+    controlla(`${formato}: spallina 30,5 → «${v.testo}»`, v.testo === 'Scrivi un numero fino a 30.' && v.invalido, JSON.stringify(v));
+    for (const x of ['30', '29,5', '29.5']) {
       await page.fill('#campo-spallina', x);
       await page.locator('#campo-spallina').blur();
       v = await avviso(page, 'spallina');
-      controlla(`${formato}: spallina «${x}», il massimo, va`, !v.testo && !v.invalido, JSON.stringify(v));
+      controlla(`${formato}: spallina «${x}», al massimo o sotto, va`, !v.testo && !v.invalido, JSON.stringify(v));
     }
     await page.fill('#campo-spallina', MISURE.spallina);
     await page.fill('#campo-torace', MISURE.torace);

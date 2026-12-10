@@ -138,7 +138,7 @@ function campoMisura(c) {
   // Non serve»): resta per chi usa un lettore di schermo, che la sente entrando nel campo
   const dove = c.guida ? `<span class="misura__dove nascosto" id="${id(c.nome)}-dove">${t(c.guida)}</span>` : '';
   // (limiti e avviso non stanno sulla casella: li controlla `controllaOrdine` in src/configuratore/ordine.mjs, uguale
-  // in pagina e nel Worker, e l'avviso lo scrive `erroreMisura`, con la virgola: «Scrivi un numero tra 5 e 24,5.»)
+  // in pagina e nel Worker, e l'avviso lo scrive `erroreMisura`: «Scrivi un numero fino a 30.»; nessun minimo, basta più di zero)
   const guida = c.guida ? ` data-guida="${esc(c.nome)}" data-vista="${esc(c.vista || 'davanti')}"` : '';
   return `<div class="misura"${guida}>
         <label class="misura__nome" for="${id(c.nome)}">${esc(c.etichetta)}</label>

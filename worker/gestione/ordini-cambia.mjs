@@ -69,7 +69,7 @@ const cifra = (n) => (typeof n === 'number' && Number.isFinite(n) ? String(n).re
 
 /**
  * Le caselle dei tre moduli «Modifica» della scheda e i loro valori di adesso: cliente, indirizzo (solo se l'ordine si
- * spedisce: il modo di consegna non cambia, il Paese solo dentro la zona pagata) e misure (con minimi e massimi).
+ * spedisce: il modo di consegna non cambia, il Paese solo dentro la zona pagata) e misure (con i massimi: i minimi non ci sono più dal 2026-12-10).
  */
 export function modifica(o) {
   const cl = oggetto(o?.cliente) || {};
@@ -83,7 +83,7 @@ export function modifica(o) {
           tastiera: c.tastiera || '', facoltativo: !!c.facoltativo })),
         { nome: 'paese', etichetta: S.spedizione.paese.etichetta, tipo: 'scelta' },
       ],
-      misure: MISURE.map((m) => ({ nome: m.nome, etichetta: m.etichetta, min: m.min, max: m.max })),
+      misure: MISURE.map((m) => ({ nome: m.nome, etichetta: m.etichetta, max: m.max })),   // nessun minimo dal 2026-12-10
     },
     valori: {
       cliente: { nome: cl.nome || '', telefono: cl.telefono || '', email: cl.email || '' },

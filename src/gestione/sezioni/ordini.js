@@ -365,7 +365,7 @@ async function mostraOrdine(dove, chiave, { segnale }) {
   function modificaMisure() {
     const { campi, valori } = mod();
     finestraModifica('Misure della camicia', campi.misure.map((c) => ({ nome: c.nome, etichetta: `${c.etichetta} (cm)`, tipo: 'testo', max: 6, obbligatorio: true,
-      aiuto: `Da ${cm(c.min)} a ${cm(c.max)}`, inputmode: 'decimal' })), valori.misure,
+      aiuto: `Fino a ${cm(c.max)}`, inputmode: 'decimal' })), valori.misure,
     (v) => correggi({ misure: v }, { misure: valori.misure }),
     { frase: `${EMAIL_PARTITE} La camicia stesa, in centimetri: la taglia per il reparto si ricalcola.`, dopoConflitto: ricarica });
   }
