@@ -1456,6 +1456,117 @@ html:not(.js) .scegli {
   grid-column: span 4;
 }
 
+/* --- i suggerimenti di indirizzo di Google (indirizzo.js, 2026-12-10): un riquadro blu scuro attaccato sotto la
+   casella (o sopra, se sotto non c'è posto), con in fondo il logo «Google Maps» (alto 18 px, 10 px liberi a sinistra, a
+   destra e sopra, 5 sotto: regole di Google) */
+.misura--suggerimenti {
+  position: relative;
+}
+
+.suggerimenti {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 12px;
+  /* (pieno: anche al 97% le scritte dei campi sotto si leggevano attraverso) */
+  background: rgb(9, 23, 62);
+  box-shadow: 0 14px 32px rgba(4, 10, 30, 0.45);
+  color: var(--filo);
+}
+
+.suggerimenti[hidden] {
+  display: none;
+}
+
+.suggerimenti__elenco {
+  position: relative;
+  margin: 0;
+  padding: 4px 0 0;
+  list-style: none;
+  /* quando le voci non ci stanno nello schermo libero (indirizzo.js, sistema) l'elenco scorre, e il logo resta in vista */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(251, 249, 244, 0.4) transparent;
+}
+
+.suggerimenti__voce {
+  display: block;
+  min-height: 44px;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* la voce scelta con le frecce: il fondo più chiaro e una barra color filo a sinistra (il fondo da solo era 1,5:1 sul
+   blu del riquadro: revisione del 2026-12-10) */
+.suggerimenti__voce[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 3px 0 0 var(--filo);
+}
+
+.suggerimenti__principale {
+  font-weight: 600;
+}
+
+.suggerimenti__secondario {
+  color: rgba(251, 249, 244, 0.72);
+  font-size: 0.8125rem;
+}
+
+.suggerimenti__marchio {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 10px 10px 5px;
+}
+
+.suggerimenti__marchio img {
+  display: block;
+  width: auto;
+  height: 18px;
+}
+
+/* il dettaglio dell'indirizzo scelto tarda: la rotella «filo che cuce», piccola, sotto la casella */
+.suggerimenti__attesa {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+}
+
+.suggerimenti__attesa[hidden] {
+  display: none;
+}
+
+.suggerimenti__attesa .cucitura__filo {
+  width: 22px;
+  height: 22px;
+}
+
+.suggerimenti__attesa p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .suggerimenti:not([hidden]) {
+    animation: avviso-entra 160ms var(--morbido);
+  }
+}
+
+/* l'avviso morbido sul CAP (avviso-cap.js) sta sotto la riga con CAP e città, largo quanto la riga */
+.indirizzo .campo__forse--cap {
+  grid-column: 1 / -1;
+  margin-top: -4px;
+}
+
 /* --- spedizione: tre scelte grandi, con il prezzo */
 .voce--modi {
   border-top: 0;
@@ -3156,9 +3267,28 @@ html:not(.js) .configura__fondo {
   display: none;
 }
 
+/* con un CAP dove non si spedisce, «Qui non spediamo» al posto del totale (2026-12-10); il prezzo a camicia resta.
+   La scritta può andare a capo: sui telefoni stretti la barra resta su una riga, accanto ai tasti */
+.conto--fuori .conto__totale {
+  display: none;
+}
+
+.conto--fuori {
+  flex: 1 1 0;
+}
+
+.conto__fuori {
+  white-space: normal;
+}
+
 /* sui telefoni stretti la barra resta su una riga, accanto a «Continua» */
 @media (max-width: 440px) {
   .conto__richiesta {
     font-size: 1rem;
+  }
+
+  .conto__fuori {
+    font-size: 0.9375rem;
+    line-height: 1.2;
   }
 }

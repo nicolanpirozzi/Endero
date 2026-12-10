@@ -21,6 +21,8 @@ export default {
     // il codice sconto provato al passo Pagamento (worker/codici.mjs)
     if (url.pathname === '/api/codice') return provaCodice(request, env);
     if (url.pathname === '/api/pagamento-prova') return pagamentoProva(request, env, ctx);
+    // i suggerimenti di indirizzo di Google al passo Spedizione (worker/indirizzo.mjs), spenti senza interruttore e chiave
+    if (url.pathname === '/api/indirizzo') return indirizzo(request, env);
     return env.ASSETS.fetch(request);
   },
   // un cron ogni quarto d'ora (wrangler.toml, triggers): gli ordini pagati che non sono arrivati a Endero si rimandano
@@ -38,6 +40,7 @@ import { sitoConAzienda } from './gestione/azienda.mjs';
 import sito from '../contenuti/it/sito.json';
 import { ordine, stripe, pagamentoProva, miniaturaCamicia, giroDelCron } from './ordine.mjs';
 import { provaCodice } from './codici.mjs';
+import { indirizzo } from './indirizzo.mjs';
 import { testi as avvisi } from '../src/controlli.mjs';
 // pulizia e controlli dei campi, gli stessi della correzione dal backoffice (worker/richiesta.mjs)
 import { pulisci, comuniPuliti, sbagliComuni, dettagliRivenditore, sbagliRivenditore } from './richiesta.mjs';

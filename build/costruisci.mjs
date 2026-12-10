@@ -49,6 +49,18 @@ function scrivi(percorso, contenuto) {
   writeFileSync(file, contenuto);
 }
 
+// I suggerimenti di indirizzo di Google (più sotto, `suggerimenti`) su endero.men vogliono un secondo sì scritto apposta:
+// lo stesso comando del sito di prova, copiato per sbaglio con URL_ANTEPRIMA=https://endero.men, accenderebbe Google sul
+// sito vero e metterebbe le frasi su Google nell'informativa prima dell'ok del proprietario e del consulente (revisione
+// del 2026-12-10). Il controllo sta qui, prima di svuotare dist/: un build rifiutato non lascia il sito a metà.
+{
+  let host = '';
+  try { host = new URL(process.env.URL_ANTEPRIMA || '').hostname; } catch { /* nessun indirizzo */ }
+  // (--pubblico è per definizione il build di endero.men aperto a Google, anche senza URL_ANTEPRIMA)
+  if (process.env.SUGGERIMENTI_INDIRIZZO === '1' && (pubblico || /(^|\.)endero\.men$/.test(host)) && process.env.SUGGERIMENTI_SITO_OK !== '1') {
+    throw new Error('SUGGERIMENTI_INDIRIZZO=1 con --pubblico o URL_ANTEPRIMA su endero.men: i suggerimenti di Google su endero.men vogliono l\'ok del proprietario e del consulente, e allora anche SUGGERIMENTI_SITO_OK=1');
+  }
+}
 const inizio = performance.now();
 // il logo delle pagine viene da brand/logo/tracciati.mjs: deve corrispondere ai disegni
 if (readFileSync(join(RADICE, 'brand/logo/tracciati.mjs'), 'utf8') !== moduloTracciati()) throw new Error('brand/logo/tracciati.mjs non corrisponde ai disegni del logo: node tools/tracciati-logo.mjs');
@@ -121,7 +133,23 @@ function misure(indirizzo) {
   misureLette.set(indirizzo, esito);
   return esito;
 }
-const base = { css: [risorsa.stile], js: [risorsa.sito], turnstile, origineAnteprima, misure, pagamentoProva };
+// Un file di public/ con la sua versione nell'indirizzo (l'impronta del contenuto): rifatto, va riscaricato.
+const versionato = (percorso) => {
+  const file = join(RADICE, 'public', percorso);
+  return existsSync(file) ? `/${percorso}?v=${createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 10)}` : '';
+};
+// L'indirizzo di consegna (2026-12-10). I dati del CAP italiano per l'avviso morbido (tools/dati-cap.py; la pagina li
+// scarica solo quando servono: src/configuratore/avviso-cap.js) valgono ovunque. I suggerimenti di Google mentre si
+// scrive la via (src/configuratore/indirizzo.js, worker/indirizzo.mjs) solo con SUGGERIMENTI_INDIRIZZO=1, la stessa
+// variabile del Worker: sul sito di prova sì (wrangler.prova.toml), su endero.men no finché il proprietario non li prova
+// e il consulente non dà l'ok. Con l'interruttore acceso la pagina ha il logo «Google Maps» (public/marchi/, il file
+// bianco del pacchetto ufficiale di Google, senza modifiche: si usa solo lì, alto tra 16 e 19 px) e l'informativa e le
+// condizioni di vendita dicono di Google ({{google|…}} in contenuti/it/legale.json).
+const capDati = versionato('dati/cap-it.json');
+const suggerimenti = process.env.SUGGERIMENTI_INDIRIZZO === '1';
+const logoGoogle = versionato('marchi/google-maps-bianco.svg');
+if (suggerimenti && !logoGoogle) throw new Error('manca public/marchi/google-maps-bianco.svg: senza il logo di Google i suggerimenti non si mostrano');
+const base = { css: [risorsa.stile], js: [risorsa.sito], turnstile, origineAnteprima, misure, pagamentoProva, capDati, suggerimenti, logoGoogle };
 
 // le foto vere di Endero (tools/comprimi-foto.py): per ogni cartella, le grandezze di ogni foto e, per ogni foto,
 // un'impronta di tutte le sue grandezze, che va in fondo al suo indirizzo: se una foto si rifà chi torna non vede
@@ -300,6 +328,12 @@ ${anteprima ? '  X-Robots-Tag: noindex, nofollow\n' : ''}
   Cache-Control: public, max-age=604800
 
 /foto/*
+  Cache-Control: public, max-age=604800
+
+/dati/*
+  Cache-Control: public, max-age=604800
+
+/marchi/*
   Cache-Control: public, max-age=604800
 `);
 

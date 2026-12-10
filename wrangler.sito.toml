@@ -42,6 +42,17 @@ id = "a44b8c9d71cf4ed8852df3bbf3f73c76"
 binding = "FOTO"
 id = "4a736b55cd62494086a289ae97bf0650"   # endero-sito-foto
 
+# il limite per rete dei suggerimenti di indirizzo (worker/indirizzo.mjs), che qui restano spenti: manca
+# SUGGERIMENTI_INDIRIZZO = "1" fra le variabili (e il segreto GOOGLE_PLACES_KEY) finché il proprietario non li prova sul
+# sito di prova e il consulente non dà l'ok. Per accenderli: la variabile qui e nel build (che per endero.men vuole anche
+# SUGGERIMENTI_SITO_OK=1, build/costruisci.mjs), il segreto, db/indirizzo.sql. Le chiamate a Google al giorno di questo
+# Worker sono INDIRIZZO_AL_GIORNO_* qui sotto: con quelle di endero-prova (60 e 20) fanno i tetti della console di
+# Google (300 e 100 al giorno, per progetto); se si cambia qui, si cambia anche lì.
+[[ratelimits]]
+name = "LIMITE_INDIRIZZO"
+namespace_id = "1210002"
+simple = { limit = 30, period = 60 }
+
 [vars]
 EMAIL_MITTENTE = "Endero <noreply@endero.men>"
 EMAIL_RISPOSTE = "info@endero.men"
@@ -50,6 +61,9 @@ EMAIL_RISPOSTE = "info@endero.men"
 # PROVA (worker/ordine.mjs). Il build della pagina va fatto con PAGAMENTO_PROVA=1 (gli avvisi al passo Pagamento e nel
 # grazie). Quando arriva Stripe: si tolgono questa riga e la variabile del build, e si mettono le due chiavi.
 PAGAMENTO_PROVA = "1"
+# le chiamate a Google al giorno dei suggerimenti di indirizzo, quando si accenderanno (vedi [[ratelimits]] sopra)
+INDIRIZZO_AL_GIORNO_SUGGERIMENTI = "240"
+INDIRIZZO_AL_GIORNO_DETTAGLI = "80"
 
 [observability]
 enabled = true

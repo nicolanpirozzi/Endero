@@ -128,6 +128,8 @@ const soloLettere = (v) => pulito(v).toLowerCase().normalize('NFD').replace(/\p{
 const PER_NOME = new Map(Object.entries(PROVINCE_NOMI).flatMap(([s, n]) => [n, ...(n.includes('-') ? n.split('-') : [])].map((x) => [soloLettere(x), s])));
 for (const [nome, s] of [['Monza e Brianza', 'MB'], ['Monza e della Brianza', 'MB'], ['Pesaro e Urbino', 'PU'], ['Massa e Carrara', 'MS'], ['Verbania', 'VB'],
   ["Reggio nell'Emilia", 'RE'], ['Reggio di Calabria', 'RC'], ['Aquila', 'AQ'], ['Spezia', 'SP'], ["Valle d'Aosta", 'AO'], ['Bolzano Bozen', 'BZ'], ['Carbonia', 'SU']]) PER_NOME.set(soloLettere(nome), s);
+/** Il nome di una provincia dalla sua sigla («NA» → «Napoli»), '' se la sigla non c'è. */
+export const nomeProvincia = (sigla) => PROVINCE_NOMI[sigla] || '';
 /** La sigla di una provincia scritta come sigla («na», «NA») o per esteso («Napoli»); vuota se non la si riconosce. */
 export function provincia(v) {
   const s = pulito(v).toUpperCase();
@@ -471,7 +473,7 @@ export function controllaIndirizzo(d, paese) {
   const E = S.errori;
   const chi = controlla('nome', d.destinatario, { obbligatorio: true });
   if (chi) e.destinatario = chi;
-  const via = pulito(d.indirizzo);
+  const via = pulito(d.indirizzo).replace(/[\s,]+$/, '');
   if (via.length < 5 || !/\p{L}/u.test(via) || /https?:|www\./i.test(via)) e.indirizzo = E.indirizzo;
   const cap = paese ? capGiusto(d.cap, paese) : 'forma';
   if (cap === 'fuori') e.cap = E.cap_escluso;
@@ -518,7 +520,7 @@ export function ordinePulito(d, { adesso = Date.now(), codice = null } = {}) {
   if (modo && (modo.prezzo > 0 || modo.giorni)) {
     const paese = paeseDi(d) || PAESI[0] || PAESI_TUTTI[0];
     o.spedizione.indirizzo = {
-      destinatario: pulito(d.destinatario), indirizzo: pulito(d.indirizzo), cap: pulisciCap(d.cap), citta: pulito(d.citta),
+      destinatario: pulito(d.destinatario), indirizzo: pulito(d.indirizzo).replace(/[\s,]+$/, ''), cap: pulisciCap(d.cap), citta: pulito(d.citta),
       provincia: paese.id === 'IT' ? provincia(d.provincia) : '', paese: paese.id, note: pulito(d.note_consegna),
     };
   }

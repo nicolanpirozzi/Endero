@@ -147,10 +147,16 @@ export function codiceScaduto(riga, adesso = Date.now()) {
  * Worker (senza il segreto, dalla chiave non si risale all'indirizzo provandoli tutti).
  */
 async function chiaveRete(env, ip, adesso) {
+  return impronta(env, `codice:${new Date(adesso).toISOString().slice(0, 10)}:${ip}`);
+}
+
+/** L'impronta di un testo (24 cifre esadecimali): un HMAC con un segreto del Worker. La usano anche i suggerimenti di
+ *  indirizzo (worker/indirizzo.mjs) per contare le richieste di una rete senza scriverne l'indirizzo. */
+export async function impronta(env, testo) {
   const enc = new TextEncoder();
   const segreto = String(env.TURNSTILE_SECRET || env.RESEND_API_KEY || env.STRIPE_SECRET_KEY || 'endero-codici');
   const k = await crypto.subtle.importKey('raw', enc.encode(segreto), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const h = new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(`codice:${new Date(adesso).toISOString().slice(0, 10)}:${ip}`)));
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(testo)));
   return [...h.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 

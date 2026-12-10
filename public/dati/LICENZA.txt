@@ -1,0 +1,16 @@
+cap-it.json · dati per l'avviso sul CAP italiano nel configuratore di Endero (endero.men)
+
+Il file è fatto da tools/dati-cap.py con due fonti, tutte e due con licenza Creative Commons Attribution 4.0
+International (https://creativecommons.org/licenses/by/4.0/):
+
+1. «province»: i prefissi del CAP di ogni provincia, dai dati d'indirizzo di Google (libaddressinput,
+   https://github.com/google/libaddressinput, servizio https://chromium-i18n.appspot.com/ssl-address/data/IT,
+   campo «sub_zips»). Modifiche: per le province della Sardegna il prefisso è sostituito da quello dell'isola (07, 08, 09);
+   aggiunti i CAP che GeoNames dà a una provincia e il suo prefisso non prende (33061 UD, 12071 CN, 18025 IM) e quelli
+   dei comuni passati di provincia (32047 Sappada UD, 61013 Sassofeltrio e 61014 Montecopiolo RN).
+
+2. «cap»: i CAP e le località, da GeoNames (https://www.geonames.org, file https://download.geonames.org/export/zip/IT.zip).
+   Modifiche: tenuti solo CAP e nome della località; nomi con le particelle in minuscolo («Giugliano in Campania»);
+   doppioni tolti. I dati sono forniti «così come sono», senza garanzia di completezza.
+
+Il file si rifà una volta l'anno con: python3 -I tools/dati-cap.py

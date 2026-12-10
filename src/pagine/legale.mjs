@@ -10,16 +10,16 @@ import { conNumeriInVigore } from './condizioni.mjs';
 export default function paginaLegale({ sito, testi: l, quale, percorso = `/${quale}/`, risorse, anteprima, vendita }) {
   const p = vendita ? { ...l[quale], sezioni: l[quale].sezioni.map((s) => (s.paragrafi ? { ...s, paragrafi: conNumeriInVigore(s.paragrafi, vendita.rif, vendita.ora, vendita.adesso) } : s)) } : l[quale];
   // l'informativa dice solo ciò che il sito fa davvero: l'antispam c'è se il build ha la sua chiave, le email
-  // dei moduli quando sono attive
-  const attivo = { antispam: Boolean(risorse.turnstile), email: Boolean(sito.email_moduli) };
+  // dei moduli quando sono attive, i suggerimenti di indirizzo di Google con il loro interruttore (build/costruisci.mjs)
+  const attivo = { antispam: Boolean(risorse.turnstile), email: Boolean(sito.email_moduli), google: Boolean(risorse.suggerimenti) };
   const solo = (x) => x.replace(/\{\{(\w+)\|([^}]*)\}\}/g, (_, cosa, testo) => {
     if (!(cosa in attivo)) throw new Error(`legale.json: condizione sconosciuta {{${cosa}|…}}`);
     return attivo[cosa] ? testo : '';
   });
   const sezioni = p.sezioni.map((s) => `<section>
       <h2>${t(s.titolo)}</h2>
-      ${(s.paragrafi || []).map((x) => `<p>${tConLink(solo(x))}</p>`).join('\n      ')}
-      ${s.elenco ? `<ul>${s.elenco.map((x) => `<li>${t(solo(x))}</li>`).join('')}</ul>` : ''}
+      ${(s.paragrafi || []).map(solo).filter((x) => x.trim()).map((x) => `<p>${tConLink(x)}</p>`).join('\n      ')}
+      ${s.elenco ? `<ul>${s.elenco.map(solo).filter((x) => x.trim()).map((x) => `<li>${t(x)}</li>`).join('')}</ul>` : ''}
     </section>`).join('\n    ');
   const corpo = `<main class="legale" id="contenuto" tabindex="-1">
   <header class="legale__testa">
