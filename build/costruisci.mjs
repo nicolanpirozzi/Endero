@@ -49,6 +49,17 @@ function scrivi(percorso, contenuto) {
   writeFileSync(file, contenuto);
 }
 
+// I suggerimenti di indirizzo di Google (più sotto, `suggerimenti`) su endero.men vogliono un secondo sì scritto apposta:
+// lo stesso comando del sito di prova, copiato per sbaglio con URL_ANTEPRIMA=https://endero.men, accenderebbe Google sul
+// sito vero e metterebbe le frasi su Google nell'informativa prima dell'ok del proprietario e del consulente (revisione
+// del 2026-12-10). Il controllo sta qui, prima di svuotare dist/: un build rifiutato non lascia il sito a metà.
+{
+  let host = '';
+  try { host = new URL(process.env.URL_ANTEPRIMA || '').hostname; } catch { /* nessun indirizzo */ }
+  if (process.env.SUGGERIMENTI_INDIRIZZO === '1' && /(^|\.)endero\.men$/.test(host) && process.env.SUGGERIMENTI_SITO_OK !== '1') {
+    throw new Error('SUGGERIMENTI_INDIRIZZO=1 con URL_ANTEPRIMA su endero.men: i suggerimenti di Google su endero.men vogliono l\'ok del proprietario e del consulente, e allora anche SUGGERIMENTI_SITO_OK=1');
+  }
+}
 const inizio = performance.now();
 // il logo delle pagine viene da brand/logo/tracciati.mjs: deve corrispondere ai disegni
 if (readFileSync(join(RADICE, 'brand/logo/tracciati.mjs'), 'utf8') !== moduloTracciati()) throw new Error('brand/logo/tracciati.mjs non corrisponde ai disegni del logo: node tools/tracciati-logo.mjs');

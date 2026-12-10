@@ -37,13 +37,20 @@ simple = { limit = 30, period = 60 }
 # SUGGERIMENTI_INDIRIZZO: i suggerimenti di indirizzo di Google al passo Spedizione (2026-12-10), solo qui finché il
 # proprietario non li prova e il consulente non dà l'ok; la chiave è il segreto GOOGLE_PLACES_KEY (mai nel repository:
 # npx wrangler secret put GOOGLE_PLACES_KEY --config wrangler.prova.toml). Il build va fatto con la stessa variabile
-# (SUGGERIMENTI_INDIRIZZO=1 node build/costruisci.mjs), e sul database va lanciato una volta db/indirizzo.sql.
+# (SUGGERIMENTI_INDIRIZZO=1 node build/costruisci.mjs): senza, il Worker resta spento anche con variabile e segreto. Sul
+# database va lanciato una volta db/indirizzo.sql.
+# INDIRIZZO_AL_GIORNO_*: le chiamate a Google al giorno di questo Worker. La somma con endero-sito (wrangler.sito.toml,
+# 240 e 80) resta entro i tetti della console di Google (300 suggerimenti e 100 dettagli al giorno, per progetto), sotto
+# la parte gratuita, che vale per tutto l'account di fatturazione (revisione del 2026-12-10). Se si cambia qui, si
+# cambia anche lì.
 [vars]
 EMAIL_MITTENTE = "Endero <noreply@endero.men>"
 EMAIL_RISPOSTE = "info@endero.men"
 PAGAMENTO_PROVA = "1"
 SITO_DI_PROVA = "1"
 SUGGERIMENTI_INDIRIZZO = "1"
+INDIRIZZO_AL_GIORNO_SUGGERIMENTI = "60"
+INDIRIZZO_AL_GIORNO_DETTAGLI = "20"
 
 [observability]
 enabled = true

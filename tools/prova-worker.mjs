@@ -1170,7 +1170,7 @@ console.log('L\'ordine del configuratore');
     const nuova = new DatabaseSync(':memory:');
     nuova.exec(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8'));
     controlla('db/ordini-miniatura.sql, db/ordini-camicie.sql, db/codici.sql e db/indirizzo.sql portano le tabelle di prima a quelle di db/schema.sql', senza === 0
-      && ['ordini', 'miniature', 'codici', 'tentativi', 'indirizzo_conti'].every((t) => !!colonne(nuova, t) && colonne(prima, t) === colonne(nuova, t))
+      && ['ordini', 'miniature', 'codici', 'tentativi', 'indirizzo_conti', 'indirizzo_reti'].every((t) => !!colonne(nuova, t) && colonne(prima, t) === colonne(nuova, t))
       && tabelle(prima) === tabelle(nuova), `${tabelle(prima)} / ${tabelle(nuova)}`);
   }
   // un pagamento con le chiavi di prova di Stripe (livemode false) arriva a Endero segnato PROVA

@@ -257,8 +257,13 @@ export function controlla(quale, valore, contesto = {}) {
 // li scarica solo al passo Spedizione con l'Italia, il Worker non li usa.
 //   dati.province  { sigla: prefisso del CAP, un'espressione regolare (libaddressinput) }
 //   dati.cap       { "80073": "Capri" | ["Marina Grande di Capri", "Capri"] }  (GeoNames: località, non solo comuni)
-// Si confronta la città solo quando c'è nel file (mancano i comuni nati da fusioni recenti, e chi scrive «Giugliano»
-// per «Giugliano in Campania» non va avvisato); il CAP generico delle città con più CAP (80100, 20100, 00100) va bene.
+// Città e CAP si confrontano per provincia, non CAP per CAP: GeoNames ha ancora i CAP di prima del 2010 per alcuni
+// capoluoghi (Ravenna solo 48100, Cesena 47023), dà i CAP di Mestre alle sue frazioni e ne manca qualcuno (41123
+// Modena); chi abita lì e scrive il CAP giusto non va avvisato (revisione del 2026-12-10). Quindi l'avviso sulla città
+// c'è solo quando il CAP scritto è di un'altra provincia rispetto a tutti i CAP che il file dà a quella città (80073 con
+// Milano: Capri è NA, Milano è MI), e quando la città c'è nel file (mancano i comuni nati da fusioni recenti, e chi
+// scrive «Giugliano» per «Giugliano in Campania» non va avvisato). La provincia di un CAP è quella il cui prefisso lo
+// prende più da vicino: Milano ha «20» e Monza e Brianza «208|20900», quindi 20900 è MB e non MI.
 
 /** Un nome ridotto all'osso per il confronto: minuscole, senza accenti, apostrofi, spazi e trattini. */
 export const nomeLuogo = (s) => spazi(s).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z]/g, '');
@@ -296,25 +301,50 @@ function nomeDelCap(nomi) {
  * @param {object} v  { cap, citta, sigla (la sigla della provincia, già riconosciuta), provincia (il suo nome) }
  * @param {object} dati  public/dati/cap-it.json
  */
+/** Quanti caratteri di un CAP prende un prefisso («330[1-5]|33100»: un'alternativa per volta, una classe vale uno); 0
+ *  se non lo prende. I prefissi di libaddressinput non hanno parentesi (tools/dati-cap.py lo controlla). */
+function presa(c, prefisso) {
+  let n = 0;
+  for (const alt of String(prefisso).split('|')) {
+    let giusto = false;
+    try { giusto = new RegExp(`^(?:${alt})`).test(c); } catch { /* un prefisso illeggibile non prende niente */ }
+    if (giusto) n = Math.max(n, alt.replace(/\[[^\]]*\]/g, 'x').length);
+  }
+  return n;
+}
+const provinceGia = new WeakMap();
+/** Le sigle della provincia di un CAP: quelle il cui prefisso lo prende più da vicino (più d'una dove le fonti lo danno
+ *  a due province, come 18025 a Cuneo e Imperia, o in Sardegna); nessuna se nessun prefisso lo prende. */
+function provinceDelCap(c, dati) {
+  let gia = provinceGia.get(dati);
+  if (!gia) provinceGia.set(dati, (gia = new Map()));
+  if (gia.has(c)) return gia.get(c);
+  let meglio = 0;
+  const fuori = new Set();
+  for (const [sigla, prefisso] of Object.entries(dati.province || {})) {
+    const n = presa(c, prefisso);
+    if (n > meglio) { meglio = n; fuori.clear(); }
+    if (n && n === meglio) fuori.add(sigla);
+  }
+  gia.set(c, fuori);
+  return fuori;
+}
+
 export function avvisoCap({ cap = '', citta = '', sigla = '', provincia = '' } = {}, dati = null) {
   const c = spazi(cap);
   if (!dati || !/^\d{5}$/.test(c)) return '';
   const T = testi.cap;
+  const delCap = provinceDelCap(c, dati);
   const chi = nomeLuogo(citta);
   const suoi = chi ? cittaDi(dati).get(chi) : null;
-  if (suoi && !suoi.has(c)) {
-    // il CAP generico di una città con più CAP: 80100 per Napoli (801xx), 20100 per Milano
-    const generico = c.endsWith('100') && [...suoi].some((x) => x.slice(0, 3) === c.slice(0, 3));
-    if (!generico) {
+  if (suoi && delCap.size && !suoi.has(c)) {
+    const dellaCitta = new Set();
+    for (const x of suoi) for (const p of provinceDelCap(x, dati)) dellaCitta.add(p);
+    if (![...delCap].some((p) => dellaCitta.has(p))) {
       const nome = nomeDelCap(dati.cap?.[c]);
       return nome ? T.citta.replace('{cap}', c).replace('{luogo}', nome) : T.non_citta.replace('{cap}', c).replace('{citta}', spazi(citta));
     }
   }
-  const prefisso = sigla && dati.province?.[sigla];
-  if (prefisso) {
-    let giusto = true;
-    try { giusto = new RegExp(`^(?:${prefisso})`).test(c); } catch { /* un prefisso illeggibile: nessun avviso */ }
-    if (!giusto) return T.provincia.replace('{cap}', c).replace('{provincia}', provincia || sigla);
-  }
+  if (sigla && dati.province?.[sigla] && !delCap.has(sigla)) return T.provincia.replace('{cap}', c).replace('{provincia}', provincia || sigla);
   return '';
 }
