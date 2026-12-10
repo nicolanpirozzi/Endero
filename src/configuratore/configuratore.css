@@ -1482,9 +1482,15 @@ html:not(.js) .scegli {
 }
 
 .suggerimenti__elenco {
+  position: relative;
   margin: 0;
   padding: 4px 0 0;
   list-style: none;
+  /* quando le voci non ci stanno nello schermo libero (indirizzo.js, sistema) l'elenco scorre, e il logo resta in vista */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(251, 249, 244, 0.4) transparent;
 }
 
 .suggerimenti__voce {
@@ -1499,8 +1505,11 @@ html:not(.js) .scegli {
   touch-action: manipulation;
 }
 
+/* la voce scelta con le frecce: il fondo più chiaro e una barra color filo a sinistra (il fondo da solo era 1,5:1 sul
+   blu del riquadro: revisione del 2026-12-10) */
 .suggerimenti__voce[aria-selected="true"] {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 3px 0 0 var(--filo);
 }
 
 .suggerimenti__principale {

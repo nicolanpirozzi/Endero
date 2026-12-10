@@ -11,17 +11,29 @@
 //   - mouse e dito: si sceglie con il clic; una strisciata del dito sull'elenco non sceglie;
 //   - l'autocompilazione del browser (che riempie tutti i campi insieme) non apre l'elenco;
 //   - i campi si riempiono sempre con il dettaglio chiesto al Worker, mai con il testo del suggerimento; se manca il
-//     civico il cursore resta nel campo, dopo la via, con l'invito ad aggiungerlo; se il luogo è in un altro Paese non
-//     si riempie niente;
-//   - una «sessione» (UUID v4) per giro di scrittura, mandata con ogni richiesta e con il dettaglio che la chiude;
+//     civico il cursore resta nel campo, dopo la via («Via Roma, »; prima, « Rue de Rivoli», dove il numero va davanti),
+//     con l'invito ad aggiungerlo, e «Continua» si ferma una volta (scheda.js, `civicoMancante`); uscendo dal campo
+//     senza aggiungere niente la via resta senza la virgola in fondo; se il luogo è in un altro Paese non si riempie
+//     niente;
+//   - il dettaglio che arriva quando il cliente è già andato avanti non scrive sopra ciò che ha scritto lui in CAP, città
+//     o provincia, e non gli riporta il cursore nella via; «Continua» lo aspetta (`inArrivo`) invece di segnare in rosso
+//     i campi che stanno per riempirsi (revisione del 2026-12-10);
+//   - una «sessione» (UUID v4) per giro di scrittura: dal primo tasto all'uscita dal campo o al dettaglio che la chiude
+//     (per Google una sessione va dal primo tasto alla scelta; Esc chiude l'elenco ma non il giro);
 //   - se il dettaglio tarda più di un terzo di secondo compare la rotella «filo che cuce» (rotella.mjs, regola del
 //     2026-12-04);
-//   - sul telefono l'elenco non resta sotto la tastiera (visualViewport) né sotto la barra in fondo.
+//   - l'elenco sta tutto nello schermo libero, fra la testata (e la barra della promozione) e la tastiera del telefono
+//     (visualViewport) o la barra in fondo: la pagina sale una volta per fargli posto, poi si apre dove c'è più posto,
+//     e se nemmeno così le voci ci stanno scorre lui, con il logo sempre in vista (revisione del 2026-12-10: su un
+//     iPhone SE le prime voci finivano sotto la promozione, o le ultime e il logo sotto la tastiera). Solo quando scorre
+//     l'elenco si prende la rotella e il dito (`data-lenis-prevent`); se no scorrono la pagina.
 // Il logo «Google Maps» sta nello stesso riquadro dei suggerimenti, in fondo (regole di Google per i suoi contenuti
 // mostrati senza una mappa: alto tra 16 e 19 px, 10 px liberi a sinistra, a destra e sopra, 5 sotto).
 //
+// Il logo si scarica entrando nel campo, non all'apertura della pagina.
+//
 // Per le prove: il riquadro è `[data-suggerimenti-box]`, le voci `[role="option"]`; il modulo ha
-// `data-suggerimenti-spenti` quando il Worker risponde che sono spenti.
+// `data-suggerimenti-spenti` quando il Worker risponde che sono spenti o finiti per oggi.
 
 import { TESTI, paeseDi } from './ordine.mjs';
 import { ROTELLA, attese } from './rotella.mjs';
@@ -32,6 +44,10 @@ const MINIMO = 3;
 const MASSIMO = 120;
 // i modi di scrivere che sono tasti veri (non l'autocompilazione, che arriva senza inputType o come «sostituzione»)
 const SCRITTURA = /^(insert(Text|CompositionText|FromPaste|FromDrop|LineBreak)|delete)/;
+// i campi che il dettaglio riempie oltre alla via: quelli che il cliente scrive mentre aspetta restano suoi
+const RIEMPITI = ['cap', 'citta', 'provincia'];
+// quanto «Continua» aspetta il dettaglio, al più (il Worker risponde entro due secondi: questo è il caso della rete persa)
+const ATTESA_MASSIMA = 5000;
 
 /** Un UUID v4 (crypto.randomUUID dove c'è; Safari prima della 15.4 no). */
 function uuid() {
@@ -72,8 +88,6 @@ export function suggerimentiIndirizzo(form) {
   box.className = 'suggerimenti';
   box.dataset.suggerimentiBox = '';
   box.hidden = true;
-  // (Lenis non deve prendersi le strisciate sul riquadro)
-  box.setAttribute('data-lenis-prevent', '');
   const lista = document.createElement('ul');
   lista.className = 'suggerimenti__elenco';
   lista.id = 'campo-indirizzo-suggerimenti';
@@ -81,7 +95,8 @@ export function suggerimentiIndirizzo(form) {
   lista.setAttribute('aria-label', T.elenco || 'Indirizzi suggeriti');
   const marchio = document.createElement('p');
   marchio.className = 'suggerimenti__marchio';
-  const img = Object.assign(document.createElement('img'), { src: logo, alt: T.marchio || 'Google Maps', width: 98, height: 18, decoding: 'async' });
+  // (senza `src`: il logo si scarica solo entrando nel campo, `caricaLogo`)
+  const img = Object.assign(document.createElement('img'), { alt: T.marchio || 'Google Maps', width: 98, height: 18, decoding: 'async' });
   img.setAttribute('translate', 'no');
   marchio.append(img);
   box.append(lista, marchio);
@@ -114,9 +129,22 @@ export function suggerimentiIndirizzo(form) {
   let giro = 0;                // ogni richiesta nuova (o un cambio) rende vecchie le risposte di prima
   let riempiendo = false;      // i campi li sta scrivendo la pagina: i loro avvisi «input» non sono tasti
   let sistemato = false;       // lo scorrimento per far vedere l'elenco si fa una volta, quando compare
+  let attesa = null;           // il dettaglio scelto e non ancora arrivato: { promessa, fatto }
+  const toccati = new Set();   // i campi scritti dal cliente mentre il dettaglio arrivava
+  let segnaposto = null;       // la via scelta senza civico: { pieno: 'Via Roma, ', pulito: 'Via Roma', cursore }
+  let civicoFermato = false;   // «Continua» si è già fermato una volta per il civico
   const aspetta = attese(() => { rotella.hidden = false; }, () => { rotella.hidden = true; }, 333);
+  const ridotto = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const aperto = () => !box.hidden;
+  function caricaLogo() {
+    if (!img.getAttribute('src')) img.src = logo;
+  }
+  /** Il dettaglio non è più atteso: arrivato, lasciato o fallito. */
+  function finisciAttesa() {
+    attesa?.fatto();
+    attesa = null;
+  }
   function interrompi() {
     clearTimeout(timer);
     timer = 0;
@@ -129,11 +157,14 @@ export function suggerimentiIndirizzo(form) {
     dettaglio?.abort();
     dettaglio = null;
     aspetta.via();
+    finisciAttesa();
   }
   function chiudi() {
     if (!aperto() && !voci.length) return;
     box.hidden = true;
     box.classList.remove('suggerimenti--sopra');
+    lista.style.maxHeight = '';
+    lista.removeAttribute('data-lenis-prevent');
     voci = [];
     attiva = -1;
     lista.replaceChildren();
@@ -151,6 +182,7 @@ export function suggerimentiIndirizzo(form) {
   }
   const invito = () => blocco.querySelector('.campo__forse--civico');
   function togliInvito() {
+    segnaposto = null;
     const n = invito();
     if (!n) return;
     n.remove();
@@ -159,13 +191,20 @@ export function suggerimentiIndirizzo(form) {
   }
 
   // ------------------------------------------------------------------ l'elenco
+  /** La voce `i` in vista dentro l'elenco, quando l'elenco scorre (senza spostare la pagina, come farebbe
+   *  scrollIntoView). */
+  function mettiInVista(i) {
+    const li = lista.children[i];
+    if (!li) return;
+    if (li.offsetTop < lista.scrollTop) lista.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > lista.scrollTop + lista.clientHeight) lista.scrollTop = li.offsetTop + li.offsetHeight - lista.clientHeight;
+  }
   function evidenzia(i) {
     attiva = i;
     lista.querySelectorAll('[role="option"]').forEach((li, k) => li.setAttribute('aria-selected', k === i ? 'true' : 'false'));
     if (i >= 0) {
-      const li = lista.children[i];
-      campo.setAttribute('aria-activedescendant', li.id);
-      li.scrollIntoView?.({ block: 'nearest' });
+      campo.setAttribute('aria-activedescendant', lista.children[i].id);
+      mettiInVista(i);
     } else campo.removeAttribute('aria-activedescendant');
   }
   function mostra(nuove) {
@@ -191,48 +230,76 @@ export function suggerimentiIndirizzo(form) {
       return li;
     }));
     if (!voci.length) { chiudi(); return; }
+    caricaLogo();
     const primaVolta = box.hidden;
     box.hidden = false;
+    lista.scrollTop = 0;
     campo.setAttribute('aria-expanded', 'true');
     campo.removeAttribute('aria-activedescendant');
-    voce.textContent = voci.length === 1 ? (T.trovato || '') : (T.trovati || '').replace('{n}', voci.length);
+    // (le frecce solo a chi ha mouse e tastiera: con il lettore di schermo del telefono si scorre col dito)
+    const quante = voci.length === 1 ? (T.trovato || '') : (T.trovati || '').replace('{n}', voci.length);
+    voce.textContent = [quante, matchMedia('(pointer: fine)').matches ? T.frecce : ''].filter(Boolean).join(' ');
     if (primaVolta) sistemato = false;
     sistema();
   }
 
-  /** L'elenco in vista: sopra la barra in fondo e sopra la tastiera del telefono (che su iPhone accorcia solo
-   *  `visualViewport`). Se non ci sta sotto il campo, la pagina sale una volta (con la stessa strada degli altri
-   *  scorrimenti del sito, `endero:scorri`); se nemmeno così, l'elenco si apre sopra il campo. */
-  function sistema() {
+  /** L'elenco in vista, tutto: sotto la testata e la barra della promozione, sopra la barra in fondo e sopra la tastiera
+   *  del telefono (che su iPhone accorcia solo `visualViewport`). La prima volta che compare la pagina sale quanto serve
+   *  perché ci stia sotto il campo, al più fino a portare il campo sotto la testata (con la stessa strada degli altri
+   *  scorrimenti del sito, `endero:scorri`); poi l'elenco si apre dove c'è più posto, e se le voci non ci stanno l'elenco
+   *  scorre, con il logo sempre in vista. `scorri: false` per i ricontrolli (la pagina si è mossa, la tastiera pure). */
+  function sistema({ scorri = true } = {}) {
     if (!aperto()) return;
-    // sotto la casella, attaccato (il blocco del campo ha sotto anche l'avviso)
-    const b = blocco.getBoundingClientRect();
-    const c0 = campo.getBoundingClientRect();
-    box.classList.remove('suggerimenti--sopra');
-    box.style.top = `${Math.round(c0.bottom - b.top + 6)}px`;
-    box.style.bottom = '';
     const vv = window.visualViewport;
+    const alto = (sel) => document.querySelector(sel)?.getBoundingClientRect().bottom || 0;
+    const su = Math.max(alto('[data-testata]'), alto('[data-promo-barra]'), vv ? vv.offsetTop : 0, 0) + 8;
     const fondo = form.querySelector('[data-fondo]')?.getBoundingClientRect().top ?? innerHeight;
     const giu = Math.min(fondo, vv ? vv.offsetTop + vv.height : innerHeight) - 8;
-    const su = Math.max(document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0, vv ? vv.offsetTop : 0, 0) + 8;
+    // il riquadro com'è, con tutte le voci, attaccato sotto la casella (il blocco del campo ha sotto anche l'avviso)
+    lista.style.maxHeight = '';
+    box.classList.remove('suggerimenti--sopra');
+    box.style.bottom = '';
+    const b = blocco.getBoundingClientRect();
     const c = campo.getBoundingClientRect();
-    const r = box.getBoundingClientRect();
-    if (r.bottom <= giu) return;
-    const serve = r.bottom - giu;
-    const posso = c.top - su;
-    if (!sistemato && posso >= serve) {
+    box.style.top = `${Math.round(c.bottom - b.top + 6)}px`;
+    const intero = box.offsetHeight;
+    let { top, bottom } = c;
+    if (scorri && !sistemato) {
       sistemato = true;
-      document.dispatchEvent(new CustomEvent('endero:scorri', { detail: { di: serve, subito: matchMedia('(prefers-reduced-motion: reduce)').matches } }));
-      return;
+      const di = Math.min(bottom + 6 + intero - giu, top - su);
+      if (di > 1) {
+        document.dispatchEvent(new CustomEvent('endero:scorri', { detail: { di, subito: ridotto() } }));
+        // (dove sarà il campo a pagina ferma; se la pagina non può salire tanto, lo corregge il ricontrollo)
+        top -= di;
+        bottom -= di;
+      }
     }
-    // sopra il campo, se lì c'è più posto
-    if (c.top - su > giu - c.bottom) {
+    const sotto = giu - bottom - 6;
+    const sopra = top - 6 - su;
+    const dovesopra = intero > sotto && sopra > sotto;
+    const spazio = dovesopra ? sopra : sotto;
+    if (intero > spazio) lista.style.maxHeight = `${Math.max(Math.floor(spazio - (intero - lista.offsetHeight)), 96)}px`;
+    if (dovesopra) {
       box.classList.add('suggerimenti--sopra');
       box.style.top = '';
       box.style.bottom = `${Math.round(b.bottom - c.top + 6)}px`;
     }
+    // l'elenco che scorre da sé si prende la rotella e il dito (Lenis lo lascia stare); se no scorrono la pagina
+    lista.toggleAttribute('data-lenis-prevent', lista.scrollHeight > lista.clientHeight + 1);
+    if (attiva >= 0) mettiInVista(attiva);
   }
-  window.visualViewport?.addEventListener('resize', () => { if (aperto()) sistema(); });
+  // la pagina o la tastiera si sono mosse (lo scorrimento chiesto qui sopra è finito, il cliente scorre, la tastiera si
+  // apre): l'elenco si risistema, senza far scorrere di nuovo la pagina
+  let ricontrollo = 0;
+  const risistema = () => {
+    if (!aperto()) return;
+    clearTimeout(ricontrollo);
+    ricontrollo = setTimeout(() => sistema({ scorri: false }), 120);
+  };
+  addEventListener('scroll', risistema, { passive: true });
+  addEventListener('resize', risistema);
+  window.visualViewport?.addEventListener('resize', risistema);
+  window.visualViewport?.addEventListener('scroll', risistema);
 
   // ------------------------------------------------------------------ le richieste
   function paese() {
@@ -251,7 +318,8 @@ export function suggerimentiIndirizzo(form) {
     const j = await chiediAlServer(url, { azione: 'suggerimenti', testo, paese: p, sessione }, ctrl.signal);
     if (mio !== giro || ctrl.signal.aborted) return;
     richiesta = null;
-    if (j?.spento) { spegni(); return; }
+    // spenti, o finiti per oggi (tetto del giorno, Google fermo): la pagina smette di chiedere per tutta la visita
+    if (j?.spento || j?.finiti) { spegni(); return; }
     // (il campo è cambiato intanto, o non ha più il fuoco: niente elenco)
     if (document.activeElement !== campo) return;
     mostra(Array.isArray(j?.suggerimenti) ? j.suggerimenti.filter((v) => v && typeof v.id === 'string' && typeof v.testo === 'string') : []);
@@ -266,6 +334,13 @@ export function suggerimentiIndirizzo(form) {
     x.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  /** La via scelta senza civico, lasciata com'era: senza la virgola (o lo spazio) messa per il numero. */
+  function pulisciSegnaposto() {
+    if (!segnaposto || campo.value !== segnaposto.pieno) return;
+    riempiendo = true;
+    try { scrivi('indirizzo', segnaposto.pulito); } finally { riempiendo = false; }
+  }
+
   async function scegli(i) {
     const v = voci[i];
     if (!v) return;
@@ -277,44 +352,86 @@ export function suggerimentiIndirizzo(form) {
     lasciaDettaglio();
     const ctrl = new AbortController();
     dettaglio = ctrl;
+    toccati.clear();
+    let fatto;
+    const mia = { promessa: new Promise((r) => { fatto = r; }), fatto: () => fatto() };
+    attesa = mia;
     const fine = aspetta.da();
-    const j = await chiediAlServer(url, { azione: 'dettagli', id: v.id, paese: p, sessione: s }, ctrl.signal);
-    fine();
-    // (la sessione è chiusa dal dettaglio: il prossimo giro di scrittura ne apre una nuova)
-    if (sessione === s) sessione = null;
-    if (ctrl.signal.aborted || dettaglio !== ctrl) return;
-    dettaglio = null;
-    if (j?.spento) { spegni(); return; }
-    const x = j?.indirizzo;
-    // un altro Paese (o nessun indirizzo): non si riempie niente, resta ciò che il cliente ha scritto
-    if (!x || x.paese !== paese()) return;
-    riempiendo = true;
     try {
-      const riga = x.civico ? x.riga : x.via ? (x.numeroPrima ? x.via : `${x.via}${p === 'IT' ? ', ' : ' '}`) : '';
-      if (riga) scrivi('indirizzo', riga);
-      if (x.cap) scrivi('cap', x.cap);
-      if (x.citta) scrivi('citta', x.citta);
-      if (p === 'IT' && x.provincia) scrivi('provincia', x.provincia);
+      const j = await chiediAlServer(url, { azione: 'dettagli', id: v.id, paese: p, sessione: s }, ctrl.signal);
+      // (la sessione è chiusa dal dettaglio: il prossimo giro di scrittura ne apre una nuova)
+      if (sessione === s) sessione = null;
+      if (ctrl.signal.aborted || dettaglio !== ctrl) return;
+      dettaglio = null;
+      if (j?.spento || j?.finiti) { spegni(); return; }
+      const x = j?.indirizzo;
+      // un altro Paese (o nessun indirizzo): non si riempie niente, resta ciò che il cliente ha scritto
+      if (!x || x.paese !== paese()) return;
+      // il cliente, intanto, è andato in un altro campo: il cursore resta dov'è
+      const qui = document.activeElement;
+      const fuocoQui = !qui || qui === document.body || qui === campo || box.contains(qui);
+      togliInvito();
+      riempiendo = true;
+      try {
+        let riga = x.civico ? x.riga : '';
+        if (!x.civico && x.via) {
+          // senza civico, lo spazio per il numero: «Via Roma, |», «Hauptstraße |», «| Rue de Rivoli»
+          const pieno = x.numeroPrima ? ` ${x.via}` : `${x.via}${p === 'IT' ? ', ' : ' '}`;
+          segnaposto = { pieno, pulito: x.via, cursore: x.numeroPrima ? 0 : pieno.length };
+          civicoFermato = false;
+          riga = pieno;
+        }
+        if (riga) scrivi('indirizzo', riga);
+        // (CAP, città e provincia scritti dal cliente mentre il dettaglio arrivava restano i suoi)
+        if (x.cap && !toccati.has('cap')) scrivi('cap', x.cap);
+        if (x.citta && !toccati.has('citta')) scrivi('citta', x.citta);
+        if (p === 'IT' && x.provincia && !toccati.has('provincia')) scrivi('provincia', x.provincia);
+      } finally {
+        riempiendo = false;
+      }
+      if (segnaposto) {
+        // senza civico: il cursore resta nel campo, nello spazio per il numero, e un invito breve
+        const nota = document.createElement('p');
+        nota.className = 'campo__forse campo__forse--civico';
+        nota.id = 'campo-indirizzo-civico';
+        nota.textContent = T.civico || '';
+        (document.getElementById('campo-indirizzo-errore') || campo).after(nota);
+        campo.setAttribute('aria-describedby', [campo.getAttribute('aria-describedby'), nota.id].filter(Boolean).join(' '));
+        voce.textContent = T.civico || '';
+        if (fuocoQui) {
+          campo.focus({ preventScroll: true });
+          campo.setSelectionRange(segnaposto.cursore, segnaposto.cursore);
+        } else pulisciSegnaposto();
+      } else if (fuocoQui) {
+        campo.focus({ preventScroll: true });
+        campo.setSelectionRange(campo.value.length, campo.value.length);
+      }
     } finally {
-      riempiendo = false;
+      fine();
+      if (attesa === mia) finisciAttesa();
     }
-    togliInvito();
-    if (!x.civico && x.via) {
-      // senza civico: il cursore resta nel campo, dopo la via (o prima, dove il numero va davanti), e un invito breve
-      const nota = document.createElement('p');
-      nota.className = 'campo__forse campo__forse--civico';
-      nota.id = 'campo-indirizzo-civico';
-      nota.textContent = T.civico || '';
-      (document.getElementById('campo-indirizzo-errore') || campo).after(nota);
-      campo.setAttribute('aria-describedby', [campo.getAttribute('aria-describedby'), nota.id].filter(Boolean).join(' '));
-      campo.focus({ preventScroll: true });
-      const dove = x.numeroPrima ? 0 : campo.value.length;
-      campo.setSelectionRange(dove, dove);
-      voce.textContent = T.civico || '';
-    } else {
-      campo.focus({ preventScroll: true });
-      campo.setSelectionRange(campo.value.length, campo.value.length);
-    }
+  }
+
+  /** Per «Continua» (scheda.js): l'indirizzo scelto senza civico, con l'invito in vista e la via com'era. La prima
+   *  volta il cursore torna nel campo, nello spazio per il numero, e si restituisce l'invito da portare in vista; le
+   *  altre volte si va avanti, con la via senza la virgola in fondo. null se non manca niente. */
+  function civicoMancante() {
+    const nota = invito();
+    if (!nota || !segnaposto || (campo.value !== segnaposto.pieno && campo.value !== segnaposto.pulito)) return null;
+    if (civicoFermato) { pulisciSegnaposto(); return null; }
+    civicoFermato = true;
+    riempiendo = true;
+    try { scrivi('indirizzo', segnaposto.pieno); } finally { riempiendo = false; }
+    campo.focus({ preventScroll: true });
+    campo.setSelectionRange(segnaposto.cursore, segnaposto.cursore);
+    return nota;
+  }
+
+  /** Per «Continua» (scheda.js): il dettaglio scelto e non ancora arrivato, da aspettare (al più ATTESA_MASSIMA); null
+   *  se non c'è niente in arrivo. */
+  function inArrivo() {
+    if (!attesa) return null;
+    return Promise.race([attesa.promessa, new Promise((r) => { setTimeout(r, ATTESA_MASSIMA); })]);
   }
 
   // ------------------------------------------------------------------ gli eventi
@@ -334,6 +451,8 @@ export function suggerimentiIndirizzo(form) {
   // l'autocompilazione riempie anche gli altri campi dell'indirizzo, senza il fuoco: niente elenco
   form.addEventListener('input', (e) => {
     if (riempiendo || e.target === campo || !e.target.closest?.('.indirizzo')) return;
+    // (CAP, città o provincia scritti dal cliente mentre il dettaglio arriva: il dettaglio non li riscrive)
+    if (attesa && e.isTrusted && RIEMPITI.includes(e.target.name)) toccati.add(e.target.name);
     if (document.activeElement !== e.target) { interrompi(); chiudi(); }
   });
   // un altro Paese: un giro nuovo
@@ -363,16 +482,20 @@ export function suggerimentiIndirizzo(form) {
       chiudi();
     }
   });
+  campo.addEventListener('focus', caricaLogo);
   campo.addEventListener('focusout', (e) => {
     if (box.contains(e.relatedTarget)) return;
     interrompi();
     chiudi();
+    // il giro di scrittura finisce qui: tornando nel campo se ne apre uno nuovo (revisione del 2026-12-10)
+    sessione = null;
+    pulisciSegnaposto();
   });
 
   // mouse e dito: il clic su una voce la sceglie; il fuoco resta nel campo (niente tastiera che si chiude e si riapre)
   let tocco = null;
   box.addEventListener('mousedown', (e) => e.preventDefault());
-  box.addEventListener('pointerdown', (e) => { tocco = { x: e.clientX, y: e.clientY, y0: scrollY, mosso: false }; });
+  box.addEventListener('pointerdown', (e) => { tocco = { x: e.clientX, y: e.clientY, y0: scrollY, s0: lista.scrollTop, mosso: false }; });
   box.addEventListener('pointermove', (e) => {
     if (tocco && (Math.abs(e.clientX - tocco.x) > 10 || Math.abs(e.clientY - tocco.y) > 10)) tocco.mosso = true;
   });
@@ -380,7 +503,7 @@ export function suggerimentiIndirizzo(form) {
   box.addEventListener('click', (e) => {
     const li = e.target.closest('[role="option"]');
     // una strisciata (il dito che scorre la pagina) non è una scelta
-    const strisciata = tocco && (tocco.mosso || Math.abs(scrollY - tocco.y0) > 2);
+    const strisciata = tocco && (tocco.mosso || Math.abs(scrollY - tocco.y0) > 2 || Math.abs(lista.scrollTop - tocco.s0) > 2);
     tocco = null;
     if (!li || strisciata) return;
     scegli(Number(li.dataset.indice));
@@ -391,5 +514,5 @@ export function suggerimentiIndirizzo(form) {
     if (li && Number(li.dataset.indice) !== attiva) evidenzia(Number(li.dataset.indice));
   });
 
-  return { chiudi, spegni };
+  return { chiudi, spegni, inArrivo, civicoMancante };
 }

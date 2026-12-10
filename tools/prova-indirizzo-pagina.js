@@ -1,7 +1,12 @@
 // Controlla nel browser il passo «Dati spedizione» del configuratore (2026-12-10): i suggerimenti di indirizzo di Google
 // (src/configuratore/indirizzo.js), l'avviso morbido su CAP, città e provincia (src/configuratore/avviso-cap.js), la
 // zona dove non si spedisce senza totale, l'autocompilazione del browser. Il Worker è finto: /api/indirizzo risponde
-// da qui (page.route), come risponderebbe worker/indirizzo.mjs; Google non si chiama mai.
+// da qui (page.route), come risponderebbe worker/indirizzo.mjs; Google non si chiama mai. Dalla revisione del
+// 2026-12-10 (gruppi P–U): il dettaglio in ritardo che non scrive sopra i campi del cliente né gli ruba il cursore, e
+// «Continua» che lo aspetta; l'elenco che sta tutto nello schermo libero (iPhone SE con la tastiera, voci lunghe sul
+// computer) e la pagina che scorre col dito e la rotella sopra l'elenco; la voce scelta che si vede; il civico mancante
+// che ferma «Continua» una volta e non lascia la virgola; la sessione nuova a ogni giro; il logo scaricato entrando
+// nel campo; il totale delle camicie prima di Spedizione con un CAP dove non si spedisce.
 //
 //   node tools/prova-indirizzo-pagina.js <sito con i suggerimenti accesi> <sito con i suggerimenti spenti> [cartella per le schermate]
 //
@@ -41,6 +46,8 @@ const SUGGERIMENTI = {
     { id: 'ChIJestero0000000000', testo: 'Via Toledo, Lugano, Svizzera', principale: 'Via Toledo', secondario: 'Lugano, Svizzera' },
     { id: 'ChIJtoledo1aaaaaaaaa', testo: 'Via Toledo, 1, Roma, RM, Italia', principale: 'Via Toledo, 1', secondario: 'Roma, RM, Italia' },
   ],
+  // cinque voci lunghe (tre righe sul computer): «Via Lung…»
+  LUNGHE: [1, 2, 3, 4, 5].map((n) => ({ id: `ChIJlunga${n}aaaaaaaaaa`, testo: `Via Provinciale Santa Maria a Cubito, ${n}, Giugliano in Campania, NA, Italia`, principale: `Via Provinciale Santa Maria a Cubito, ${n}${n}${n}`, secondario: 'Località Ponte Riccio, Giugliano in Campania, Città Metropolitana di Napoli, Italia' })),
   FR: [{ id: 'ChIJrivoli0000000000', testo: 'Rue de Rivoli, Paris, France', principale: 'Rue de Rivoli', secondario: 'Paris, France' }],
   DE: [{ id: 'ChIJunterdenlinden77', testo: 'Unter den Linden 77, Berlin, Deutschland', principale: 'Unter den Linden 77', secondario: 'Berlin, Deutschland' }],
 };
@@ -64,8 +71,8 @@ const DETTAGLI = {
     const errori = [];
     page.on('console', (m) => { if (m.type() === 'error') errori.push(m.text()); });
     page.on('pageerror', (e) => errori.push(String(e)));
-    const finto = { spento: false, ritardoSugg: 0, ritardoDett: 0, richieste: [], dati: [] };
-    page.on('request', (r) => { if (r.url().includes('/dati/cap-it.json')) finto.dati.push(r.url()); });
+    const finto = { spento: false, ritardoSugg: 0, ritardoDett: 0, richieste: [], dati: [], logo: [] };
+    page.on('request', (r) => { if (r.url().includes('/dati/cap-it.json')) finto.dati.push(r.url()); if (r.url().includes('/marchi/google-maps')) finto.logo.push(r.url()); });
     if (opzioni.javaScriptEnabled !== false) {
       await page.route('**/api/indirizzo', async (route) => {
         const req = route.request();
@@ -74,8 +81,8 @@ const DETTAGLI = {
         finto.richieste.push({ corpo, metodo: req.method(), tipo: req.headers()['content-type'] || '' });
         let risposta = { suggerimenti: [] };
         if (finto.spento) risposta = { suggerimenti: [], spento: true };
-        else if (corpo?.azione === 'suggerimenti') { await pausa(finto.ritardoSugg); risposta = { suggerimenti: SUGGERIMENTI[corpo.paese] || [] }; }
-        else if (corpo?.azione === 'dettagli') { await pausa(finto.ritardoDett); risposta = DETTAGLI[corpo.id] || { indirizzo: null }; }
+        else if (corpo?.azione === 'suggerimenti') { await pausa(finto.ritardoSugg); risposta = { suggerimenti: /^Via Lung/.test(corpo.testo || '') ? SUGGERIMENTI.LUNGHE : SUGGERIMENTI[corpo.paese] || [] }; }
+        else if (corpo?.azione === 'dettagli') { await pausa(finto.ritardoDett); risposta = DETTAGLI[corpo.id] || (/lunga/.test(corpo.id) ? DETTAGLI.ChIJtoledo256aaaaaaaa : { indirizzo: null }); }
         // (se intanto la pagina ha interrotto la richiesta, Playwright non la può più servire)
         await route.fulfill({ json: risposta }).catch(() => {});
       });
@@ -168,7 +175,12 @@ const DETTAGLI = {
     {
       const { page, errori, finto } = await nuovo(COMPUTER);
       await spedizionePronta(page, ACCESO);
+      const logoPrima = finto.logo.length;
+      const srcPrima = await page.evaluate(() => document.querySelector('.suggerimenti__marchio img')?.getAttribute('src'));
+      controlla('il logo di Google non si scarica aprendo la pagina (revisione: si scarica entrando nel campo)', logoPrima === 0 && !srcPrima, JSON.stringify({ logoPrima, srcPrima }));
       await scriviIndirizzo(page, 'Vi');
+      await page.waitForTimeout(200);
+      controlla('entrando nel campo il logo si scarica', finto.logo.length === 1, finto.logo.join());
       await page.waitForTimeout(500);
       controlla('con due lettere nessuna richiesta', finto.richieste.length === 0, String(finto.richieste.length));
       await page.keyboard.type('a Tol', { delay: 35 });
@@ -179,7 +191,7 @@ const DETTAGLI = {
       controlla('la richiesta porta solo azione, testo, Paese e sessione (UUID v4), in JSON', JSON.stringify(Object.keys(prima).sort()) === '["azione","paese","sessione","testo"]' && prima.testo === 'Via Tol' && prima.paese === 'IT' && UUID4.test(prima.sessione) && finto.richieste[0].metodo === 'POST' && /json/.test(finto.richieste[0].tipo), JSON.stringify(finto.richieste[0]));
       controlla('quattro suggerimenti in vista, aria-expanded true, nessuna voce scelta', a.aperto && a.voci.length === 4 && a.espanso === 'true' && a.scelta === -1 && a.attiva === '', JSON.stringify(a));
       const annuncio = await page.evaluate(() => document.querySelector('.misura--suggerimenti .nascosto[aria-live]')?.textContent);
-      controlla(`chi usa un lettore di schermo sente «${annuncio}»`, annuncio === '4 indirizzi suggeriti: scegli con le frecce e Invio.', annuncio);
+      controlla(`chi usa un lettore di schermo con mouse e tastiera sente «${annuncio}»`, annuncio === '4 indirizzi suggeriti. Scegli con le frecce e Invio.', annuncio);
       // il logo di Google, nello stesso riquadro, alto tra 16 e 19 px, 10 px liberi a sinistra, a destra e sopra, 5 sotto
       const logo = await page.evaluate(() => {
         const box = document.querySelector('[data-suggerimenti-box]');
@@ -227,6 +239,27 @@ const DETTAGLI = {
       a = await riquadro(page);
       v = await valori(page);
       controlla('Tab chiude senza scegliere: resta «Via Rom» e il fuoco va al CAP', !a.aperto && v.indirizzo === 'Via Rom' && a.fuoco === 'campo-cap' && dettagli(finto).length === 1, JSON.stringify({ a, v }));
+      // tornando nel campo dopo esserne usciti: un giro nuovo, una sessione nuova (revisione del 2026-12-10)
+      await page.click('#campo-indirizzo');
+      await page.keyboard.press('End');
+      await page.keyboard.type('a', { delay: 35 });
+      await aspettaRiquadro(page);
+      const quarta = suggerimenti(finto).at(-1).corpo;
+      controlla('uscito dal campo senza scegliere e tornato: una sessione nuova', quarta.testo === 'Via Roma' && UUID4.test(quarta.sessione) && quarta.sessione !== terza.sessione, JSON.stringify({ quarta, terza: terza.sessione }));
+      // la voce scelta con le frecce si vede: barra color filo a sinistra (3:1 almeno sul blu del riquadro)
+      await page.keyboard.press('ArrowDown');
+      // due fotogrammi: con il movimento ridotto la regola di tutto il sito lascia una transizione di 0,01 ms
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const stile = await page.evaluate(() => {
+        const li = document.querySelector('[data-suggerimenti-box] [aria-selected="true"]');
+        const s = getComputedStyle(li), box = getComputedStyle(document.querySelector('[data-suggerimenti-box]'));
+        const rgb = (t) => (t.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number);
+        const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const barra = rgb(s.boxShadow.replace(/^.*?(rgba?\([^)]*\)).*$/, '$1')), fondo = rgb(box.backgroundColor);
+        const [a, b] = [lum(barra), lum(fondo)].sort((x, y) => y - x);
+        return { ombra: s.boxShadow, rapporto: Math.round(((a + 0.05) / (b + 0.05)) * 10) / 10 };
+      });
+      controlla(`voce scelta: barra a sinistra «${stile.ombra}», contrasto ${stile.rapporto}:1 sul fondo`, /inset/.test(stile.ombra) && /3px 0px 0px/.test(stile.ombra) && stile.rapporto >= 3, JSON.stringify(stile));
       controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
     }
 
@@ -277,6 +310,8 @@ const DETTAGLI = {
       await page.keyboard.type('Via Tol', { delay: 35 });
       await aspettaRiquadro(page);
       await page.waitForTimeout(500);
+      const annuncio = await page.evaluate(() => document.querySelector('.misura--suggerimenti .nascosto[aria-live]')?.textContent);
+      controlla(`sul telefono il lettore di schermo sente «${annuncio}» (senza le frecce, che lì non ci sono)`, annuncio === '4 indirizzi suggeriti.', annuncio);
       let r = await page.locator('[data-suggerimenti-box] [role="option"]').nth(0).boundingBox();
       await tocca(r.x + 40, r.y + r.height / 2, -70);
       await page.waitForTimeout(500);
@@ -503,7 +538,10 @@ const DETTAGLI = {
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.querySelector('[name="cap"]').value === '75001', null, { timeout: 4000 }).catch(() => {});
       a = await page.evaluate(() => { const c = document.getElementById('campo-indirizzo'); const n = document.querySelector('.campo__forse--civico'); return { v: c.value, inizio: c.selectionStart, fuoco: document.activeElement === c, invito: n?.textContent || '' }; });
-      controlla('Francia senza civico: «Rue de Rivoli», cursore all\'inizio (il numero va davanti), invito «Aggiungi il numero civico.»', a.v === 'Rue de Rivoli' && a.inizio === 0 && a.fuoco && a.invito === 'Aggiungi il numero civico.', JSON.stringify(a));
+      controlla('Francia senza civico: « Rue de Rivoli» (lo spazio per il numero), cursore all\'inizio (il numero va davanti), invito «Aggiungi il numero civico.»', a.v === ' Rue de Rivoli' && a.inizio === 0 && a.fuoco && a.invito === 'Aggiungi il numero civico.', JSON.stringify(a));
+      await page.keyboard.type('12', { delay: 35 });
+      a = await page.evaluate(() => document.getElementById('campo-indirizzo').value);
+      controlla('scrivendo «12»: «12 Rue de Rivoli» (revisione: prima «12Rue de Rivoli»)', a === '12 Rue de Rivoli', a);
       // 4. un luogo in un altro Paese: non si riempie niente
       await cambiaPaese('IT');
       await page.evaluate(() => { for (const n of ['cap', 'citta']) { const el = document.querySelector(`[name="${n}"]`); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } });
@@ -541,6 +579,61 @@ const DETTAGLI = {
       await page.keyboard.type('12', { delay: 35 });
       a = await page.evaluate(() => { const c = document.getElementById('campo-indirizzo'); return { v: c.value, invito: !!document.querySelector('.campo__forse--civico'), descritto: (c.getAttribute('aria-describedby') || '').includes('civico') }; });
       controlla('scrivendo il numero l\'invito se ne va: «Via Roma, 12»', a.v === 'Via Roma, 12' && !a.invito && !a.descritto, JSON.stringify(a));
+      controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
+    }
+    console.log('\nL2. Senza civico: «Continua» si ferma una volta, e la via resta senza la virgola (revisione del 2026-12-10)');
+    for (const [formato, opzioni] of [['computer', COMPUTER], ['telefono', TELEFONO]]) {
+      const { page, errori } = await nuovo(opzioni);
+      await spedizionePronta(page, ACCESO);
+      await scriviIndirizzo(page, 'Via Ro');
+      await aspettaRiquadro(page);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('[name="cap"]').value === '80014', null, { timeout: 4000 }).catch(() => {});
+      // uscendo dal campo senza scrivere il numero: «Via Roma», senza la virgola
+      await page.keyboard.press('Tab');
+      let v = await valori(page);
+      controlla(`${formato}: uscendo dal campo la via resta «Via Roma», senza la virgola in fondo`, v.indirizzo === 'Via Roma', JSON.stringify(v));
+      await page.evaluate(() => document.activeElement?.blur?.());
+      await avanti(page);
+      await page.waitForTimeout(400);
+      const a = await page.evaluate(() => {
+        const c = document.getElementById('campo-indirizzo'), n = document.querySelector('.campo__forse--civico');
+        const r = n?.getBoundingClientRect(), giu = document.querySelector('[data-fondo]').getBoundingClientRect().top;
+        return { passo: [...document.querySelectorAll('[data-passo]')].find((x) => !x.hidden).dataset.passo, v: c.value, fine: c.selectionStart === c.value.length, fuoco: document.activeElement === c, invito: !!r && r.top >= 0 && r.bottom <= giu };
+      });
+      await foto(page, `civico-continua-${formato}`);
+      controlla(`${formato}: il primo «Continua» si ferma: «Via Roma, » con il cursore in fondo, il fuoco nel campo, l'invito in vista`, a.passo === 'spedizione' && a.v === 'Via Roma, ' && a.fine && a.fuoco && a.invito, JSON.stringify(a));
+      await page.evaluate(() => document.activeElement?.blur?.());
+      await avanti(page);
+      await page.waitForTimeout(300);
+      const p = await passo(page);
+      const riepilogo = await page.evaluate(() => document.querySelector('[data-riepilogo]')?.innerText || '');
+      v = await valori(page);
+      // nel riepilogo la via è seguita dal CAP («Via Roma, 80014 …»), mai da una virgola vuota
+      const riga = (riepilogo.match(/Via Roma[^\n]*/) || [''])[0];
+      controlla(`${formato}: il secondo «Continua» va avanti, con «Via Roma, 80014 …» (niente «Via Roma, ,») nel riepilogo`, p === 'pagamento' && v.indirizzo === 'Via Roma' && /^Via Roma, 80014 /.test(riga) && !/,\s*,/.test(riga), JSON.stringify({ p, v: v.indirizzo, riga }));
+      controlla(`${formato}: nessun errore nella pagina`, errori.length === 0, errori.join(' | '));
+    }
+    {
+      // con Invio nel campo (nessuna uscita dal campo) il secondo «Continua» toglie lo stesso la virgola
+      const { page, errori } = await nuovo(COMPUTER);
+      await spedizionePronta(page, ACCESO);
+      await scriviIndirizzo(page, 'Via Ro');
+      await aspettaRiquadro(page);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('[name="cap"]').value === '80014', null, { timeout: 4000 }).catch(() => {});
+      await page.evaluate(() => document.querySelector('form[data-configuratore]').requestSubmit());
+      await page.waitForTimeout(300);
+      let p = await passo(page);
+      await page.evaluate(() => document.querySelector('form[data-configuratore]').requestSubmit());
+      await page.waitForTimeout(300);
+      const p2 = await passo(page);
+      const v = await valori(page);
+      controlla('senza uscire dal campo: il primo invio si ferma, il secondo va avanti con «Via Roma»', p === 'spedizione' && p2 === 'pagamento' && v.indirizzo === 'Via Roma', JSON.stringify({ p, p2, v }));
       controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
     }
 
@@ -637,12 +730,197 @@ const DETTAGLI = {
       await page.waitForTimeout(150);
       a = await fondo();
       controlla(`${formato}: CAP 80014: il totale torna`, a.totale && !a.fuori, JSON.stringify(a));
+      // tornando ai passi di prima, dove il CAP non si vede: il totale delle sole camicie (revisione del 2026-12-10)
       await page.fill('#campo-cap', '23041');
+      await page.waitForTimeout(150);
+      await page.click('[data-indietro]');
+      await page.waitForTimeout(300);
+      const prima = await page.evaluate(() => {
+        const vis = (s) => { const x = document.querySelector(s); return !!x && x.getClientRects().length > 0 && getComputedStyle(x).display !== 'none' && !x.hidden; };
+        return { passo: [...document.querySelectorAll('[data-passo]')].find((x) => !x.hidden).dataset.passo, fuori: vis('[data-conto-fuori]'), totale: vis('.conto__totale'), cifra: document.querySelector('[data-conto-totale]').textContent, camicia: document.querySelector('[data-conto-camicia]').textContent };
+      });
+      controlla(`${formato}: CAP 23041 e un passo indietro (${prima.passo}): il totale delle camicie (${prima.cifra}), niente «Qui non spediamo»`, prima.passo === 'dati' && prima.totale && !prima.fuori && prima.cifra === prima.camicia, JSON.stringify(prima));
+      await avanti(page);
+      a = await fondo();
+      controlla(`${formato}: di nuovo in Spedizione: «Qui non spediamo»`, a.fuori && !a.totale, JSON.stringify(a));
       await page.locator('label:has(> input[name="spedizione"][value="ritiro"])').first().click();
       await page.waitForTimeout(150);
       a = await fondo();
       controlla(`${formato}: con il ritiro in laboratorio il CAP non conta: il totale c'è`, a.totale && !a.fuori, JSON.stringify(a));
       controlla(`${formato}: nessun errore nella pagina`, errori.length === 0, errori.join(' | '));
+    }
+
+
+    // ================================================================== P. Il dettaglio in ritardo e il cliente che va avanti
+    console.log('\nP. Il dettaglio arriva tardi: non scrive sopra ciò che il cliente ha scritto, non gli ruba il cursore, «Continua» lo aspetta');
+    {
+      const { page, errori, finto } = await nuovo(COMPUTER);
+      await spedizionePronta(page, ACCESO);
+      finto.ritardoDett = 2500;
+      await scriviIndirizzo(page, 'Via Tol');
+      await aspettaRiquadro(page);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      // il cliente non aspetta: Tab, CAP, Tab, città
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('80100', { delay: 35 });
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('Napoli', { delay: 35 });
+      await page.waitForFunction(() => document.querySelector('[name="indirizzo"]').value === 'Via Toledo, 256', null, { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(200);
+      let v = await valori(page);
+      let fuoco = await page.evaluate(() => document.activeElement?.id);
+      controlla('arrivato il dettaglio: la via si riempie, il CAP scritto dal cliente (80100) resta, la provincia (non scritta) si riempie', v.indirizzo === 'Via Toledo, 256' && v.cap === '80100' && v.citta === 'Napoli' && v.provincia === 'NA', JSON.stringify(v));
+      controlla('il cursore resta nella città, dove il cliente sta scrivendo', fuoco === 'campo-citta', fuoco);
+      await page.keyboard.type(' Centro', { delay: 20 });
+      v = await valori(page);
+      controlla('e quello che scrive dopo finisce nella città, non nella via', v.citta === 'Napoli Centro' && v.indirizzo === 'Via Toledo, 256', JSON.stringify(v));
+      controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
+    }
+    for (const [formato, opzioni] of [['telefono', TELEFONO], ['computer', COMPUTER]]) {
+      // la scelta e subito «Continua»: niente rosso su CAP, città e provincia che stanno per arrivare; poi si va avanti
+      const { page, errori, finto } = await nuovo(opzioni);
+      await spedizionePronta(page, ACCESO);
+      finto.ritardoDett = 1500;
+      await scriviIndirizzo(page, 'Via Tol');
+      await aspettaRiquadro(page);
+      await page.waitForTimeout(300);
+      const r = await page.locator('[data-suggerimenti-box] [role="option"]').nth(0).boundingBox();
+      if (formato === 'telefono') await page.touchscreen.tap(r.x + 30, r.y + r.height / 2); else await page.mouse.click(r.x + 30, r.y + r.height / 2);
+      await page.waitForTimeout(80);
+      const t = await page.locator('[data-avanti]').boundingBox();
+      if (formato === 'telefono') await page.touchscreen.tap(t.x + t.width / 2, t.y + t.height / 2); else await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2);
+      await page.waitForTimeout(80);
+      if (formato === 'telefono') await page.touchscreen.tap(t.x + t.width / 2, t.y + t.height / 2); else await page.mouse.click(t.x + t.width / 2, t.y + t.height / 2);
+      await page.waitForTimeout(600);
+      const durante = await page.evaluate(() => ({
+        passo: [...document.querySelectorAll('[data-passo]')].find((x) => !x.hidden).dataset.passo,
+        rossi: ['cap', 'citta', 'provincia'].filter((n) => document.getElementById(`campo-${n}`).getAttribute('aria-invalid') === 'true' || (document.getElementById(`campo-${n}-errore`)?.textContent || '').trim()),
+        rotella: !document.querySelector('.suggerimenti__attesa').hidden,
+      }));
+      controlla(`${formato}: scelta la voce e subito «Continua» (due volte): mentre arriva l'indirizzo nessun campo in rosso, la rotella in vista`, durante.passo === 'spedizione' && !durante.rossi.length && durante.rotella, JSON.stringify(durante));
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-passo]')].find((x) => !x.hidden)?.dataset.passo === 'pagamento', null, { timeout: 5000 }).catch(() => {});
+      const dopo = await passo(page);
+      const v = await valori(page);
+      controlla(`${formato}: arrivato l'indirizzo, «Continua» va al Pagamento da solo (una volta)`, dopo === 'pagamento' && v.cap === '80134', JSON.stringify({ dopo, v }));
+      controlla(`${formato}: nessun errore nella pagina`, errori.length === 0, errori.join(' | '));
+    }
+
+    // ================================================================== Q. L'elenco nello schermo libero
+    console.log('\nQ. L\'elenco sta tutto nello schermo libero: iPhone SE con la tastiera, voci lunghe sul computer');
+    function tastieraFintaQ() {
+      const vero = window.visualViewport;
+      const finta = new EventTarget();
+      let h = null;
+      Object.defineProperties(finta, {
+        height: { get: () => (h == null ? vero.height : h) }, width: { get: () => vero.width },
+        offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, pageTop: { get: () => scrollY }, pageLeft: { get: () => 0 }, scale: { get: () => 1 },
+      });
+      Object.defineProperty(window, 'visualViewport', { get: () => finta, configurable: true });
+      window.__tastiera = (x) => { h = x; finta.dispatchEvent(new Event('resize')); };
+    }
+    const misuraElenco = (page) => page.evaluate(() => {
+      const box = document.querySelector('[data-suggerimenti-box]'), lista = box.querySelector('ul');
+      const b = box.getBoundingClientRect(), campo = document.getElementById('campo-indirizzo').getBoundingClientRect();
+      const vv = window.visualViewport, giu = Math.min(vv.offsetTop + vv.height, document.querySelector('[data-fondo]').getBoundingClientRect().top);
+      const su = Math.max(document.querySelector('[data-testata]')?.getBoundingClientRect().bottom || 0, document.querySelector('[data-promo-barra]')?.getBoundingClientRect().bottom || 0, 0);
+      const logo = box.querySelector('.suggerimenti__marchio img').getBoundingClientRect();
+      const voci = [...lista.querySelectorAll('[role="option"]')];
+      const prima = voci[0].getBoundingClientRect(), l = lista.getBoundingClientRect();
+      return {
+        box: [Math.round(b.top), Math.round(b.bottom)], su: Math.round(su), giu: Math.round(giu), campo: [Math.round(campo.top), Math.round(campo.bottom)],
+        logo: [Math.round(logo.top), Math.round(logo.bottom)], scorre: lista.scrollHeight > lista.clientHeight + 1, lenis: lista.hasAttribute('data-lenis-prevent'), boxLenis: box.hasAttribute('data-lenis-prevent'),
+        visibile: Math.round(l.height), primaDentro: prima.top >= l.top - 1 && prima.top >= su - 1, voci: voci.length, sopra: box.classList.contains('suggerimenti--sopra'),
+      };
+    });
+    for (const [nome, dove] of [['campo in basso, appena sopra la tastiera', 'basso'], ['campo in alto', 'alto']]) {
+      const { page, errori } = await nuovo({ ...TELEFONO, viewport: { width: 375, height: 548 } }, { init: [tastieraFintaQ] });
+      await spedizionePronta(page, ACCESO);
+      await page.locator('#campo-indirizzo').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      // il campo dove serve: in basso (y ≈ 230, sopra la tastiera di 260) o in alto (y ≈ 110)
+      const y0 = (await page.locator('#campo-indirizzo').boundingBox()).y;
+      await page.evaluate((d) => scrollBy(0, d), y0 - (dove === 'basso' ? 230 : 110));
+      await page.waitForTimeout(300);
+      const c = await page.locator('#campo-indirizzo').boundingBox();
+      await page.touchscreen.tap(c.x + 30, c.y + c.height / 2);
+      await page.evaluate(() => window.__tastiera(innerHeight - 260));
+      await page.keyboard.type('Via Lung', { delay: 35 });
+      await aspettaRiquadro(page);
+      await page.waitForTimeout(1200);
+      const m = await misuraElenco(page);
+      await foto(page, `elenco-375x548-${dove}`);
+      controlla(`375 × 548, tastiera di 260, ${nome}: riquadro e logo fra la testata (${m.su}) e la tastiera (${m.giu}), il campo in vista`, m.box[0] >= m.su - 1 && m.box[1] <= m.giu + 1 && m.logo[1] <= m.giu + 1 && m.campo[0] >= m.su - 1 && m.campo[1] <= m.giu + 1, JSON.stringify(m));
+      controlla(`${nome}: le cinque voci non ci stanno, l'elenco scorre (con data-lenis-prevent solo su di lui), almeno due voci in vista, la prima raggiungibile`, m.voci === 5 && m.scorre && m.lenis && !m.boxLenis && m.visibile >= 88 && m.primaDentro, JSON.stringify(m));
+      // le frecce scorrono l'elenco fino all'ultima voce, senza spostare la pagina
+      const y1 = await page.evaluate(() => scrollY);
+      for (let k = 0; k < 5; k++) await page.keyboard.press('ArrowDown');
+      const ultima = await page.evaluate(() => {
+        const l = document.querySelector('[data-suggerimenti-box] ul').getBoundingClientRect(), li = document.querySelector('[data-suggerimenti-box] [aria-selected="true"]').getBoundingClientRect();
+        return { dentro: li.top >= l.top - 1 && li.bottom <= l.bottom + 1, y: scrollY };
+      });
+      controlla(`${nome}: con le frecce l'ultima voce scelta è in vista nell'elenco, la pagina non si muove`, ultima.dentro && Math.abs(ultima.y - y1) < 2, JSON.stringify({ ultima, y1 }));
+      controlla(`${nome}: niente che esce di lato`, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      controlla(`${nome}: nessun errore nella pagina`, errori.length === 0, errori.join(' | '));
+    }
+    {
+      // il computer basso con voci lunghe (tre righe): il riquadro dentro lo schermo, le voci raggiungibili
+      const { page, errori } = await nuovo({ viewport: { width: 1366, height: 625 } });
+      await spedizionePronta(page, ACCESO);
+      await page.locator('#campo-indirizzo').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      await scriviIndirizzo(page, 'Via Lung');
+      await aspettaRiquadro(page);
+      await page.waitForTimeout(1200);
+      const m = await misuraElenco(page);
+      await foto(page, 'elenco-1366x625-lunghe');
+      controlla(`1366 × 625, voci lunghe: riquadro e logo fra la testata (${m.su}) e il fondo (${m.giu}), la prima voce raggiungibile`, m.box[0] >= m.su - 1 && m.box[1] <= m.giu + 1 && m.logo[1] <= m.giu + 1 && m.primaDentro && (!m.scorre || m.lenis), JSON.stringify(m));
+      controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
+    }
+
+    // ================================================================== R. Rotella e dito sopra l'elenco
+    console.log('\nR. La rotella e il dito sopra l\'elenco: scorrono la pagina se l\'elenco non scorre, l\'elenco se scorre');
+    {
+      const { page, errori } = await nuovo({ ...COMPUTER, reducedMotion: 'no-preference' });
+      await spedizionePronta(page, ACCESO);
+      await page.locator('#campo-indirizzo').scrollIntoViewIfNeeded();
+      await page.evaluate(() => scrollBy(0, -200));
+      await page.waitForTimeout(500);
+      await scriviIndirizzo(page, 'Via Tol');
+      await aspettaRiquadro(page);
+      await page.waitForTimeout(1200);
+      const r = await page.locator('[data-suggerimenti-box] [role="option"]').nth(1).boundingBox();
+      await page.mouse.move(r.x + 40, r.y + r.height / 2);
+      const y0 = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0, 200);
+      await page.waitForTimeout(1200);
+      const y1 = await page.evaluate(() => scrollY);
+      controlla(`computer, elenco che non scorre: la rotella sopra l'elenco scorre la pagina (${Math.round(y1 - y0)} px)`, y1 - y0 > 40, `${y0} → ${y1}`);
+      controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
+    }
+    {
+      const { page, errori, finto } = await nuovo({ ...TELEFONO, reducedMotion: 'no-preference' });
+      await spedizionePronta(page, ACCESO);
+      const cdp = await page.context().newCDPSession(page);
+      const striscia = async (x, y, verso) => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (let k = 1; k <= 10; k++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (verso * k) / 10 }] }); await pausa(16); }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await page.locator('#campo-indirizzo').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      const c = await page.locator('#campo-indirizzo').boundingBox();
+      await page.touchscreen.tap(c.x + 30, c.y + c.height / 2);
+      await page.keyboard.type('Via Tol', { delay: 35 });
+      await aspettaRiquadro(page);
+      await page.waitForTimeout(1200);
+      const r = await page.locator('[data-suggerimenti-box] [role="option"]').nth(1).boundingBox();
+      const y0 = await page.evaluate(() => scrollY);
+      await striscia(r.x + 40, r.y + r.height / 2, -140);
+      await page.waitForTimeout(1200);
+      const y1 = await page.evaluate(() => scrollY);
+      controlla(`telefono: una strisciata del dito che parte da una voce scorre la pagina (${Math.round(y1 - y0)} px) e non sceglie niente`, y1 - y0 > 40 && dettagli(finto).length === 0, `${y0} → ${y1}, dettagli ${dettagli(finto).length}`);
+      controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
     }
 
     // ================================================================== O. Giro completo fino al Pagamento

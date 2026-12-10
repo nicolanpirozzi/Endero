@@ -120,7 +120,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   let capVisto = false;          // l'avviso sul CAP italiano (avviso-cap.js) pure, finché CAP, città e provincia non cambiano
   const notaCap = avvisoCapPagina(form);
   // i suggerimenti di indirizzo di Google, solo dove il build li accende (data-suggerimenti sul modulo)
-  suggerimentiIndirizzo(form);
+  const suggerimenti = suggerimentiIndirizzo(form);
   let salutare = Promise.resolve();
 
   // ------------------------------------------------------------------ avvisi sotto i campi
@@ -492,12 +492,16 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     scriviSe(contoTotale, euro(c.totale));
     // con un CAP dove non si spedisce (Livigno, Campione, San Marino, Vaticano e le altre zone di FUORI in ordine.mjs)
     // la barra non mostra un totale con una spedizione che non c'è: dice che lì non si spedisce (proprietario,
-    // 2026-12-10). Oltre le 100 camicie vale «Offerta dedicata» (mostraRichiesta), che resta sola.
+    // 2026-12-10). Oltre le 100 camicie vale «Offerta dedicata» (mostraRichiesta), che resta sola. Nei passi prima di
+    // Spedizione, dove il CAP non si vede, «Qui non spediamo» non si capirebbe: lì il totale è quello delle sole camicie
+    // (revisione del 2026-12-10, da far vedere al proprietario)
     if (contoFuori) {
       const modo = SPEDIZIONI.find((s) => s.id === d.spedizione);
       const fuori = !!modo && (modo.prezzo > 0 || !!modo.giorni) && capGiusto(d.cap, paeseDi(d)) === 'fuori' && pezziDi(camicieOra()) <= MASSIMO_PEZZI;
-      contoFuori.hidden = !fuori;
-      contoFuori.parentElement.classList.toggle('conto--fuori', fuori);
+      const prima = PASSI.indexOf(attivo) < PASSI.indexOf('spedizione');
+      contoFuori.hidden = !fuori || prima;
+      contoFuori.parentElement.classList.toggle('conto--fuori', fuori && !prima);
+      if (fuori && prima) scriviSe(contoTotale, euro(c.capi));
     }
     mostraCodice(c);
     // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia della sua zona, o
@@ -1207,13 +1211,30 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     vai(id);
   }
 
-  function prossimo() {
+  let aspettaIndirizzo = false;  // «Continua» sta aspettando l'indirizzo suggerito scelto (indirizzo.js)
+  async function prossimo() {
+    if (aspettaIndirizzo) return;
+    // l'indirizzo suggerito scelto sta ancora arrivando (con la rotella accanto al campo): lo si aspetta, invece di segnare
+    // in rosso CAP, città e provincia che stanno per riempirsi (revisione del 2026-12-10)
+    const inArrivo = attivo === 'spedizione' ? suggerimenti?.inArrivo() : null;
+    if (inArrivo) {
+      aspettaIndirizzo = true;
+      try { await inArrivo; } finally { aspettaIndirizzo = false; }
+      if (attivo !== 'spedizione') return;
+    }
     if (!controllaPasso(attivo)) return;
     // un'email con un probabile errore di battitura: la prima volta ci si ferma e si mostra «Forse intendevi…»
     if (attivo === 'dati' && !forseVisto && form.elements.email && suggerisciEmail(form.elements.email.value)) {
       forseVisto = true;
       forse(form.elements.email);
       vaiAlCampo('email');
+      return;
+    }
+    // l'indirizzo suggerito scelto non ha il numero civico: la prima volta ci si ferma, con il cursore nel campo e
+    // l'invito in vista (revisione del 2026-12-10: tutti i campi pieni da soli, e l'ordine partiva con «Via Roma, »)
+    const civico = attivo === 'spedizione' ? suggerimenti?.civicoMancante() : null;
+    if (civico) {
+      portaInVista(civico.closest('.misura') || civico);
       return;
     }
     // un CAP italiano che non torna con città o provincia: la prima volta ci si ferma e lo si dice (avviso-cap.js)

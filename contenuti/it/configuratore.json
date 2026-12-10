@@ -801,10 +801,11 @@
       "indirizzo": {
         "titolo": "Dove la spediamo",
         "suggerimenti": {
-          "_nota": "I suggerimenti di Google mentre si scrive «Via e numero civico» (2026-12-10; src/configuratore/indirizzo.js), solo dove sono accesi (SUGGERIMENTI_INDIRIZZO). Frasi nostre, da far vedere al proprietario: «elenco» e «trovati» le sente chi usa un lettore di schermo, «civico» compare sotto il campo quando l'indirizzo scelto non ha il numero, «attesa» accanto alla rotella se l'indirizzo scelto tarda ad arrivare. «marchio» è il testo del logo di Google: resta «Google Maps».",
+          "_nota": "I suggerimenti di Google mentre si scrive «Via e numero civico» (2026-12-10; src/configuratore/indirizzo.js), solo dove sono accesi (SUGGERIMENTI_INDIRIZZO). Frasi nostre, da far vedere al proprietario: «elenco», «trovato» e «trovati» le sente chi usa un lettore di schermo, e «frecce» dopo di loro solo chi ha mouse e tastiera (sul telefono il lettore di schermo si usa col dito: revisione del 2026-12-10), «civico» compare sotto il campo quando l'indirizzo scelto non ha il numero, «attesa» accanto alla rotella se l'indirizzo scelto tarda ad arrivare. «marchio» è il testo del logo di Google: resta «Google Maps».",
           "elenco": "Indirizzi suggeriti",
-          "trovato": "1 indirizzo suggerito: scegli con le frecce e Invio.",
-          "trovati": "{n} indirizzi suggeriti: scegli con le frecce e Invio.",
+          "trovato": "1 indirizzo suggerito.",
+          "trovati": "{n} indirizzi suggeriti.",
+          "frecce": "Scegli con le frecce e Invio.",
           "civico": "Aggiungi il numero civico.",
           "attesa": "Completiamo l'indirizzo…",
           "marchio": "Google Maps"
