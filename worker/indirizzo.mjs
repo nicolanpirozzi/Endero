@@ -37,7 +37,9 @@
 //   2. al giorno, per rete: 60 suggerimenti e 15 dettagli (un cliente scrive uno o due indirizzi). Senza questo, con il
 //      solo limite al minuto, da una rete sola si finivano in pochi minuti le chiamate del giorno di tutti. La rete si
 //      conta con un'impronta (HMAC con un segreto del Worker, worker/codici.mjs) che cambia ogni giorno, mai con
-//      l'indirizzo in chiaro, nella tabella `indirizzo_reti`;
+//      l'indirizzo in chiaro, nella tabella `indirizzo_reti`. In IPv6 una linea di casa riceve un /56 (256 reti /64) o
+//      un /48: al giorno si conta il /56 con il tetto per rete e, in più, il /48 con tre volte quel tetto, così una
+//      linea sola non finisce le chiamate di tutti (controllo del 2026-12-10; il limite al minuto resta sul /64);
 //   3. al giorno, per tutto il Worker (tabella `indirizzo_conti`): mai più dei tetti messi nella console di Google
 //      (passi del proprietario, 6.3–6.6: 300 suggerimenti e 100 dettagli al giorno, per progetto), che stanno sotto la
 //      parte gratuita (10.000 al mese per metodo: 322 al giorno, «diviso 31»). Quanta parte tocca a questo Worker lo
@@ -63,7 +65,8 @@ const PAUSA = 5 * 60 * 1000;             // dopo un 403 o un 429
 const TETTO = { suggerimenti: 300, dettagli: 100 };
 const DI_SERIE = { suggerimenti: 60, dettagli: 20 };
 const VARIABILE = { suggerimenti: 'INDIRIZZO_AL_GIORNO_SUGGERIMENTI', dettagli: 'INDIRIZZO_AL_GIORNO_DETTAGLI' };
-const PER_RETE = { suggerimenti: 60, dettagli: 15 };   // al giorno, per rete
+const PER_RETE = { suggerimenti: 60, dettagli: 15 };   // al giorno, per rete (IPv4, o il /56 in IPv6)
+const PER_48 = 3;                        // in IPv6, il /48 al giorno: tre volte il tetto per rete
 const PER_MINUTO = 30;                   // per rete e per azione, quando manca il limitatore di Cloudflare
 const TIENI_CONTI = 400;                 // giorni: i conti di tutto il Worker più vecchi si cancellano
 const PESO = 1024;                       // byte del corpo, al più
@@ -150,6 +153,33 @@ async function chiudiOggi(env, metodi, giorno, perche) {
   }
 }
 
+/** Le otto parti di un indirizzo IPv6, di quattro cifre ciascuna; null se non è IPv6 scritto per esteso o con «::». */
+function parti6(ip) {
+  const x = String(ip || '').trim().toLowerCase().split('%')[0];
+  if (!x.includes(':') || x.includes('.') || (x.match(/::/g) || []).length > 1) return null;
+  const [testa, coda = ''] = x.split('::');
+  const a = testa ? testa.split(':') : [];
+  const b = coda ? coda.split(':') : [];
+  const tutte = x.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
+  if (tutte.length !== 8 || !tutte.every((p) => /^[0-9a-f]{1,4}$/.test(p))) return null;
+  return tutte.map((p) => p.padStart(4, '0'));
+}
+
+/**
+ * Le reti che contano al giorno per chi chiede, ognuna con il suo tetto: in IPv4 l'indirizzo; in IPv6 il /56 (tetto per
+ * rete) e il /48 (tre volte). Vuoto se l'indirizzo manca.
+ */
+export function retiDelGiorno(ip, metodo) {
+  const tetto = PER_RETE[metodo];
+  const p = parti6(ip);
+  if (p) {
+    const testa = p.slice(0, 3).join(':');
+    return [{ rete: `${testa}:${p[3].slice(0, 2)}00::/56`, tetto }, { rete: `${testa}::/48`, tetto: tetto * PER_48 }];
+  }
+  const rete = reteDi(ip);
+  return rete ? [{ rete, tetto }] : [];
+}
+
 /**
  * Conta una chiamata a Google per oggi, per la rete di chi chiede e per tutto il Worker, in un giro solo al database.
  * @returns {Promise<''|'rete'|'finiti'>} '' se si può chiamare; 'rete' se questa rete ha finito le sue di oggi; 'finiti'
@@ -159,36 +189,37 @@ async function contaOggi(env, request, metodo, adesso) {
   const giorno = giornoDiGoogle(adesso);
   if (finiti.get(metodo) === giorno) return 'finiti';
   if (!env.DB) return 'finiti';
-  const rete = reteDi(request.headers.get('CF-Connecting-IP') || '');
+  const reti = retiDelGiorno(request.headers.get('CF-Connecting-IP') || '', metodo);
   // (su Cloudflare l'indirizzo c'è sempre: senza, non si sa chi conta, e Google non si chiama)
-  if (!rete) return 'rete';
+  if (!reti.length) return 'rete';
   const tetto = tettoDi(env, metodo);
   try {
-    const chiave = await impronta(env, `indirizzo:${giorno}:${rete}`);
+    const chiavi = await Promise.all(reti.map((r) => impronta(env, `indirizzo:${giorno}:${r.rete}`)));
     const passi = [
-      env.DB.prepare(
+      ...chiavi.map((chiave) => env.DB.prepare(
         'INSERT INTO indirizzo_reti (giorno, chiave, metodo, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT (giorno, chiave, metodo) DO UPDATE SET n = n + 1 RETURNING n'
-      ).bind(giorno, chiave, metodo),
-      // il conto di tutti cresce solo se la rete è dentro il suo tetto e, per i suggerimenti, se i dettagli di oggi non
-      // sono finiti
+      ).bind(giorno, chiave, metodo)),
+      // il conto di tutti cresce solo se ogni rete di chi chiede è dentro il suo tetto e, per i suggerimenti, se i
+      // dettagli di oggi non sono finiti
       env.DB.prepare(
         `INSERT INTO indirizzo_conti (giorno, metodo, n) SELECT ?1, ?2, 1
-         WHERE (SELECT n FROM indirizzo_reti WHERE giorno = ?1 AND chiave = ?3 AND metodo = ?2) <= ?4
-           AND (?2 = 'dettagli' OR NOT EXISTS (SELECT 1 FROM indirizzo_conti WHERE giorno = ?1 AND metodo = 'dettagli' AND n >= ?5))
+         WHERE ${chiavi.map((_, i) => `(SELECT n FROM indirizzo_reti WHERE giorno = ?1 AND chiave = ?${4 + 2 * i} AND metodo = ?2) <= ?${5 + 2 * i}`).join(' AND ')}
+           AND (?2 = 'dettagli' OR NOT EXISTS (SELECT 1 FROM indirizzo_conti WHERE giorno = ?1 AND metodo = 'dettagli' AND n >= ?3))
          ON CONFLICT (giorno, metodo) DO UPDATE SET n = n + 1 RETURNING n`
-      ).bind(giorno, metodo, chiave, PER_RETE[metodo], tettoDi(env, 'dettagli')),
+      ).bind(giorno, metodo, tettoDi(env, 'dettagli'), ...chiavi.flatMap((chiave, i) => [chiave, reti[i].tetto])),
     ];
     // una volta al giorno (per isolate) via i conti vecchi: quelli per rete valgono solo oggi
     if (pulitoIl !== giorno) {
       passi.push(env.DB.prepare('DELETE FROM indirizzo_reti WHERE giorno < ?1').bind(giorno));
       passi.push(env.DB.prepare('DELETE FROM indirizzo_conti WHERE giorno < ?1').bind(giorniPrima(adesso, TIENI_CONTI)));
     }
-    const [perRete, perTutti] = await env.DB.batch(passi);
+    const esiti = await env.DB.batch(passi);
     pulitoIl = giorno;
-    const nRete = Number(perRete?.results?.[0]?.n || 0);
-    const nTutti = perTutti?.results?.[0]?.n;
-    if (nRete > PER_RETE[metodo]) {
-      if (nRete === PER_RETE[metodo] + 1) console.warn(`indirizzo: ${metodo}, una rete ha finito le sue ${PER_RETE[metodo]} chiamate di oggi`);
+    const nReti = reti.map((_, i) => Number(esiti[i]?.results?.[0]?.n || 0));
+    const nTutti = esiti[reti.length]?.results?.[0]?.n;
+    const oltre = reti.findIndex((r, i) => nReti[i] > r.tetto);
+    if (oltre >= 0) {
+      if (nReti[oltre] === reti[oltre].tetto + 1) console.warn(`indirizzo: ${metodo}, una rete ha finito le sue ${reti[oltre].tetto} chiamate di oggi`);
       return 'rete';
     }
     if (nTutti === undefined || nTutti === null) {

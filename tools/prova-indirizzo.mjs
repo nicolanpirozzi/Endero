@@ -399,6 +399,33 @@ console.log('Tetto al giorno per rete (revisione: da una rete sola si finivano l
   const v6 = [];
   for (let i = 0; i < 61; i++) v6.push((await leggi(await M3.indirizzo(domanda(sugg('Via Roma'), { ip: `2001:db8:5:6::${(i + 1).toString(16)}` }), ENV6, { adesso: t0 + i * 1000 }))).corpo);
   controlla('IPv6: la stessa rete /64 ha un tetto solo', v6[59].suggerimenti.length === 1 && v6[60].finiti === true, JSON.stringify(v6[60]));
+  // IPv6, controllo del 2026-12-10: una linea di casa ha un /56 (256 reti /64); al giorno conta il /56, e il /48 ha tre
+  // volte il tetto, così una linea sola non finisce i dettagli di tutti cambiando /64
+  controlla('IPv6: reti del giorno /56 e /48', JSON.stringify(M3.retiDelGiorno('2001:db8:0:1a2::5', 'dettagli')) === JSON.stringify([{ rete: '2001:0db8:0000:0100::/56', tetto: 15 }, { rete: '2001:0db8:0000::/48', tetto: 45 }]) && JSON.stringify(M3.retiDelGiorno('198.51.100.9', 'dettagli')) === JSON.stringify([{ rete: '198.51.100.9', tetto: 15 }]) && M3.retiDelGiorno('', 'dettagli').length === 0, JSON.stringify(M3.retiDelGiorno('2001:db8:0:1a2::5', 'dettagli')));
+  const M6 = await modulo();
+  const { d1: d1e } = nuovoDb();
+  const ENVE = ENV(d1e, { LIMITE_INDIRIZZO: { limit: async () => ({ success: true }) }, INDIRIZZO_AL_GIORNO_DETTAGLI: '80' });
+  googleFinto(json(luogoNapoli()));
+  let buoni56 = 0;
+  for (let r = 1; r <= 6; r++) for (let i = 0; i < 16; i++) {
+    const c = (await leggi(await M6.indirizzo(domanda(dett(ID), { ip: `2001:db8:0:${r}::${i + 1}` }), ENVE, { adesso: t0 + (r * 16 + i) * 1000 }))).corpo;
+    if (c.indirizzo) buoni56++;
+  }
+  const nuovo = (await leggi(await M6.indirizzo(domanda(dett(ID), { ip: '198.51.100.7' }), ENVE, { adesso: t0 + 200_000 }))).corpo;
+  controlla('IPv6: sei /64 della stessa linea (/56) fanno 15 dettagli in tutto, e un cliente nuovo è servito', buoni56 === 15 && nuovo.indirizzo?.cap === '80134', `${buoni56} ${JSON.stringify(nuovo)}`);
+  const M7 = await modulo();
+  const { d1: d1f } = nuovoDb();
+  const ENVF = ENV(d1f, { LIMITE_INDIRIZZO: { limit: async () => ({ success: true }) }, INDIRIZZO_AL_GIORNO_DETTAGLI: '80' });
+  googleFinto(json(luogoNapoli()));
+  let buoni48 = 0;
+  for (let r = 1; r <= 6; r++) for (let i = 0; i < 16; i++) {
+    const c = (await leggi(await M7.indirizzo(domanda(dett(ID), { ip: `2001:db8:0:${r.toString(16)}00::${i + 1}` }), ENVF, { adesso: t0 + (r * 16 + i) * 1000 }))).corpo;
+    if (c.indirizzo) buoni48++;
+  }
+  const fuori48 = (await leggi(await M7.indirizzo(domanda(dett(ID), { ip: '2001:db8:1::9' }), ENVF, { adesso: t0 + 200_000 }))).corpo;
+  // (anche le richieste rifiutate dal tetto del /56 contano nel /48: 15 + 15 + 13 = 43)
+  controlla('IPv6: sei /56 dello stesso /48 fanno al più 45 dettagli (tre volte il tetto), un altro /48 è servito', buoni48 > 30 && buoni48 <= 45 && fuori48.indirizzo?.cap === '80134', `${buoni48} ${JSON.stringify(fuori48)}`);
+  googleFinto(json({ suggestions: [predizione(1)] }));
   // il giorno dopo la rete riparte, e i conti per rete del giorno prima si cancellano
   const M4 = await modulo();
   const domani = Date.parse('2026-12-11T12:00:00Z');
@@ -489,6 +516,12 @@ console.log('Interruttore del build (revisione: Worker acceso senza pagine né i
   for (const url of ['https://endero.men', 'https://www.endero.men/']) {
     const r = spawnSync(process.execPath, [join(RADICE, 'build/costruisci.mjs')], { cwd: RADICE, encoding: 'utf8', env: { ...process.env, URL_ANTEPRIMA: url, SUGGERIMENTI_INDIRIZZO: '1', SUGGERIMENTI_SITO_OK: '' } });
     controlla(`build con SUGGERIMENTI_INDIRIZZO=1 e URL_ANTEPRIMA=${url}, senza SUGGERIMENTI_SITO_OK: si ferma, dist/ resta com'era`, r.status !== 0 && /SUGGERIMENTI_SITO_OK/.test(r.stderr) && (prima === null || (existsSync(segno) && readFileSync(segno, 'utf8') === prima)), `${r.status} ${r.stderr.slice(-200)}`);
+  }
+  {
+    // --pubblico è il build di endero.men aperto a Google: si ferma anche senza URL_ANTEPRIMA (controllo del 2026-12-10)
+    const { URL_ANTEPRIMA: _, ...senzaUrl } = process.env;
+    const r = spawnSync(process.execPath, [join(RADICE, 'build/costruisci.mjs'), '--pubblico'], { cwd: RADICE, encoding: 'utf8', env: { ...senzaUrl, SUGGERIMENTI_INDIRIZZO: '1', SUGGERIMENTI_SITO_OK: '' } });
+    controlla('build --pubblico con SUGGERIMENTI_INDIRIZZO=1, senza SUGGERIMENTI_SITO_OK: si ferma, dist/ resta com\'era', r.status !== 0 && /SUGGERIMENTI_SITO_OK/.test(r.stderr) && (prima === null || (existsSync(segno) && readFileSync(segno, 'utf8') === prima)), `${r.status} ${r.stderr.slice(-200)}`);
   }
   controlla('suggerimentiAccesi vuole tutti e tre i sì', M.suggerimentiAccesi(ENV(d1), { suggerimenti: true }) && !M.suggerimentiAccesi(ENV(d1), { suggerimenti: false }) && !M.suggerimentiAccesi(ENV(d1), {}) && !M.suggerimentiAccesi({ SUGGERIMENTI_INDIRIZZO: '1' }, { suggerimenti: true }));
 }

@@ -243,6 +243,20 @@ export function suggerimentiIndirizzo(form) {
     sistema();
   }
 
+  /** L'altezza dell'elenco che scorre, al più `h`, tagliata a metà di una voce: così si vede che sotto ce ne sono altre
+   *  (su iOS la barra di scorrimento non c'è finché non si scorre), e l'elenco scorre solo di un tratto che si vede, mai
+   *  di pochi punti (controllo del 2026-12-10: tagliato fra due voci, o 10 px di troppo che fermavano la rotella). */
+  function taglio(h) {
+    const cima = lista.getBoundingClientRect().top;
+    const voci = [...lista.children].map((li) => { const r = li.getBoundingClientRect(); return { su: r.top - cima, alta: r.height }; });
+    const i = voci.findIndex((v) => h < v.su + v.alta);
+    if (i < 0) return h;
+    const v = voci[i];
+    if (h - v.su > v.alta * 0.65) return v.su + v.alta / 2;
+    if (h - v.su < v.alta * 0.35 && i > 0) return voci[i - 1].su + voci[i - 1].alta / 2;
+    return h;
+  }
+
   /** L'elenco in vista, tutto: sotto la testata e la barra della promozione, sopra la barra in fondo e sopra la tastiera
    *  del telefono (che su iPhone accorcia solo `visualViewport`). La prima volta che compare la pagina sale quanto serve
    *  perché ci stia sotto il campo, al più fino a portare il campo sotto la testata (con la stessa strada degli altri
@@ -278,7 +292,7 @@ export function suggerimentiIndirizzo(form) {
     const sopra = top - 6 - su;
     const dovesopra = intero > sotto && sopra > sotto;
     const spazio = dovesopra ? sopra : sotto;
-    if (intero > spazio) lista.style.maxHeight = `${Math.max(Math.floor(spazio - (intero - lista.offsetHeight)), 96)}px`;
+    if (intero > spazio) lista.style.maxHeight = `${Math.max(Math.floor(taglio(spazio - (intero - lista.offsetHeight))), 96)}px`;
     if (dovesopra) {
       box.classList.add('suggerimenti--sopra');
       box.style.top = '';

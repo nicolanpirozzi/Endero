@@ -56,8 +56,9 @@ function scrivi(percorso, contenuto) {
 {
   let host = '';
   try { host = new URL(process.env.URL_ANTEPRIMA || '').hostname; } catch { /* nessun indirizzo */ }
-  if (process.env.SUGGERIMENTI_INDIRIZZO === '1' && /(^|\.)endero\.men$/.test(host) && process.env.SUGGERIMENTI_SITO_OK !== '1') {
-    throw new Error('SUGGERIMENTI_INDIRIZZO=1 con URL_ANTEPRIMA su endero.men: i suggerimenti di Google su endero.men vogliono l\'ok del proprietario e del consulente, e allora anche SUGGERIMENTI_SITO_OK=1');
+  // (--pubblico è per definizione il build di endero.men aperto a Google, anche senza URL_ANTEPRIMA)
+  if (process.env.SUGGERIMENTI_INDIRIZZO === '1' && (pubblico || /(^|\.)endero\.men$/.test(host)) && process.env.SUGGERIMENTI_SITO_OK !== '1') {
+    throw new Error('SUGGERIMENTI_INDIRIZZO=1 con --pubblico o URL_ANTEPRIMA su endero.men: i suggerimenti di Google su endero.men vogliono l\'ok del proprietario e del consulente, e allora anche SUGGERIMENTI_SITO_OK=1');
   }
 }
 const inizio = performance.now();

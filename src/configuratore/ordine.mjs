@@ -473,7 +473,7 @@ export function controllaIndirizzo(d, paese) {
   const E = S.errori;
   const chi = controlla('nome', d.destinatario, { obbligatorio: true });
   if (chi) e.destinatario = chi;
-  const via = pulito(d.indirizzo);
+  const via = pulito(d.indirizzo).replace(/[\s,]+$/, '');
   if (via.length < 5 || !/\p{L}/u.test(via) || /https?:|www\./i.test(via)) e.indirizzo = E.indirizzo;
   const cap = paese ? capGiusto(d.cap, paese) : 'forma';
   if (cap === 'fuori') e.cap = E.cap_escluso;
@@ -520,7 +520,7 @@ export function ordinePulito(d, { adesso = Date.now(), codice = null } = {}) {
   if (modo && (modo.prezzo > 0 || modo.giorni)) {
     const paese = paeseDi(d) || PAESI[0] || PAESI_TUTTI[0];
     o.spedizione.indirizzo = {
-      destinatario: pulito(d.destinatario), indirizzo: pulito(d.indirizzo), cap: pulisciCap(d.cap), citta: pulito(d.citta),
+      destinatario: pulito(d.destinatario), indirizzo: pulito(d.indirizzo).replace(/[\s,]+$/, ''), cap: pulisciCap(d.cap), citta: pulito(d.citta),
       provincia: paese.id === 'IT' ? provincia(d.provincia) : '', paese: paese.id, note: pulito(d.note_consegna),
     };
   }
