@@ -423,8 +423,7 @@
           "nome": "giro_collo",
           "etichetta": "Giro collo",
           "unita": "cm",
-          "min": 30,
-          "max": 45,
+          "max": 50,
           "vista": "davanti",
           "guida": "[[Colletto abbottonato: il giro tutto intorno al colletto.]]"
         },
@@ -432,7 +431,6 @@
           "nome": "spalla",
           "etichetta": "Spalla",
           "unita": "cm",
-          "min": 30,
           "max": 70,
           "vista": "dietro",
           "guida": "[[Sul retro: dalla cucitura di una manica all'altra, in linea retta.]]"
@@ -441,8 +439,7 @@
           "nome": "spallina",
           "etichetta": "Spallina",
           "unita": "cm",
-          "min": 5,
-          "max": 24.5,
+          "max": 30,
           "vista": "davanti",
           "guida": "[[Lungo la spalla: dal colletto alla cucitura della manica.]]"
         },
@@ -450,8 +447,7 @@
           "nome": "torace",
           "etichetta": "Torace",
           "unita": "cm",
-          "min": 30,
-          "max": 95,
+          "max": 100,
           "giro": true,
           "vista": "davanti",
           "guida": "[[Da un'ascella all'altra, in linea retta.]]"
@@ -460,8 +456,7 @@
           "nome": "pancia",
           "etichetta": "Pancia",
           "unita": "cm",
-          "min": 25,
-          "max": 94.5,
+          "max": 100,
           "giro": true,
           "vista": "davanti",
           "guida": "[[All'altezza del terzo bottone dal fondo, da un fianco all'altro.]]"
@@ -470,8 +465,7 @@
           "nome": "bacino",
           "etichetta": "Bacino",
           "unita": "cm",
-          "min": 30,
-          "max": 96,
+          "max": 100,
           "giro": true,
           "vista": "davanti",
           "guida": "[[All'altezza del primo bottone dal fondo, da un fianco all'altro.]]"
@@ -480,8 +474,7 @@
           "nome": "lunghezza_manica",
           "etichetta": "Lunghezza manica",
           "unita": "cm",
-          "min": 40,
-          "max": 76,
+          "max": 80,
           "vista": "davanti",
           "guida": "[[Dalla cucitura della spalla al fondo del polsino.]]"
         },
@@ -489,8 +482,7 @@
           "nome": "braccio",
           "etichetta": "Braccio",
           "unita": "cm",
-          "min": 8,
-          "max": 28.5,
+          "max": 30,
           "giro": true,
           "vista": "davanti",
           "guida": "[[La larghezza della manica, da un bordo all'altro, 10 cm sotto l'ascella.]]"
@@ -499,8 +491,7 @@
           "nome": "avambraccio",
           "etichetta": "Avambraccio",
           "unita": "cm",
-          "min": 6,
-          "max": 22,
+          "max": 30,
           "giro": true,
           "vista": "davanti",
           "guida": "[[La larghezza della manica, da un bordo all'altro, 15 cm sopra il polsino.]]"
@@ -509,8 +500,7 @@
           "nome": "polso",
           "etichetta": "Polso",
           "unita": "cm",
-          "min": 7,
-          "max": 18,
+          "max": 20,
           "giro": true,
           "vista": "davanti",
           "guida": "[[Polsino abbottonato e steso: da un bordo all'altro.]]"
@@ -519,8 +509,7 @@
           "nome": "lunghezza_davanti",
           "etichetta": "Lunghezza totale davanti",
           "unita": "cm",
-          "min": 50,
-          "max": 82,
+          "max": 90,
           "vista": "davanti",
           "guida": "[[Al centro, lungo i bottoni: dalla base del colletto al fondo della camicia.]]"
         },
@@ -528,13 +517,13 @@
           "nome": "lunghezza_dietro",
           "etichetta": "Lunghezza totale dietro",
           "unita": "cm",
-          "min": 50,
-          "max": 96,
+          "max": 100,
           "vista": "dietro",
           "guida": "[[Sul retro: dalla cucitura del colletto, al centro, al fondo della camicia.]]"
         }
       ],
-      "errore_misura": "Scrivi un numero tra {min} e {max}.",
+      "errore_misura": "Scrivi un numero fino a {max}.",
+      "errore_zero": "Scrivi un numero più grande di zero.",
       "come_misurare": {
         "titolo": "Come prendere le misure",
         "passi": [

@@ -181,13 +181,15 @@ export const normaleCodice = (v) => pulito(v).toUpperCase().replace(/\s+/g, '');
 export const FORMA_CODICE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
 
 /**
- * L'avviso di una misura fuori dai limiti, con i decimali scritti all'italiana («tra 5 e 24,5»: i massimi del
- * proprietario, 2026-12-08, hanno il mezzo centimetro). È l'unico posto in cui si scrive: la pagina lo mostra sotto
- * il campo, il Worker lo rimanda a chi ordina senza script.
+ * L'avviso di una misura fuori dai limiti. Dal 2026-12-10 le misure non hanno un minimo (proprietario: «Elimina le
+ * min e le max le arrotondi per eccesso», alla decina sopra): basta un numero più grande di zero e fino al massimo.
+ * Il massimo si scrive all'italiana, con la virgola, se mai avrà un decimale. È l'unico posto in cui si scrive: la
+ * pagina lo mostra sotto il campo, il Worker lo rimanda a chi ordina senza script. `n`: il numero letto (NaN se non
+ * è un numero).
  */
-export function erroreMisura(m) {
-  const cifra = (n) => String(n).replace('.', ',');
-  return S.misure.errore_misura.replace('{min}', cifra(m.min)).replace('{max}', cifra(m.max));
+export function erroreMisura(m, n = NaN) {
+  if (n === 0) return S.misure.errore_zero;
+  return S.misure.errore_misura.replace('{max}', String(m.max).replace('.', ','));
 }
 
 /** Un numero scritto con la virgola o con il punto; NaN se non è un numero. */
@@ -433,7 +435,7 @@ export function controllaOrdine(d, { passo = '', tessuti = null } = {}) {
       const v = pulito(d[m.nome]);
       if (!v) { e[m.nome] = E.misura_vuota; continue; }
       const n = numero(v);
-      if (!(n >= m.min && n <= m.max)) e[m.nome] = erroreMisura(m);
+      if (!(n > 0 && n <= m.max)) e[m.nome] = erroreMisura(m, n);
     }
   }
   if (tutto || passo === 'dati') {

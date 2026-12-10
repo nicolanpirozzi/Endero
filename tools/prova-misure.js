@@ -941,7 +941,7 @@ const FORMATI = [
   }
 
   // ---- dalle verifiche indipendenti del 2026-12-08 (massimi nuovi): con la tastiera aperta, dopo «Continua», l'avviso
-  // del campo sbagliato («Scrivi un numero tra 7 e 18.») finiva sotto la barra o sotto la tastiera. La tastiera si imita
+  // del campo sbagliato (ora «Scrivi un numero fino a 20.») finiva sotto la barra o sotto la tastiera. La tastiera si imita
   // in due modi: come su iPhone (la finestra resta intera, si accorcia solo la parte visibile, `visualViewport`, e la
   // tastiera è già aperta quando si scrive e quando si tocca «Continua»), e accorciando la finestra dopo «Continua». I
   // tocchi sono del dito alle coordinate: il tap di Playwright prima porta il tasto «in vista» e fa scorrere la pagina.
@@ -982,7 +982,7 @@ const FORMATI = [
     controlla(`${cosa}: il riquadro resta sopra il campo, senza coprirlo, e non va sotto la barra della promozione`, !!s.lente && s.lente[1] <= s.campo[0] + 1 && s.lente[0] >= s.promo - 1, JSON.stringify(s));
   };
   // a) come su iPhone: la tastiera si apre dopo il tocco sul campo e resta aperta (anche col tocco di Safari)
-  for (const [alto, safari, nome, valore, avviso] of [[320, false, 'polso', '18,5', 'Scrivi un numero tra 7 e 18.'], [364, false, 'polso', '18,5', 'Scrivi un numero tra 7 e 18.'], [430, false, 'polso', '18,5', 'Scrivi un numero tra 7 e 18.'], [364, true, 'polso', '18,5', 'Scrivi un numero tra 7 e 18.'], [364, true, 'giro_collo', '46', 'Scrivi un numero tra 30 e 45.']]) {
+  for (const [alto, safari, nome, valore, avviso] of [[320, false, 'polso', '20,5', 'Scrivi un numero fino a 20.'], [364, false, 'polso', '20,5', 'Scrivi un numero fino a 20.'], [430, false, 'polso', '20,5', 'Scrivi un numero fino a 20.'], [364, true, 'polso', '20,5', 'Scrivi un numero fino a 20.'], [364, true, 'giro_collo', '51', 'Scrivi un numero fino a 50.']]) {
     const a = await nuovo(FORMATI.find((f) => f[0] === 'telefono')[1]), { page } = a;
     await a.contesto.addInitScript(tastieraFinta);
     if (safari) await a.contesto.addInitScript(comeSafari);
@@ -1015,13 +1015,13 @@ const FORMATI = [
     await tocca(page, '#campo-polso');
     await page.waitForTimeout(500);
     await page.fill('#campo-polso', '');
-    await page.keyboard.type('18,5', { delay: 30 });
+    await page.keyboard.type('20,5', { delay: 30 });
     await dito(page, '[data-avanti]');
     await page.waitForTimeout(1500);
     await page.setViewportSize({ width: 390, height: alto });
     await page.waitForTimeout(1800);
     const s = { ...(await dopoContinua(page, 'polso')), atteso: 'campo-polso' };
-    giudica(s, `telefono con la finestra accorciata (${alto} px)`, 'Scrivi un numero tra 7 e 18.');
+    giudica(s, `telefono con la finestra accorciata (${alto} px)`, 'Scrivi un numero fino a 20.');
     controlla(`telefono con la finestra accorciata (${alto} px): nessun errore`, a.errori.length === 0, a.errori.join(' | ').slice(0, 300));
     await a.contesto.close();
   }
@@ -1125,7 +1125,7 @@ const FORMATI = [
     await page.goto(PAGINA + '&senza-passi', { waitUntil: 'networkidle' });
     await page.waitForTimeout(600);
     for (const [k, v] of Object.entries(buone)) await page.fill(`#campo-${k}`, v);
-    await page.fill('#campo-polso', '18,5');
+    await page.fill('#campo-polso', '20,5');
     await page.evaluate(() => document.activeElement?.blur());
     await page.waitForTimeout(400);
     await tocca(page, `#campo-${fuoco}`);
