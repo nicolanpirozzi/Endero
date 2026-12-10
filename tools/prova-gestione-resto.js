@@ -626,8 +626,12 @@ const titoli = (page) => page.$$eval('.c-riga .g-elenco__titolo', (x) => x.map((
     await page.tap('.g-barra__voce[data-sezione="prodotti"]');
     await page.waitForSelector('.c-riga');
     await page.locator('.g-testa__tasti button:has-text("Pagina iniziale")').tap();
+    // (come sul computer si aspetta la schermata nuova: le righe dei Prodotti ci sono già, e contarle subito dava 0
+    // righe della pagina iniziale, 2026-12-10)
+    await page.waitForFunction(() => location.hash === '#/prodotti/vetrina');
     await page.waitForSelector('.c-riga');
     let scelti = (await api('GET', 'catalogo/vetrina')).json.scelti;
+    await aspetta(async () => (await titoli(page)).length === scelti.length, 5000);
     controlla(`telefono: «Pagina iniziale» si apre (${scelti.length} prodotti), senza strisce di lato`, (await titoli(page)).length === scelti.length && await larghezzaPagina(page));
     const altezze = await page.$$eval('.c-riga .c-freccia', (x) => Math.min(...x.map((e) => e.getBoundingClientRect().height)));
     controlla(`telefono: frecce e «×» grandi per il dito (${altezze} px)`, altezze >= 40);
