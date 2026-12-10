@@ -248,3 +248,73 @@ export function controlla(quale, valore, contesto = {}) {
   const f = CONTROLLI[quale];
   return f ? f(valore, contesto) : '';
 }
+
+// ---------------------------------------------------------------- CAP italiano (avviso morbido)
+
+// L'avviso morbido sul CAP italiano (proprietario, 2026-12-10: «80073» con «Milano MI» passava senza dire niente). Mai un
+// blocco: la pagina lo mostra sotto il CAP e ferma «Continua» una volta sola, come «Forse intendevi…» dell'email
+// (src/configuratore/indirizzo.js). I dati (public/dati/cap-it.json, tools/dati-cap.py) li passa chi chiama: la pagina
+// li scarica solo al passo Spedizione con l'Italia, il Worker non li usa.
+//   dati.province  { sigla: prefisso del CAP, un'espressione regolare (libaddressinput) }
+//   dati.cap       { "80073": "Capri" | ["Marina Grande di Capri", "Capri"] }  (GeoNames: località, non solo comuni)
+// Si confronta la città solo quando c'è nel file (mancano i comuni nati da fusioni recenti, e chi scrive «Giugliano»
+// per «Giugliano in Campania» non va avvisato); il CAP generico delle città con più CAP (80100, 20100, 00100) va bene.
+
+/** Un nome ridotto all'osso per il confronto: minuscole, senza accenti, apostrofi, spazi e trattini. */
+export const nomeLuogo = (s) => spazi(s).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z]/g, '');
+const indici = new WeakMap();
+/** Per ogni nome di città, i suoi CAP (fatto una volta per file). */
+function cittaDi(dati) {
+  let x = indici.get(dati);
+  if (x) return x;
+  x = new Map();
+  for (const [cap, nomi] of Object.entries(dati.cap || {})) {
+    for (const nome of [].concat(nomi)) {
+      // («Oberau/Bozen»: due nomi)
+      for (const pezzo of String(nome).split('/')) {
+        const k = nomeLuogo(pezzo);
+        if (!k) continue;
+        if (!x.has(k)) x.set(k, new Set());
+        x.get(k).add(cap);
+      }
+    }
+  }
+  indici.set(dati, x);
+  return x;
+}
+/** Il nome da dire per un CAP: il solo che ha, o quello contenuto in tutti gli altri («Capri» in «Marina Grande di
+ *  Capri»); '' se ne ha più d'uno senza un nome comune (80010: Quarto, Villaricca…). */
+function nomeDelCap(nomi) {
+  const elenco = [].concat(nomi || []).filter(Boolean);
+  if (elenco.length === 1) return elenco[0];
+  const parole = (s) => ` ${spazi(s).toLowerCase().replace(/[’'\-/]/g, ' ').replace(/\s+/g, ' ')} `;
+  return elenco.find((p) => elenco.every((q) => q === p || parole(q).includes(parole(p)))) || '';
+}
+
+/**
+ * L'avviso sul CAP italiano, o '' se non c'è niente da dire.
+ * @param {object} v  { cap, citta, sigla (la sigla della provincia, già riconosciuta), provincia (il suo nome) }
+ * @param {object} dati  public/dati/cap-it.json
+ */
+export function avvisoCap({ cap = '', citta = '', sigla = '', provincia = '' } = {}, dati = null) {
+  const c = spazi(cap);
+  if (!dati || !/^\d{5}$/.test(c)) return '';
+  const T = testi.cap;
+  const chi = nomeLuogo(citta);
+  const suoi = chi ? cittaDi(dati).get(chi) : null;
+  if (suoi && !suoi.has(c)) {
+    // il CAP generico di una città con più CAP: 80100 per Napoli (801xx), 20100 per Milano
+    const generico = c.endsWith('100') && [...suoi].some((x) => x.slice(0, 3) === c.slice(0, 3));
+    if (!generico) {
+      const nome = nomeDelCap(dati.cap?.[c]);
+      return nome ? T.citta.replace('{cap}', c).replace('{luogo}', nome) : T.non_citta.replace('{cap}', c).replace('{citta}', spazi(citta));
+    }
+  }
+  const prefisso = sigla && dati.province?.[sigla];
+  if (prefisso) {
+    let giusto = true;
+    try { giusto = new RegExp(`^(?:${prefisso})`).test(c); } catch { /* un prefisso illeggibile: nessun avviso */ }
+    if (!giusto) return T.provincia.replace('{cap}', c).replace('{provincia}', provincia || sigla);
+  }
+  return '';
+}

@@ -796,6 +796,8 @@
       ],
       "gratis_nota": "Spedizione gratuita da 200 € in Italia e da 300 € nel resto dell'Unione Europea.",
       "gratis": "Gratis",
+      "non_spediamo": "Qui non spediamo",
+      "_non_spediamo": "Nella barra in fondo, al posto del totale, quando il CAP è in una zona dove non si spedisce (Livigno, Campione d'Italia, San Marino, Vaticano e le altre di FUORI in src/configuratore/ordine.mjs). Frase nostra, da far vedere al proprietario (2026-12-10).",
       "indirizzo": {
         "titolo": "Dove la spediamo",
         "campi": [
@@ -808,7 +810,7 @@
           {
             "nome": "indirizzo",
             "etichetta": "Via e numero civico",
-            "completa": "shipping street-address",
+            "completa": "shipping address-line1",
             "massimo": 160
           },
           {

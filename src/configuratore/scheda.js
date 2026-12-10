@@ -22,10 +22,11 @@
 //   (l'orologio del telefono è sbagliato), il pagamento non si apre: prima il cliente vede il totale giusto (e se non
 //   è l'orologio, gli si chiede di ricaricare la pagina).
 // Per i controlli automatici: ?passo=misure (o un altro passo) apre direttamente quel passo.
-import { controllaOrdine, controllaCamicia, conti as contiDi, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, MASSIMO_PEZZI, pezziDi, bottoneSuRichiesta, sconto as scontoPer, euro, PROMO, promoAttiva, paeseDi, sogliaGratis, normaleCodice, FORMA_CODICE, TESTI } from './ordine.mjs';
+import { controllaOrdine, controllaCamicia, conti as contiDi, lettere as maiuscole, SPEDIZIONI, provincia, CAMPI_CAMICIA, MASSIMO_CAMICIE, MASSIMO_PEZZI, pezziDi, bottoneSuRichiesta, sconto as scontoPer, euro, PROMO, promoAttiva, paeseDi, capGiusto, sogliaGratis, normaleCodice, FORMA_CODICE, TESTI } from './ordine.mjs';
 import { voce, finestraAperta, finestraChiusa, voceFinestraTolta, indietroZitto } from './cronologia.mjs';
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
+import { avvisoCapPagina } from './avviso-cap.js';
 
 // (i testi in vigore: configuratore.json con le impostazioni del backoffice, se la pagina le ha; src/configuratore/ordine.mjs)
 const S = TESTI.scheda;
@@ -115,6 +116,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   let fino = 0;                  // il passo più avanti raggiunto: fin lì i nomi in cima si riaprono
   let misureViste = false;       // la finestra «Come prendere le misure» si apre la prima volta che si entra nel passo
   let forseVisto = false;        // «Forse intendevi…» ferma «Continua» una volta sola
+  let capVisto = false;          // l'avviso sul CAP italiano (avviso-cap.js) pure, finché CAP, città e provincia non cambiano
+  const notaCap = avvisoCapPagina(form);
   let salutare = Promise.resolve();
 
   // ------------------------------------------------------------------ avvisi sotto i campi
@@ -206,7 +209,12 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
       // un campo solo attraversato non si segna: si segnala a «Continua»
       if (el.value.trim() || el.hasAttribute('aria-invalid')) segna(nome, errori(passo)[nome] || '');
       if (nome === 'email') forse(el);
+      if (nome === 'cap' || nome === 'citta' || nome === 'provincia') notaCap.mostra();
     });
+  });
+  // i dati del CAP italiano si scaricano entrando in un campo dell'indirizzo (avviso-cap.js)
+  form.addEventListener('focusin', (e) => {
+    if (e.target.closest?.('.indirizzo') && paeseDi({ paese: form.elements.paese?.value })?.id === 'IT') notaCap.carica();
   });
   /** Dopo ogni cambio: gli avvisi già in vista si aggiornano, e spariscono appena il valore è giusto. */
   function riguarda() {
@@ -311,6 +319,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
 
   const contoCamicia = form.querySelector('[data-conto-camicia]');
   const contoTotale = form.querySelector('[data-conto-totale]');
+  const contoFuori = form.querySelector('[data-conto-fuori]');
   const contoListino = form.querySelector('[data-conto-listino]');
   const contoListinoCifra = form.querySelector('[data-conto-listino-cifra]') || contoListino;
   const contoSconto = form.querySelector('[data-conto-sconto]');
@@ -478,6 +487,15 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     // (sul telefono, al passo Pagamento, la pillola dello sconto prende il posto della parola «Totale»: configuratore.css)
     form.classList.toggle('configura__scheda--sconto', !!c.percento);
     scriviSe(contoTotale, euro(c.totale));
+    // con un CAP dove non si spedisce (Livigno, Campione, San Marino, Vaticano e le altre zone di FUORI in ordine.mjs)
+    // la barra non mostra un totale con una spedizione che non c'è: dice che lì non si spedisce (proprietario,
+    // 2026-12-10). Oltre le 100 camicie vale «Offerta dedicata» (mostraRichiesta), che resta sola.
+    if (contoFuori) {
+      const modo = SPEDIZIONI.find((s) => s.id === d.spedizione);
+      const fuori = !!modo && (modo.prezzo > 0 || !!modo.giorni) && capGiusto(d.cap, paeseDi(d)) === 'fuori' && pezziDi(camicieOra()) <= MASSIMO_PEZZI;
+      contoFuori.hidden = !fuori;
+      contoFuori.parentElement.classList.toggle('conto--fuori', fuori);
+    }
     mostraCodice(c);
     // il prezzo di ogni modo di ricevere la camicia, con le camicie scelte («Gratis» sopra la soglia della sua zona, o
     // con un codice di spedizione gratuita)
@@ -900,6 +918,7 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     if (e.target.name === 'paese') scoperti = [];
     scopri(); riguarda(); salva();
     if (e.target.name === 'email') { e.target.closest('.misura').querySelector('.campo__forse')?.remove(); forseVisto = false; }
+    dopoUnCambio(e.target.name);
   });
   form.addEventListener('change', (e) => {
     if (e.target.closest('dialog')) return;
@@ -911,7 +930,19 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
     // cambiando Paese compaiono i modi di spedire dell'altra zona: la pagina resta dov'è (revisione del 2026-12-08)
     if (e.target.name === 'paese') scoperti = [];
     scopri(); riguarda(); salva();
+    dopoUnCambio(e.target.name);
   });
+  /** Dopo ogni cambio nel passo Spedizione: l'avviso morbido sul CAP si aggiorna (e si ferma di nuovo «Continua» se
+   *  CAP, città o provincia cambiano); un CAP completo in una zona dove non si spedisce lo dice subito, senza aspettare
+   *  di uscire dal campo (proprietario, 2026-12-10: il totale restava con una spedizione che non c'è). */
+  function dopoUnCambio(nome) {
+    if (nome === 'cap' || nome === 'citta' || nome === 'provincia' || nome === 'paese') capVisto = false;
+    notaCap.aggiorna();
+    if (attivo === 'spedizione' && (nome === 'cap' || nome === 'paese' || nome === 'spedizione') && visibile(form.elements.cap)) {
+      const frase = errori('spedizione').cap || '';
+      if (frase === S.errori.cap_escluso) segna('cap', frase);
+    }
+  }
   // ------------------------------------------------------------------ la parte della camicia in vista
   // Mentre si sceglie interno collo, interno polso, asola, filato bottone o iniziali la camicia fa uno zoom su quella
   // parte (proprietario, 2026-12-03: «anche le iniziali»; per il fintone niente zoom), e lo zoom resta «finché cambio
@@ -1180,6 +1211,13 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
       forseVisto = true;
       forse(form.elements.email);
       vaiAlCampo('email');
+      return;
+    }
+    // un CAP italiano che non torna con città o provincia: la prima volta ci si ferma e lo si dice (avviso-cap.js)
+    if (attivo === 'spedizione' && !capVisto && notaCap.mostra()) {
+      capVisto = true;
+      form.elements.cap.focus({ preventScroll: true });
+      portaInVista(form.querySelector('[data-avviso-cap]'));
       return;
     }
     vai(PASSI[indice(attivo) + 1]);

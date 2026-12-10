@@ -1456,6 +1456,12 @@ html:not(.js) .scegli {
   grid-column: span 4;
 }
 
+/* l'avviso morbido sul CAP (avviso-cap.js) sta sotto la riga con CAP e città, largo quanto la riga */
+.indirizzo .campo__forse--cap {
+  grid-column: 1 / -1;
+  margin-top: -4px;
+}
+
 /* --- spedizione: tre scelte grandi, con il prezzo */
 .voce--modi {
   border-top: 0;
@@ -3153,6 +3159,11 @@ html:not(.js) .configura__fondo {
 .conto__richiesta[hidden],
 .conto--richiesta .conto__camicia,
 .conto--richiesta .conto__totale {
+  display: none;
+}
+
+/* con un CAP dove non si spedisce, «Qui non spediamo» al posto del totale (2026-12-10); il prezzo a camicia resta */
+.conto--fuori .conto__totale {
   display: none;
 }
 

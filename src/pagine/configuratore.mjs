@@ -411,6 +411,10 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
   const serie = (file, largo, doppio) => `${file} ${largo}w` + (doppio ? `, ${doppio} ${largo * 2}w` : '');
   const pr = S.prezzi;
   const g = S.grazie;
+  // l'indirizzo di consegna (2026-12-10): i dati del CAP italiano per l'avviso morbido (src/configuratore/avviso-cap.js)
+  // e, solo con l'interruttore (SUGGERIMENTI_INDIRIZZO, build/costruisci.mjs), i suggerimenti di Google mentre si scrive
+  // la via (src/configuratore/indirizzo.js) con il logo «Google Maps». Senza script il campo resta quello di sempre.
+  const indirizzo = `${risorse.capDati ? ` data-cap-dati="${esc(risorse.capDati)}"` : ''}${risorse.suggerimenti && risorse.logoGoogle ? ` data-suggerimenti="/api/indirizzo" data-google-logo="${esc(risorse.logoGoogle)}"` : ''}`;
   const corpo = `<main>${blocco}
 <section class="configura" id="contenuto" tabindex="-1">
   <div class="configura__palco"${camicia.leggera ? ` data-leggera="${esc(camicia.leggera)}" data-leggera-v="${esc(camicia.leggeraV)}"` : ''}${datiGuida}${camicia.opzioni ? ` data-opzioni="${esc(camicia.opzioni)}"` : ''}${camicia.trame ? ` data-trame="${esc(camicia.trame)}"` : ''} data-cucitura="${esc(S.camicia.caricamento)}">
@@ -420,7 +424,7 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
     </picture>
     <p class="configura__invito" aria-hidden="true"><svg viewBox="0 0 26 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M6 3 2 7l4 4M20 3l4 4-4 4M2 7h22"/></svg><span class="configura__invito-mouse">${esc(p.invito)}</span><span class="configura__invito-dito">${esc(p.invito_dito)}</span></p>
   </div>
-  <form class="vetro configura__scheda" action="/api/ordine" method="post" aria-labelledby="configura-titolo" data-modulo data-configuratore>
+  <form class="vetro configura__scheda" action="/api/ordine" method="post" aria-labelledby="configura-titolo" data-modulo data-configuratore${indirizzo}>
     <h1 class="titolo configura__titolo" id="configura-titolo">${t(S.titolo)}</h1>
     <nav class="tappe" aria-label="${esc(S.navigazione)}">
       <p class="tappe__conta" data-conta data-testo="${esc(S.passo)}">${esc(S.passo.replace('{n}', 1).replace('{tot}', totale))}</p>
@@ -443,6 +447,7 @@ export default function paginaConfiguratore({ sito, testi: c, tessuti = { tessut
         <span class="conto__camicia"><s class="conto__listino" data-conto-listino hidden><span class="nascosto">${esc(pr.prezzo_pieno)} </span><span data-conto-listino-cifra></span></s> <span data-conto-camicia>${esc(`${pr.base} €`)}</span> ${esc(pr.a_camicia)}</span>
         <span class="conto__totale"><span class="conto__etichetta">${esc(pr.totale)}</span> <span class="conto__sconto" data-conto-sconto hidden></span> <strong data-conto-totale>${esc(`${pr.base} €`)}</strong></span>
         ${S.richiesta?.conto ? `<strong class="conto__richiesta" data-conto-richiesta hidden>${esc(S.richiesta.conto)}</strong>` : ''}
+        ${S.spedizione.non_spediamo ? `<strong class="conto__richiesta conto__fuori" data-conto-fuori hidden>${esc(S.spedizione.non_spediamo)}</strong>` : ''}
       </p>
       <div class="configura__tasti">
         <button class="pillola pillola--vetro configura__indietro" type="button" data-indietro title="${esc(S.indietro)}" hidden>${ICONA.giu.replace('class="icona"', 'class="icona icona--indietro"')}<span>${esc(S.indietro)}</span></button>

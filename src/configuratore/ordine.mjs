@@ -128,6 +128,8 @@ const soloLettere = (v) => pulito(v).toLowerCase().normalize('NFD').replace(/\p{
 const PER_NOME = new Map(Object.entries(PROVINCE_NOMI).flatMap(([s, n]) => [n, ...(n.includes('-') ? n.split('-') : [])].map((x) => [soloLettere(x), s])));
 for (const [nome, s] of [['Monza e Brianza', 'MB'], ['Monza e della Brianza', 'MB'], ['Pesaro e Urbino', 'PU'], ['Massa e Carrara', 'MS'], ['Verbania', 'VB'],
   ["Reggio nell'Emilia", 'RE'], ['Reggio di Calabria', 'RC'], ['Aquila', 'AQ'], ['Spezia', 'SP'], ["Valle d'Aosta", 'AO'], ['Bolzano Bozen', 'BZ'], ['Carbonia', 'SU']]) PER_NOME.set(soloLettere(nome), s);
+/** Il nome di una provincia dalla sua sigla («NA» → «Napoli»), '' se la sigla non c'è. */
+export const nomeProvincia = (sigla) => PROVINCE_NOMI[sigla] || '';
 /** La sigla di una provincia scritta come sigla («na», «NA») o per esteso («Napoli»); vuota se non la si riconosce. */
 export function provincia(v) {
   const s = pulito(v).toUpperCase();
