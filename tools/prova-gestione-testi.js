@@ -89,6 +89,11 @@ const ultimoAvviso = async (page) => ((await page.locator('.g-avviso').last().te
 const senzaStriscia = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 const premi = (loc, telefono) => (telefono ? loc.tap() : loc.click());
 const hash = (page) => page.evaluate(() => location.hash);
+/**
+ * Prima di cambiare schermata con page.goto: la finestra appena chiusa toglie la sua voce dalla cronologia con un
+ * history.go(-1) in fila (src/gestione/kit.js); se arriva dopo il goto, riporta la pagina alla schermata di prima.
+ */
+const quiete = (page) => page.waitForFunction(() => !(Number(history.state?.gLivello) > 0) && !document.querySelector('dialog[open]'), null, { timeout: 5000 }).catch(() => {});
 async function registro(page) {
   const r = await api(page, 'GET', 'registro?cosa=sito');
   return (r.voci || []).map((v) => v.frase);
@@ -263,6 +268,7 @@ async function proveRicontrolla(page, telefono) {
   await api(page, 'PUT', 'sito/testi', { valori: { [altro.id]: `${pulito(altro.partenza).slice(0, altro.max - 6)} prova` } });
   await api(page, 'PUT', 'sito/testi', { valori: { [altro.id]: null } });
   controlla('sul sito resta il testo di partenza di adesso', await aspettaPagina(page, '/', (h) => titoloDi(h) === pulito(titolo.partenza)), titoloDi(await html(page, '/')));
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi`);
   await page.locator('.g-elenco__voce').first().waitFor();
   controlla('l\'elenco delle pagine: «Ricontrolla» sulla pagina iniziale', (await page.locator('.g-elenco__voce', { hasText: 'Pagina iniziale' }).locator('.g-pillola', { hasText: 'Ricontrolla' }).count()) === 1);
@@ -289,6 +295,7 @@ async function proveRicontrolla(page, telefono) {
 async function proveSchermate(page, telefono) {
   const formato = telefono ? 'telefono' : 'computer';
   console.log(`\nschermate (${formato})`);
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi`);
   await page.locator('.g-elenco__voce').first().waitFor();
   const indice = await api(page, 'GET', 'sito/testi');
@@ -374,6 +381,7 @@ async function proveSchermate(page, telefono) {
   await f.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
 
   // «Tutte le pagine»: il piè di pagina, cambiato una volta, su ogni pagina
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi/tutte`);
   await page.locator('.g-testo').first().waitFor();
   const tutte = await paginaApi(page, 'tutte');
@@ -395,6 +403,7 @@ async function proveSchermate(page, telefono) {
   controlla('… e torna com\'era', ok);
 
   // una pagina legale: l'avviso in cima, un paragrafo cambiato
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi`);
   await page.locator('.g-elenco__voce').first().waitFor();
   await premi(page.locator('.g-elenco__voce', { hasText: 'Privacy' }).locator('a'), telefono);
@@ -419,6 +428,7 @@ async function proveDomande(page, telefono) {
   const formato = telefono ? 'telefono' : 'computer';
   console.log(`\ndomande frequenti (${formato})`);
   // l'indirizzo di prima porta alla pagina, sulle domande
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi/domande/rivenditori`);
   await page.locator('.g-domande__voce').first().waitFor();
   await page.waitForTimeout(300);
@@ -427,6 +437,7 @@ async function proveDomande(page, telefono) {
   controlla('#/testi/domande/rivenditori: la pagina «Diventa rivenditore», sulle domande', (await page.locator('.g-titolo').textContent()) === 'Diventa rivenditore' && b && b.y < 300, JSON.stringify(b));
 
   // da confermare: su misura ne ha due; cambiata, una si salva senza parentesi ed entra nei dati per Google
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi/su-misura`);
   await page.locator('.g-domande__voce').first().waitFor();
   const voce = page.locator('.g-domande__voce', { has: page.locator('.g-pillola', { hasText: 'Da confermare' }) });
@@ -448,6 +459,7 @@ async function proveDomande(page, telefono) {
   controlla('«Torna alle domande di partenza»: di nuovo da confermare', (await voce.count()) === 2);
 
   // il configuratore: tolte tutte, la sezione e i dati per Google spariscono; poi una con il link scelto dalla tendina
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi/configuratore`);
   await page.locator('.g-domande__voce').first().waitFor();
   const n = await page.locator('.g-domande__voce').count();
@@ -530,6 +542,7 @@ async function misuraTestata(browser, opzioni) {
 async function proveCoppie(page, telefono) {
   const formato = telefono ? 'telefono' : 'computer';
   console.log(`\nle scritte dei tasti in cima, in coppia (${formato})`);
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi/tutte`);
   await page.locator('.g-testo').first().waitFor();
   const breve = 'sito:testata.collezione_breve', intera = 'sito:testata.collezione';
@@ -575,6 +588,7 @@ async function proveCoppie(page, telefono) {
  */
 async function proveTestataStretta(page, browser) {
   console.log('\nla testata sul telefono con le scritte più lunghe');
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi/tutte`);
   await page.locator('.g-testo').first().waitFor();
   await tocca(page, riga(page, 'sito:testata.camicia_breve'), false);
@@ -629,6 +643,7 @@ async function proveParolaLunga(page, telefono) {
   const t = testiDi(p).find((x) => x.tipo === 'testo' && !x.area && /titolo$/.test(x.id) && x.max >= 30);
   controlla('Chi siamo ha un titolo da provare', !!t, testiDi(p).map((x) => `${x.id} ${x.tipo} ${x.max}`).join(', '));
   if (!t) return;
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi/chi-siamo`);
   await riga(page, t.id).waitFor();
   await tocca(page, riga(page, t.id), telefono);
@@ -662,6 +677,7 @@ async function proveNomiAltrove(page) {
   home = await paginaApi(page, 'home');
   const riga0 = testiDi(home).find((t) => t.id === RIGA);
   controlla(`la riga dei colli («${riga0.valore}») ora non si vede: lo dice`, /non si vede/.test(riga0.nonSiVede || ''), riga0.nonSiVede);
+  await quiete(page);
   await page.goto(`${BASE}/gestione/#/testi/home`);
   await riga(page, RIGA).waitFor();
   controlla('… la riga ha «Non si vede»', (await riga(page, RIGA).locator('.g-pillola', { hasText: 'Non si vede' }).count()) === 1);
