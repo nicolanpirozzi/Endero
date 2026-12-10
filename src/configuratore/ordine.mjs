@@ -184,8 +184,8 @@ export const FORMA_CODICE = /^[A-Z0-9][A-Z0-9-]{2,23}$/;
  * L'avviso di una misura sbagliata. Dal 2026-12-10 le misure non hanno un minimo (proprietario: «Elimina le min e le
  * max le arrotondi per eccesso», alla decina sopra): va un numero più grande di zero e fino al massimo, con al più
  * due decimali. Tre frasi, ognuna vera per ciò che si è scritto: zero o un numero con il meno → «più grande di zero»;
- * un numero sopra il massimo → «fino a 30»; il resto («41 cm», «,5», «0,001») → «Scrivi solo il numero, per esempio
- * 41,5.». Il massimo si scrive all'italiana, con la virgola, se mai avrà un decimale. È l'unico posto in cui si
+ * un numero sopra il massimo → «fino a 30»; il resto («41 cm», «,5», «0,001») → «Scrivi solo il numero, al più con due
+ * decimali: per esempio 12,5.» (12,5 va in tutti i campi: il massimo più basso è il polso, 20). Il massimo si scrive all'italiana, con la virgola, se mai avrà un decimale. È l'unico posto in cui si
  * scrive: la pagina lo mostra sotto il campo, il Worker lo rimanda a chi ordina senza script. `v`: ciò che si è
  * scritto, già pulito.
  */
