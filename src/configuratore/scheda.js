@@ -27,6 +27,7 @@ import { voce, finestraAperta, finestraChiusa, voceFinestraTolta, indietroZitto 
 import { suggerisciEmail, testi as avvisi } from '../controlli.mjs';
 import { miniatura } from './miniatura.js';
 import { avvisoCapPagina } from './avviso-cap.js';
+import { suggerimentiIndirizzo } from './indirizzo.js';
 
 // (i testi in vigore: configuratore.json con le impostazioni del backoffice, se la pagina le ha; src/configuratore/ordine.mjs)
 const S = TESTI.scheda;
@@ -118,6 +119,8 @@ export function scheda(form, { passi: apriPassi = () => Promise.resolve(), tavol
   let forseVisto = false;        // «Forse intendevi…» ferma «Continua» una volta sola
   let capVisto = false;          // l'avviso sul CAP italiano (avviso-cap.js) pure, finché CAP, città e provincia non cambiano
   const notaCap = avvisoCapPagina(form);
+  // i suggerimenti di indirizzo di Google, solo dove il build li accende (data-suggerimenti sul modulo)
+  suggerimentiIndirizzo(form);
   let salutare = Promise.resolve();
 
   // ------------------------------------------------------------------ avvisi sotto i campi
