@@ -42,6 +42,14 @@ id = "a44b8c9d71cf4ed8852df3bbf3f73c76"
 binding = "FOTO"
 id = "4a736b55cd62494086a289ae97bf0650"   # endero-sito-foto
 
+# il limite per rete dei suggerimenti di indirizzo (worker/indirizzo.mjs), che qui restano spenti: manca
+# SUGGERIMENTI_INDIRIZZO = "1" fra le variabili (e il segreto GOOGLE_PLACES_KEY) finché il proprietario non li prova sul
+# sito di prova e il consulente non dà l'ok. Per accenderli: la variabile qui e nel build, il segreto, db/indirizzo.sql.
+[[ratelimits]]
+name = "LIMITE_INDIRIZZO"
+namespace_id = "1210002"
+simple = { limit = 30, period = 60 }
+
 [vars]
 EMAIL_MITTENTE = "Endero <noreply@endero.men>"
 EMAIL_RISPOSTE = "info@endero.men"

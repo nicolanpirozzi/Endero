@@ -7,6 +7,7 @@ import manifestJSON from '__STATIC_CONTENT_MANIFEST';
 import { contatto } from './index.js';
 import { ordine, stripe, pagamentoProva, miniaturaCamicia, giroDelCron } from './ordine.mjs';
 import { provaCodice } from './codici.mjs';
+import { indirizzo } from './indirizzo.mjs';
 import { INTESTAZIONI, CSP_GESTIONE } from './intestazioni.mjs';
 import { apiGestione, intestazioniGestione } from './gestione/index.mjs';
 import { puliziaAccessi } from './gestione/accesso.mjs';
@@ -103,6 +104,9 @@ export default {
       r.headers.set('X-Content-Type-Options', 'nosniff');
       return r;
     }
+    // i suggerimenti di indirizzo di Google al passo Spedizione (worker/indirizzo.mjs): spenti senza
+    // SUGGERIMENTI_INDIRIZZO = "1" e senza il segreto GOOGLE_PLACES_KEY (su endero.men lo sono, per ora)
+    if (url.pathname === '/api/indirizzo') return indirizzo(request, env);
     // il pagamento di prova (worker/ordine.mjs): la sua pagina e il suo tasto
     if (url.pathname === '/api/pagamento-prova') {
       const risposta = await pagamentoProva(request, env, ctx);

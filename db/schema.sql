@@ -104,6 +104,15 @@ CREATE TABLE IF NOT EXISTS tentativi (
   PRIMARY KEY (chiave, finestra)
 );
 
+-- le chiamate a Google dei suggerimenti di indirizzo, per giorno (worker/indirizzo.mjs). Sul database già esistente si
+-- aggiunge con db/indirizzo.sql
+CREATE TABLE IF NOT EXISTS indirizzo_conti (
+  giorno TEXT    NOT NULL,                 -- AAAA-MM-GG, ora del Pacifico
+  metodo TEXT    NOT NULL CHECK (metodo IN ('suggerimenti', 'dettagli')),
+  n      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (giorno, metodo)
+);
+
 -- In fondo: su un database di prima di db/codici.sql la colonna `codice` non c'è e questa riga si ferma con un errore
 -- (le tabelle sopra sono già fatte). Lì si lancia db/codici.sql, che aggiunge colonne e indice.
 CREATE INDEX IF NOT EXISTS ordini_per_codice ON ordini (codice, stato, creato);

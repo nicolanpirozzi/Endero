@@ -1,7 +1,7 @@
 # Il sito di prova del backoffice (proprietario, 2026-12-08: prima «Su un sito di prova», con dati finti, poi il suo ok
 # per endero.men). Stesso Worker di endero.men, con un database e un archivio delle foto suoi: quello che si cambia qui
 # non tocca il sito vero. Si pubblica con
-#   URL_ANTEPRIMA=<indirizzo> node build/costruisci.mjs && npx wrangler deploy --config wrangler.prova.toml
+#   URL_ANTEPRIMA=<indirizzo> SUGGERIMENTI_INDIRIZZO=1 node build/costruisci.mjs && npx wrangler deploy --config wrangler.prova.toml
 # Il codice per entrare parte dal servizio di posta di endero-sito (POSTA), solo verso le email di chi gestisce.
 name = "endero-prova"
 main = "worker/anteprima.js"
@@ -27,11 +27,23 @@ binding = "POSTA"
 service = "endero-sito"
 entrypoint = "Posta"
 
+# il limite per rete dei suggerimenti di indirizzo (worker/indirizzo.mjs): 30 richieste al minuto. Il numero dello
+# spazio è nostro, diverso da quello di endero-sito (i contatori non si mescolano)
+[[ratelimits]]
+name = "LIMITE_INDIRIZZO"
+namespace_id = "1210001"
+simple = { limit = 30, period = 60 }
+
+# SUGGERIMENTI_INDIRIZZO: i suggerimenti di indirizzo di Google al passo Spedizione (2026-12-10), solo qui finché il
+# proprietario non li prova e il consulente non dà l'ok; la chiave è il segreto GOOGLE_PLACES_KEY (mai nel repository:
+# npx wrangler secret put GOOGLE_PLACES_KEY --config wrangler.prova.toml). Il build va fatto con la stessa variabile
+# (SUGGERIMENTI_INDIRIZZO=1 node build/costruisci.mjs), e sul database va lanciato una volta db/indirizzo.sql.
 [vars]
 EMAIL_MITTENTE = "Endero <noreply@endero.men>"
 EMAIL_RISPOSTE = "info@endero.men"
 PAGAMENTO_PROVA = "1"
 SITO_DI_PROVA = "1"
+SUGGERIMENTI_INDIRIZZO = "1"
 
 [observability]
 enabled = true
