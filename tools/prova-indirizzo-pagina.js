@@ -2,11 +2,11 @@
 // (src/configuratore/indirizzo.js), l'avviso morbido su CAP, città e provincia (src/configuratore/avviso-cap.js), la
 // zona dove non si spedisce senza totale, l'autocompilazione del browser. Il Worker è finto: /api/indirizzo risponde
 // da qui (page.route), come risponderebbe worker/indirizzo.mjs; Google non si chiama mai. Dalla revisione del
-// 2026-12-10 (gruppi P–U): il dettaglio in ritardo che non scrive sopra i campi del cliente né gli ruba il cursore, e
+// 2026-12-10 (gruppi B2, P, Q, R e controlli in C, E, K, L2, N): il dettaglio in ritardo che non scrive sopra i campi del cliente né gli ruba il cursore, e
 // «Continua» che lo aspetta; l'elenco che sta tutto nello schermo libero (iPhone SE con la tastiera, voci lunghe sul
 // computer) e la pagina che scorre col dito e la rotella sopra l'elenco; la voce scelta che si vede; il civico mancante
 // che ferma «Continua» una volta e non lascia la virgola; la sessione nuova a ogni giro; il logo scaricato entrando
-// nel campo; il totale delle camicie prima di Spedizione con un CAP dove non si spedisce.
+// nel campo; il totale delle camicie prima di Spedizione con un CAP dove non si spedisce; la risposta «finiti» del Worker.
 //
 //   node tools/prova-indirizzo-pagina.js <sito con i suggerimenti accesi> <sito con i suggerimenti spenti> [cartella per le schermate]
 //
@@ -71,7 +71,7 @@ const DETTAGLI = {
     const errori = [];
     page.on('console', (m) => { if (m.type() === 'error') errori.push(m.text()); });
     page.on('pageerror', (e) => errori.push(String(e)));
-    const finto = { spento: false, ritardoSugg: 0, ritardoDett: 0, richieste: [], dati: [], logo: [] };
+    const finto = { spento: false, finiti: '', ritardoSugg: 0, ritardoDett: 0, richieste: [], dati: [], logo: [] };
     page.on('request', (r) => { if (r.url().includes('/dati/cap-it.json')) finto.dati.push(r.url()); if (r.url().includes('/marchi/google-maps')) finto.logo.push(r.url()); });
     if (opzioni.javaScriptEnabled !== false) {
       await page.route('**/api/indirizzo', async (route) => {
@@ -81,6 +81,7 @@ const DETTAGLI = {
         finto.richieste.push({ corpo, metodo: req.method(), tipo: req.headers()['content-type'] || '' });
         let risposta = { suggerimenti: [] };
         if (finto.spento) risposta = { suggerimenti: [], spento: true };
+        else if (finto.finiti === corpo?.azione) risposta = corpo.azione === 'dettagli' ? { indirizzo: null, finiti: true } : { suggerimenti: [], finiti: true };
         else if (corpo?.azione === 'suggerimenti') { await pausa(finto.ritardoSugg); risposta = { suggerimenti: /^Via Lung/.test(corpo.testo || '') ? SUGGERIMENTI.LUNGHE : SUGGERIMENTI[corpo.paese] || [] }; }
         else if (corpo?.azione === 'dettagli') { await pausa(finto.ritardoDett); risposta = DETTAGLI[corpo.id] || (/lunga/.test(corpo.id) ? DETTAGLI.ChIJtoledo256aaaaaaaa : { indirizzo: null }); }
         // (se intanto la pagina ha interrotto la richiesta, Playwright non la può più servire)
@@ -167,6 +168,49 @@ const DETTAGLI = {
       await page.keyboard.type('edo 2', { delay: 35 });
       await page.waitForTimeout(700);
       controlla('scrivendo ancora: nessun\'altra richiesta', finto.richieste.length === 1, String(finto.richieste.length));
+      controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
+    }
+
+    console.log('\nB2. Il Worker risponde «finiti» (tetto del giorno): ai suggerimenti come «spento»; a un dettaglio, il campo resta del cliente (revisione del 2026-12-10)');
+    {
+      const { page, errori, finto } = await nuovo(COMPUTER);
+      finto.finiti = 'suggerimenti';
+      await spedizionePronta(page, ACCESO);
+      await scriviIndirizzo(page, 'Via Tol');
+      await page.waitForTimeout(700);
+      const a = await riquadro(page);
+      const spenti = await page.evaluate(() => 'suggerimentiSpenti' in document.querySelector('form[data-configuratore]').dataset);
+      await page.keyboard.type('edo 2', { delay: 35 });
+      await page.waitForTimeout(700);
+      controlla('suggerimenti «finiti»: una richiesta sola, il riquadro sparisce, il campo torna normale e non chiede più', suggerimenti(finto).length === 1 && !a.c && a.ruolo === null && spenti, JSON.stringify({ a, n: finto.richieste.length, spenti }));
+      controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
+    }
+    {
+      const { page, errori, finto } = await nuovo(COMPUTER);
+      finto.finiti = 'dettagli';
+      await spedizionePronta(page, ACCESO);
+      await scriviIndirizzo(page, 'Via Tol');
+      await aspettaRiquadro(page);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(700);
+      const a = await riquadro(page);
+      let v = await valori(page);
+      const spenti = await page.evaluate(() => 'suggerimentiSpenti' in document.querySelector('form[data-configuratore]').dataset);
+      controlla('dettaglio «finiti»: il riquadro sparisce, il campo resta quello scritto dal cliente, CAP e città vuoti', !a.c && a.ruolo === null && spenti && v.indirizzo === 'Via Tol' && v.cap === '' && v.citta === '', JSON.stringify({ a, v, spenti }));
+      await page.keyboard.type('edo 256', { delay: 35 });
+      await page.waitForTimeout(700);
+      const n = finto.richieste.length;
+      controlla('… scrivendo ancora: nessun\'altra richiesta', n === 2, String(n));
+      await page.fill('[name="cap"]', '80134');
+      await page.fill('[name="citta"]', 'Napoli');
+      await page.fill('[name="provincia"]', 'NA');
+      await page.evaluate(() => document.activeElement?.blur?.());
+      const t0 = Date.now();
+      await avanti(page);
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-passo]')].find((x) => !x.hidden)?.dataset.passo === 'pagamento', null, { timeout: 4000 }).catch(() => {});
+      v = await valori(page);
+      controlla('… «Continua» va al pagamento subito, con ciò che il cliente ha scritto', (await passo(page)) === 'pagamento' && Date.now() - t0 < 3000 && v.indirizzo === 'Via Toledo 256', JSON.stringify({ v, ms: Date.now() - t0 }));
       controlla('nessun errore nella pagina', errori.length === 0, errori.join(' | '));
     }
 
