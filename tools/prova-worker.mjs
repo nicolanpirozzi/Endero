@@ -1145,8 +1145,8 @@ console.log('L\'ordine del configuratore');
     await codici.dimenticaTentativi(d1C);
     controlla('il cron toglie le prove più vecchie di un\'ora', !dbC.prepare("SELECT 1 FROM tentativi WHERE chiave = 'vecchia'").get() && dbC.prepare('SELECT COUNT(*) AS n FROM tentativi').get().n > 0);
   }
-  // la migrazione: la tabella di prima più db/ordini-miniatura.sql, db/ordini-camicie.sql e db/codici.sql fa le
-  // tabelle di db/schema.sql
+  // la migrazione: la tabella di prima più db/ordini-miniatura.sql, db/ordini-camicie.sql, db/codici.sql e
+  // db/indirizzo.sql fa le tabelle di db/schema.sql
   {
     const { DatabaseSync } = await import('node:sqlite');
     const prima = new DatabaseSync(':memory:');
@@ -1164,11 +1164,13 @@ console.log('L\'ordine del configuratore');
     prima.exec(readFileSync(join(RADICE, 'db/ordini-miniatura.sql'), 'utf8'));
     prima.exec(readFileSync(join(RADICE, 'db/ordini-camicie.sql'), 'utf8'));
     prima.exec(readFileSync(join(RADICE, 'db/codici.sql'), 'utf8'));
+    // (e la tabella dei conti di Google dei suggerimenti di indirizzo, 2026-12-10)
+    prima.exec(readFileSync(join(RADICE, 'db/indirizzo.sql'), 'utf8'));
     const colonne = (d, tabella = 'ordini') => d.prepare(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info('${tabella}') ORDER BY cid`).all().map((x) => Object.values(x).join(' ')).join('|');
     const nuova = new DatabaseSync(':memory:');
     nuova.exec(readFileSync(join(RADICE, 'db/schema.sql'), 'utf8'));
-    controlla('db/ordini-miniatura.sql, db/ordini-camicie.sql e db/codici.sql portano le tabelle di prima a quelle di db/schema.sql', senza === 0
-      && ['ordini', 'miniature', 'codici', 'tentativi'].every((t) => !!colonne(nuova, t) && colonne(prima, t) === colonne(nuova, t))
+    controlla('db/ordini-miniatura.sql, db/ordini-camicie.sql, db/codici.sql e db/indirizzo.sql portano le tabelle di prima a quelle di db/schema.sql', senza === 0
+      && ['ordini', 'miniature', 'codici', 'tentativi', 'indirizzo_conti'].every((t) => !!colonne(nuova, t) && colonne(prima, t) === colonne(nuova, t))
       && tabelle(prima) === tabelle(nuova), `${tabelle(prima)} / ${tabelle(nuova)}`);
   }
   // un pagamento con le chiavi di prova di Stripe (livemode false) arriva a Endero segnato PROVA
