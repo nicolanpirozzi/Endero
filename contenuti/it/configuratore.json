@@ -524,7 +524,7 @@
       ],
       "errore_misura": "Scrivi un numero fino a {max}.",
       "errore_zero": "Scrivi un numero più grande di zero.",
-        "errore_numero": "Scrivi solo il numero, per esempio 41,5.",
+      "errore_numero": "Scrivi solo il numero, al più con due decimali: per esempio 12,5.",
       "come_misurare": {
         "titolo": "Come prendere le misure",
         "passi": [

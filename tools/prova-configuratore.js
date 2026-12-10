@@ -1010,7 +1010,7 @@ const avanti = async (page) => { await page.click('[data-avanti]'); await page.w
     await page.fill('#campo-torace', ',5');
     await page.locator('#campo-torace').blur();
     v = await avviso(page, 'torace');
-    controlla(`${formato}: torace «,5» → «${v.testo}»`, v.testo === 'Scrivi solo il numero, per esempio 41,5.' && v.invalido, JSON.stringify(v));
+    controlla(`${formato}: torace «,5» → «${v.testo}»`, v.testo === 'Scrivi solo il numero, al più con due decimali: per esempio 12,5.' && v.invalido, JSON.stringify(v));
     await page.fill('#campo-torace', '0');
     await page.locator('#campo-torace').blur();
     v = await avviso(page, 'torace');

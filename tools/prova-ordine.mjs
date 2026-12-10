@@ -228,10 +228,11 @@ controlla('zero con la virgola: la frase dello zero', errori(ordineCon({ polso: 
 for (const [v, frase] of [['-1', 'zero'], ['-0', 'zero'], ['-0,5', 'zero'], ['−3', 'zero'], ['0,', 'zero'], ['00', 'zero'],
   ['1000', 'max'], ['30,01', 'max'], ['100,001', 'max'], ['999', 'max'],
   [',5', 'numero'], ['.5', 'numero'], ['41 cm', 'numero'], ['0,001', 'numero'], ['29,999', 'numero'], ['+5', 'numero'], ['tanto', 'numero'], ['1/2', 'numero'], ['Infinity', 'numero']]) {
-  const atteso = { zero: 'Scrivi un numero più grande di zero.', max: 'Scrivi un numero fino a 30.', numero: 'Scrivi solo il numero, per esempio 41,5.' }[frase];
+  const atteso = { zero: 'Scrivi un numero più grande di zero.', max: 'Scrivi un numero fino a 30.', numero: 'Scrivi solo il numero, al più con due decimali: per esempio 12,5.' }[frase];
   const avviso = errori(ordineCon({ spallina: v })).spallina;
   controlla(`spallina «${v}»: «${atteso}»`, avviso === atteso, avviso);
 }
+controlla('l\'esempio della frase (12,5) va in tutte e dodici le misure', MIS.every((m) => !errori(ordineCon({ [m.nome]: '12,5' }))[m.nome]));
 controlla('vuota: «Scrivi questa misura.», non la frase del numero', errori(ordineCon({ spallina: '  ' })).spallina === 'Scrivi questa misura.', errori(ordineCon({ spallina: '  ' })).spallina);
 for (const [v, giusto] of [['41,5', true], ['41.5', true], ['41,25', true], ['41,255', false], ['41 cm', false], ['NaN', false], ['Infinity', false], ['4e1', false], ['-41', false], ['', false], ['0x29', false]]) {
   controlla(`giro collo «${v}» ${giusto ? 'va' : 'no'}`, giusto ? !errori(ordineCon({ giro_collo: v })).giro_collo : !!errori(ordineCon({ giro_collo: v })).giro_collo);
